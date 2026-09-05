@@ -1,0 +1,1335 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Sparkles, ShoppingCart, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
+import { 
+  Navbar, 
+  HeroSearch, 
+  SearchFiltersBar, 
+  DomainCard, 
+  DomainComparisonModal, 
+  WhoisModal, 
+  RegistrationWizardModal, 
+  FloatingCartDrawer, 
+  AiDomainBrainModal, 
+  BulkDomainTools, 
+  DomainManagementHub, 
+  TldDirectoryView, 
+  LearningHubView, 
+  Footer,
+  GlobalAccountSearchModal,
+  AdminImpersonationBanner,
+  SystemSettingsView,
+  HostingProvisionSystem,
+  AuthModal,
+  VikalinkHomepage,
+  StaffPortalView,
+  AdminIamManagement,
+  InactivityLockModal,
+  ClientDashboard,
+  VisitorAnalyticsDashboard,
+  HostingPackagesFrontendPage,
+  AdminHostingPackagesManager,
+  AccessDeniedModal,
+  PrivilegedPortalGatewayModal,
+  WebsiteBackupManagerHub,
+  DomainSearchSystemPage,
+  BlogSystemView,
+  FaqPageView,
+  AdminFaqManager,
+  AdminBlogManager,
+  FloatingWhatsAppWidget,
+  AdminTldPricingManager,
+  AdminSystemUpdateCenter
+} from './components';
+
+import { 
+  DomainResult, 
+  CartItem, 
+  Currency, 
+  ViewMode, 
+  RegisteredDomain,
+  PaymentMethodSettings,
+  PaymentSubmission,
+  ImpersonationState,
+  GlobalSearchResultItem,
+  WhmcsHostingPackage
+} from './types';
+
+import { 
+  generateDomainResults, 
+  filterAndSortResults, 
+  getLiveSearchSuggestions,
+  enrichResultsWithLiveAvailability,
+  formatPrice
+} from './utils/domainSearchEngine';
+
+import { INITIAL_REGISTERED_DOMAINS } from './data/mockRegisteredDomains';
+import { DEFAULT_PAYMENT_SETTINGS, INITIAL_PAYMENT_SUBMISSIONS } from './data/paymentSettings';
+import { MOCK_HOSTING_SERVICES, MOCK_INVOICES, MOCK_SUPPORT_TICKETS } from './data/mockCustomerServices';
+import { MOCK_WHMCS_PACKAGES } from './data/mockWhmcsData';
+import { systemDatabase, SystemUser } from './services/systemDatabase';
+import { cartScopeManager } from './services/cartScopeManager';
+import { AccessControlEngine } from './services/accessControlEngine';
+import { sessionSecurityManager } from './services/sessionSecurityManager';
+import { ShieldAlert, LogIn, X as CloseIcon } from 'lucide-react';
+
+export default function App() {
+  // Navigation & View Mode
+  const [currentView, setCurrentView] = useState<string>('search');
+  const [viewMode, setViewMode] = useState<ViewMode>('card');
+
+  // RBAC Access Denied State
+  const [accessDeniedState, setAccessDeniedState] = useState<{
+    isOpen: boolean;
+    reason: string;
+    attemptedView: string;
+    redirectView: string;
+  }>({
+    isOpen: false,
+    reason: '',
+    attemptedView: '',
+    redirectView: 'client_portal',
+  });
+
+  // Central Router Handler with RBAC Guard
+  const handleNavigateView = (targetViewKey: string) => {
+    const currentUser = systemDatabase.getCurrentUser();
+    const result = AccessControlEngine.canAccessView(currentUser, targetViewKey);
+
+    if (!result.allowed) {
+      setAccessDeniedState({
+        isOpen: true,
+        reason: result.reason || 'Access to this portal view is restricted.',
+        attemptedView: targetViewKey,
+        redirectView: result.redirectView,
+      });
+      return;
+    }
+
+    setCurrentView(targetViewKey);
+  };
+
+  // System Database State & Settings Sync
+  const [systemSettings, setSystemSettings] = useState(() => systemDatabase.getSettings());
+  const systemSettingsRef = useRef(systemSettings);
+  systemSettingsRef.current = systemSettings;
+
+  // Universal Search Modal State & Impersonation State
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const [sessionTimeoutNotice, setSessionTimeoutNotice] = useState<string | null>(() => {
+    return sessionSecurityManager.consumeLogoutNotice();
+  });
+
+  // Listen for auto-logout events (after 5 minutes of leaving the site or idle inactivity)
+  useEffect(() => {
+    // Initialize session security listeners safely after component mount
+    sessionSecurityManager.init();
+
+    // Initial check on mount
+    const pendingNotice = sessionSecurityManager.consumeLogoutNotice();
+    if (pendingNotice) {
+      setSessionTimeoutNotice(pendingNotice);
+    }
+
+    const unsubscribe = sessionSecurityManager.onAutoLogout((reason) => {
+      setSessionTimeoutNotice(reason);
+      setCurrentView('search');
+      setIsLocked(false);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  const [impersonation, setImpersonation] = useState<ImpersonationState>({
+    isActive: false,
+    adminName: '',
+    targetCustomerName: '',
+    targetCustomerEmail: '',
+    reason: '',
+    startedAt: '',
+  });
+
+  // Privileged Staff / Admin Gateway State & Undisclosed Path Listeners
+  const [isPrivilegedGatewayOpen, setIsPrivilegedGatewayOpen] = useState(false);
+  const [privilegedTargetPortal, setPrivilegedTargetPortal] = useState<'staff' | 'admin'>('admin');
+
+  // Listen for hidden / undisclosed staff and admin portal URLs, hashes, and hotkeys
+  useEffect(() => {
+    const checkPrivilegedPath = () => {
+      const hash = window.location.hash.toLowerCase();
+      const search = window.location.search.toLowerCase();
+      const pathname = window.location.pathname.toLowerCase();
+
+      const staffPath = systemSettings.securityAntiSpam?.staffPortalPath?.toLowerCase() || '/staff/login';
+      const adminPath = systemSettings.securityAntiSpam?.adminPortalPath?.toLowerCase() || '/admin/login';
+
+      if (
+        hash.includes('staff-login') || 
+        hash.includes('staff-portal') || 
+        search.includes('portal=staff') || 
+        pathname === staffPath ||
+        hash === `#${staffPath.replace(/^\//, '')}`
+      ) {
+        setPrivilegedTargetPortal('staff');
+        setIsPrivilegedGatewayOpen(true);
+      } else if (
+        hash.includes('admin-login') || 
+        hash.includes('admin-portal') || 
+        search.includes('portal=admin') || 
+        pathname === adminPath ||
+        hash === `#${adminPath.replace(/^\//, '')}`
+      ) {
+        setPrivilegedTargetPortal('admin');
+        setIsPrivilegedGatewayOpen(true);
+      }
+    };
+
+    checkPrivilegedPath();
+    window.addEventListener('hashchange', checkPrivilegedPath);
+    window.addEventListener('popstate', checkPrivilegedPath);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Global Ctrl+K Shortcut for Universal Search
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsGlobalSearchOpen((prev) => !prev);
+      }
+      // Privileged Hotkeys: Ctrl+Alt+A (Admin) and Ctrl+Alt+S (Staff)
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setPrivilegedTargetPortal('admin');
+        setIsPrivilegedGatewayOpen(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setPrivilegedTargetPortal('staff');
+        setIsPrivilegedGatewayOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', checkPrivilegedPath);
+      window.removeEventListener('popstate', checkPrivilegedPath);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [systemSettings.securityAntiSpam?.staffPortalPath, systemSettings.securityAntiSpam?.adminPortalPath]);
+
+  const handleTriggerImpersonation = (custName: string, custEmail: string) => {
+    setImpersonation({
+      isActive: true,
+      adminName: 'Chief Administrator',
+      targetCustomerName: custName,
+      targetCustomerEmail: custEmail,
+      reason: 'Staff Diagnostic Session',
+      startedAt: new Date().toLocaleTimeString(),
+    });
+    setCurrentView('management');
+  };
+
+  const handleExitImpersonation = () => {
+    setImpersonation({
+      isActive: false,
+      adminName: '',
+      targetCustomerName: '',
+      targetCustomerEmail: '',
+      reason: '',
+      startedAt: '',
+    });
+  };
+
+  const handleNavigateFromSearch = (item: GlobalSearchResultItem) => {
+    if (item.category === 'domain') {
+      setCurrentView('management');
+    } else if (item.category === 'hosting') {
+      setCurrentView('hosting_packages');
+    } else {
+      setCurrentView('management');
+    }
+  };
+
+  // Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeQuery, setActiveQuery] = useState('');
+  const [searchHistory, setSearchHistory] = useState<string[]>(['celoxaghana.online', 'nexusapp.com', 'venturelabs.ai', 'cloudstack.io']);
+  const [suggestions, setSuggestions] = useState<DomainResult[]>([]);
+  const [domainResults, setDomainResults] = useState<DomainResult[]>([]);
+
+  // Filter & Sorting State
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [tldFilter, setTldFilter] = useState('All');
+  const [priceRange, setPriceRange] = useState<[number, number]>([0, 200]);
+  const [sortBy, setSortBy] = useState<'price_asc' | 'price_desc' | 'popular' | 'alpha' | 'score'>('popular');
+  const [availabilityOnly, setAvailabilityOnly] = useState(false);
+
+  // Currency & Theme State
+  const [currency, setCurrency] = useState<Currency>('GHS');
+  const [isDarkMode, setIsDarkMode] = useState(false);
+
+  // Global Cart State: Loaded based on active user authentication (visible only after login)
+  const [currentUser, setCurrentUser] = useState<SystemUser | null>(() => systemDatabase.getCurrentUser());
+  const currentUserRef = useRef<SystemUser | null>(currentUser);
+  currentUserRef.current = currentUser;
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    const user = systemDatabase.getCurrentUser();
+    return user ? cartScopeManager.getCart(user) : [];
+  });
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  // Sync cart changes to persistent database storage and scoped manager when logged in
+  useEffect(() => {
+    if (currentUser) {
+      cartScopeManager.setCart(cart, currentUser);
+      systemDatabase.savePersistentCart(cart);
+    }
+  }, [cart, currentUser?.id]);
+
+  // Keep system database state changes (including users, settings) synced
+  useEffect(() => {
+    const unsubscribe = systemDatabase.subscribe((db) => {
+      if (db.settings) {
+        setSystemSettings(db.settings);
+      }
+      const newUser = db.currentUser;
+      const prevId = currentUserRef.current?.id;
+      const newId = newUser?.id;
+      
+      if (prevId !== newId) {
+        currentUserRef.current = newUser;
+        setCurrentUser(newUser);
+        if (newUser) {
+          cartScopeManager.migrateGuestCartToUser(newUser.id);
+          setCart(cartScopeManager.getCart(newUser));
+        } else {
+          setCart([]);
+        }
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Wishlist & Compare State
+  const [wishlist, setWishlist] = useState<DomainResult[]>([]);
+  const [compareList, setCompareList] = useState<DomainResult[]>([]);
+  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+
+  // Modals
+  const [whoisDomain, setWhoisDomain] = useState<string | null>(null);
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [isAiBrainOpen, setIsAiBrainOpen] = useState(false);
+
+  // User Registered Domains state (for Management Hub)
+  const [userDomains, setUserDomains] = useState<RegisteredDomain[]>(INITIAL_REGISTERED_DOMAINS);
+  const [hostingStoreCategory, setHostingStoreCategory] = useState<string>('all');
+
+  // Hosting Packages Catalog State
+  const [hostingPackages, setHostingPackages] = useState<WhmcsHostingPackage[]>(() => {
+    const stored = systemDatabase.getHostingPackages();
+    return stored && stored.length > 0 ? stored : MOCK_WHMCS_PACKAGES;
+  });
+
+  const handleAddHostingPackage = (newPkg: WhmcsHostingPackage) => {
+    setHostingPackages((prev) => [newPkg, ...prev]);
+    systemDatabase.saveHostingPackage(newPkg);
+  };
+
+  const handleUpdateHostingPackage = (updatedPkg: WhmcsHostingPackage) => {
+    setHostingPackages((prev) => prev.map((p) => (p.id === updatedPkg.id ? updatedPkg : p)));
+    systemDatabase.saveHostingPackage(updatedPkg);
+  };
+
+  const handleDeleteHostingPackage = (id: string) => {
+    setHostingPackages((prev) => prev.filter((p) => p.id !== id));
+    systemDatabase.deleteHostingPackage(id);
+  };
+
+  // Payment Settings & Submissions State
+  const [paymentSettings, setPaymentSettings] = useState<PaymentMethodSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [paymentSubmissions, setPaymentSubmissions] = useState<PaymentSubmission[]>(INITIAL_PAYMENT_SUBMISSIONS);
+
+  const handleAddSubmission = (submission: PaymentSubmission) => {
+    setPaymentSubmissions((prev) => [submission, ...prev]);
+
+    // If completed immediately (e.g. Paystack / Card), auto-register domains
+    if (submission.status === 'completed') {
+      submission.domains.forEach((domName) => {
+        const newDom: RegisteredDomain = {
+          id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+          domain: domName,
+          registeredDate: new Date().toISOString().split('T')[0],
+          expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+          autoRenew: true,
+          status: 'active',
+          nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+          whoisPrivacy: true,
+          locked: true,
+          authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+          dnsRecords: [
+            { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
+            { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
+          ],
+          emailForwarding: [],
+        };
+
+        setUserDomains((prevD) => {
+          if (prevD.some((d) => d.domain === domName)) return prevD;
+          return [newDom, ...prevD];
+        });
+      });
+    }
+  };
+
+  const handleApproveSubmission = (submissionId: string) => {
+    setPaymentSubmissions((prev) =>
+      prev.map((sub) => {
+        if (sub.id === submissionId) {
+          // Provision domains
+          sub.domains.forEach((domName) => {
+            const newDom: RegisteredDomain = {
+              id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+              domain: domName,
+              registeredDate: new Date().toISOString().split('T')[0],
+              expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+              autoRenew: true,
+              status: 'active',
+              nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+              whoisPrivacy: true,
+              locked: true,
+              authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+              dnsRecords: [
+                { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
+                { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
+              ],
+              emailForwarding: [],
+            };
+
+            setUserDomains((prevD) => {
+              if (prevD.some((d) => d.domain === domName)) return prevD;
+              return [newDom, ...prevD];
+            });
+          });
+
+          return { ...sub, status: 'completed' };
+        }
+        return sub;
+      })
+    );
+  };
+
+  const handleRejectSubmission = (submissionId: string) => {
+    setPaymentSubmissions((prev) =>
+      prev.map((sub) => (sub.id === submissionId ? { ...sub, status: 'failed' } : sub))
+    );
+  };
+
+  // Initialize Dark Mode Class
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [isDarkMode]);
+
+  // Initial default domain results
+  useEffect(() => {
+    const initial = generateDomainResults('apexdomain');
+    setDomainResults(initial);
+    enrichResultsWithLiveAvailability(initial).then((enriched) => {
+      setDomainResults(enriched);
+    });
+  }, []);
+
+  // Handle Search Input Change & Live Suggestions
+  const handleQueryChange = (text: string) => {
+    setSearchQuery(text);
+    if (text.trim().length >= 2) {
+      const liveSugg = getLiveSearchSuggestions(text);
+      setSuggestions(liveSugg);
+    } else {
+      setSuggestions([]);
+    }
+  };
+
+  // Perform Search with Authoritative Live Registry Enrichment
+  const handleExecuteSearch = (queryToSearch?: string) => {
+    const q = queryToSearch || searchQuery;
+    if (!q.trim()) return;
+
+    setActiveQuery(q);
+    const results = generateDomainResults(q);
+    setDomainResults(results);
+    setSuggestions([]);
+
+    // Query live authoritative DNS / RDAP & brand database asynchronously
+    enrichResultsWithLiveAvailability(results).then((enriched) => {
+      setDomainResults(enriched);
+    });
+
+    // Update history
+    setSearchHistory((prev) => Array.from(new Set([q.trim(), ...prev])).slice(0, 8));
+    setCurrentView('search');
+  };
+
+  const handleClearHistory = () => {
+    setSearchHistory([]);
+  };
+
+  // Cart Operations (Cart visibility gated by user login status)
+  const handleAddToCart = (domain: DomainResult) => {
+    const newItem: CartItem = {
+      ...domain,
+      years: 1,
+      privacyProtection: true,
+      emailForwarding: true,
+      dnssecEnabled: false,
+      hostingAddon: false,
+    };
+
+    const activeUser = systemDatabase.getCurrentUser();
+    if (!activeUser) {
+      // Buffer in guest scope so items migrate seamlessly upon sign in
+      cartScopeManager.addItem(newItem, null);
+      setIsCartOpen(true);
+      return;
+    }
+
+    const exists = cart.find((item) => item.id === domain.id);
+    if (exists) {
+      setIsCartOpen(true);
+      return;
+    }
+
+    setCart((prev) => [...prev, newItem]);
+    setIsCartOpen(true);
+  };
+
+  const handleHostingAddToCart = (
+    pkgOrItem: WhmcsHostingPackage | CartItem,
+    boundDomain?: string,
+    billingCycle: 'monthly' | 'annually' | 'triennially' = 'annually',
+    serverRegion: string = 'US-East Equinix NY4'
+  ) => {
+    let newItem: CartItem;
+
+    if ('itemType' in pkgOrItem && pkgOrItem.itemType === 'hosting') {
+      newItem = pkgOrItem as CartItem;
+    } else {
+      const pkg = pkgOrItem as WhmcsHostingPackage;
+      const targetDom = boundDomain || userDomains[0]?.domain || 'mysite.com';
+      let price = pkg.priceAnnually;
+      let years = 1;
+
+      if (billingCycle === 'monthly') {
+        price = pkg.priceMonthly;
+        years = 1;
+      } else if (billingCycle === 'annually') {
+        price = pkg.priceAnnually;
+        years = 1;
+      } else if (billingCycle === 'triennially') {
+        price = pkg.priceAnnually * 2.5;
+        years = 3;
+      }
+
+      newItem = {
+        id: `cart-hosting-${pkg.id}-${Date.now()}`,
+        domain: targetDom,
+        tld: targetDom.split('.').pop() || 'com',
+        registrationPrice: price,
+        renewalPrice: price,
+        years,
+        privacyProtection: true,
+        emailForwarding: true,
+        dnssecEnabled: true,
+        hostingAddon: false,
+        icannFee: 0,
+        isPremium: false,
+        itemType: 'hosting',
+        packageName: pkg.name,
+        planId: pkg.id,
+        billingCycle,
+        serverRegion,
+        diskLimitMb: pkg.diskLimitMb,
+        bandwidthLimitGb: pkg.bandwidthLimitGb,
+        module: pkg.module,
+      };
+    }
+
+    const activeUser = systemDatabase.getCurrentUser();
+    if (!activeUser) {
+      cartScopeManager.addItem(newItem, null);
+      setIsCartOpen(true);
+      return;
+    }
+
+    setCart((prev) => {
+      const exists = prev.some((item) => item.id === newItem.id);
+      if (exists) return prev;
+      return [...prev, newItem];
+    });
+
+    setIsCartOpen(true);
+  };
+
+  const handleRemoveFromCart = (id: string) => {
+    setCart((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleCheckoutNowDirect = (domain: DomainResult) => {
+    const newItem: CartItem = {
+      ...domain,
+      years: 1,
+      privacyProtection: true,
+      emailForwarding: true,
+      dnssecEnabled: false,
+      hostingAddon: false,
+    };
+
+    const activeUser = systemDatabase.getCurrentUser();
+    if (!activeUser) {
+      cartScopeManager.addItem(newItem, null);
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    const exists = cart.find((item) => item.id === domain.id);
+    if (!exists) {
+      setCart((prev) => [...prev, newItem]);
+    }
+
+    setIsCartOpen(false);
+    setIsWizardOpen(true);
+  };
+
+  const handleUpdateCartYears = (id: string, years: number) => {
+    setCart((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, years } : item))
+    );
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+  };
+
+  // Wishlist Toggle
+  const handleToggleWishlist = (domain: DomainResult) => {
+    setWishlist((prev) => {
+      const exists = prev.some((d) => d.id === domain.id);
+      if (exists) {
+        return prev.filter((d) => d.id !== domain.id);
+      } else {
+        return [...prev, domain];
+      }
+    });
+  };
+
+  // Compare Toggle
+  const handleToggleCompare = (domain: DomainResult) => {
+    setCompareList((prev) => {
+      const exists = prev.some((d) => d.id === domain.id);
+      if (exists) {
+        return prev.filter((d) => d.id !== domain.id);
+      } else {
+        if (prev.length >= 10) return prev; // max 10
+        return [...prev, domain];
+      }
+    });
+  };
+
+  const handleRemoveFromCompare = (id: string) => {
+    setCompareList((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  // Reset Filters
+  const handleResetFilters = () => {
+    setCategoryFilter('All');
+    setTldFilter('All');
+    setPriceRange([0, 200]);
+    setSortBy('popular');
+    setAvailabilityOnly(false);
+  };
+
+  // Apply filters and sorting to search results
+  const filteredResults = filterAndSortResults(domainResults, {
+    category: categoryFilter,
+    tld: tldFilter,
+    minPrice: priceRange[0],
+    maxPrice: priceRange[1],
+    sortBy,
+    availabilityOnly,
+  });
+
+  const cartItemIds = cart.map((i) => i.id);
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      
+      {/* Staff Impersonation Sticky Warning Banner */}
+      <AdminImpersonationBanner
+        impersonation={impersonation}
+        onExitImpersonation={handleExitImpersonation}
+      />
+
+      {/* Navigation Header */}
+      <Navbar
+        currentView={currentView}
+        setCurrentView={setCurrentView}
+        siteName={systemSettings.general.siteName}
+        logoUrl={systemSettings.general.logoUrl}
+        cartCount={currentUser ? cart.length : 0}
+        compareCount={compareList.length}
+        wishlistCount={wishlist.length}
+        userDomainsCount={userDomains.length}
+        currency={currency}
+        setCurrency={setCurrency}
+        isDarkMode={isDarkMode}
+        setIsDarkMode={setIsDarkMode}
+        onOpenCart={() => setIsCartOpen(true)}
+        onOpenAiBrain={() => setIsAiBrainOpen(true)}
+        onOpenSearch={() => setIsGlobalSearchOpen(true)}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onLockSession={() => setIsLocked(true)}
+      />
+
+      {/* Security Auto-Logout Notification Banner */}
+      {sessionTimeoutNotice && (
+        <div className="bg-amber-500/10 dark:bg-amber-950/40 border-b border-amber-500/30 text-amber-900 dark:text-amber-200 px-4 py-3 text-xs sm:text-sm animate-in slide-in-from-top-2 relative z-30">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-center sm:text-left">
+              <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <span className="font-semibold">{sessionTimeoutNotice}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => {
+                  setSessionTimeoutNotice(null);
+                  setIsAuthModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-all text-xs"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Log In Again</span>
+              </button>
+              <button
+                onClick={() => setSessionTimeoutNotice(null)}
+                className="p-1.5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 rounded-lg transition-colors"
+                title="Dismiss notice"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Maintenance Mode Alert Banner */}
+      {systemSettings.general.maintenanceMode && (
+        <div className="bg-amber-600 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-md flex items-center justify-between z-40">
+          <div className="flex items-center space-x-2.5 mx-auto">
+            <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
+            <span>
+              SYSTEM MAINTENANCE IN PROGRESS: An administrator is running a software update or database migration. Normal operations will resume shortly.
+            </span>
+            {(currentUser?.role === 'administrator' || currentUser?.role === 'super_admin' || currentUser?.platformRole === 'administrator' || currentUser?.platformRole === 'super_admin' || currentUser?.platformRole === 'staff') && (
+              <button
+                onClick={() => setCurrentView('system_updates')}
+                className="ml-3 px-2.5 py-1 bg-white/20 hover:bg-white/30 rounded-lg text-xs font-bold transition-all underline"
+              >
+                Open Update Center
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <main className="flex-1">
+
+        {/* VIEW 0: CLIENT DASHBOARD & CLIENT AREA */}
+        {(currentView === 'client_portal' || currentView === 'dashboard') && (
+          <ClientDashboard
+            registeredDomains={userDomains}
+            onOpenDomainHub={(domainName) => setCurrentView('management')}
+            onNavigateToHostingStore={(catSlug) => {
+              if (catSlug) setHostingStoreCategory(catSlug);
+              setCurrentView('hosting_packages');
+            }}
+            onNavigateView={(v) => setCurrentView(v)}
+            onExecuteSearch={(query) => {
+              setSearchQuery(query);
+              handleExecuteSearch(query);
+            }}
+            isAdmin={currentUser?.role === 'admin' || currentUser?.role === 'super_admin'}
+            onTriggerImpersonation={handleTriggerImpersonation}
+            currency={currency}
+            onOpenSearch={() => setIsGlobalSearchOpen(true)}
+            initialTab={currentView}
+          />
+        )}
+
+        {/* VIEW: OFFICIAL CELOXA HOMEPAGE */}
+        {currentView === 'home' && (
+          <VikalinkHomepage
+            onExecuteSearch={(term) => {
+              setSearchQuery(term);
+              handleExecuteSearch(term);
+            }}
+            currency={currency}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+            onOpenHostingModal={() => setCurrentView('hosting_provision')}
+            onAddToCart={handleAddToCart}
+            onOpenCart={() => {
+              if (!currentUser) {
+                setIsAuthModalOpen(true);
+              } else {
+                setIsCartOpen(true);
+              }
+            }}
+            hostingPackages={hostingPackages}
+            cartItems={currentUser ? cart : []}
+            onNavigateView={(v) => setCurrentView(v)}
+          />
+        )}
+
+        {/* VIEW 1: DEDICATED DOMAIN SEARCH SYSTEM PAGE */}
+        {(currentView === 'search' || currentView === 'domain_search') && (
+          <DomainSearchSystemPage
+            searchQuery={searchQuery}
+            activeQuery={activeQuery}
+            onQueryChange={handleQueryChange}
+            onExecuteSearch={handleExecuteSearch}
+            onClearSearch={() => {
+              setSearchQuery('');
+              setActiveQuery('');
+            }}
+            suggestions={suggestions}
+            searchHistory={searchHistory}
+            onClearHistory={handleClearHistory}
+            onOpenAiBrain={() => setIsAiBrainOpen(true)}
+            filteredResults={filteredResults}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            categoryFilter={categoryFilter}
+            onCategoryFilterChange={setCategoryFilter}
+            tldFilter={tldFilter}
+            onTldFilterChange={setTldFilter}
+            priceRange={priceRange}
+            onPriceRangeChange={setPriceRange}
+            sortBy={sortBy}
+            onSortByChange={setSortBy}
+            availabilityOnly={availabilityOnly}
+            onAvailabilityOnlyChange={setAvailabilityOnly}
+            onResetFilters={handleResetFilters}
+            currency={currency}
+            cartItemIds={cartItemIds}
+            cartCount={cart.length}
+            wishlist={wishlist}
+            compareList={compareList}
+            onAddToCart={handleAddToCart}
+            onCheckoutNowDirect={handleCheckoutNowDirect}
+            onToggleWishlist={handleToggleWishlist}
+            onToggleCompare={handleToggleCompare}
+            onOpenWhois={(dName) => setWhoisDomain(dName)}
+            onOpenCart={() => setIsWizardOpen(true)}
+            onNavigateView={(v) => setCurrentView(v)}
+          />
+        )}
+
+        {/* VIEW 2: BULK DOMAIN TOOLS */}
+        {currentView === 'bulk' && (
+          <BulkDomainTools
+            currency={currency}
+            onAddToCart={handleAddToCart}
+            cartItemIds={cartItemIds}
+          />
+        )}
+
+        {/* VIEW 3: DOMAIN MANAGEMENT HUB */}
+        {currentView === 'management' && (
+          <DomainManagementHub
+            domains={userDomains}
+            setDomains={setUserDomains}
+            currency={currency}
+            onNavigateToHosting={(domain) => setCurrentView('hosting_packages')}
+            onOpenSupportTicket={(domain) => setCurrentView('search')}
+          />
+        )}
+
+        {/* VIEW 4: TLD DIRECTORY */}
+        {currentView === 'tlds' && (
+          <TldDirectoryView
+            currency={currency}
+            onSearchTld={(tld) => {
+              setSearchQuery(tld);
+              handleExecuteSearch(tld);
+            }}
+            onNavigateAdminTlds={() => setCurrentView('admin_tld_pricing')}
+          />
+        )}
+
+        {/* VIEW 5: ACADEMY & LEARNING HUB */}
+        {currentView === 'academy' && <LearningHubView />}
+
+        {/* VIEW 6: VISITOR ANALYTICS DASHBOARD */}
+        {currentView === 'visitor_analytics' && (
+          <VisitorAnalyticsDashboard
+            currency={currency}
+            onNavigate={(view) => setCurrentView(view)}
+          />
+        )}
+
+        {/* VIEW 7: SYSTEM SETTINGS CONTROL PANEL */}
+        {currentView === 'settings' && (
+          <SystemSettingsView
+            currency={currency}
+            settings={systemSettings}
+            onSaveSettings={(newSettings) => systemDatabase.updateSettings(newSettings)}
+            paymentSettings={paymentSettings}
+            onUpdatePaymentSettings={setPaymentSettings}
+            paymentSubmissions={paymentSubmissions}
+            onApproveSubmission={handleApproveSubmission}
+            onRejectSubmission={handleRejectSubmission}
+          />
+        )}
+
+        {/* VIEW 8: HOSTING PROVISION SYSTEM */}
+        {currentView === 'hosting_provision' && (
+          <HostingProvisionSystem
+            currency={currency}
+            onNavigateToSettings={() => setCurrentView('settings')}
+          />
+        )}
+
+        {/* VIEW 9: STAFF INTERNAL OPERATIONS PORTAL */}
+        {currentView === 'staff_portal' && (
+          <StaffPortalView
+            currentUser={systemDatabase.getCurrentUser() || {
+              id: 'staff-demo-1',
+              email: 'support@celoxaghana.online',
+              fullName: 'Kofi Mensah',
+              role: 'staff',
+              platformRole: 'staff',
+              department: 'Technical Support',
+              staffTitle: 'Senior Infrastructure Engineer',
+              permissions: systemDatabase.getUserPermissions('staff-demo-1')
+            }}
+            onTriggerImpersonation={(custName, custEmail) => {
+              handleTriggerImpersonation(custName, custEmail);
+              setCurrentView('management');
+            }}
+            paymentSettings={paymentSettings}
+            onUpdatePaymentSettings={setPaymentSettings}
+            paymentSubmissions={paymentSubmissions}
+            onApproveSubmission={handleApproveSubmission}
+            onRejectSubmission={handleRejectSubmission}
+            currency={currency}
+          />
+        )}
+
+        {/* VIEW 10: ADMIN IDENTITY & ACCESS MANAGEMENT (IAM) */}
+        {currentView === 'admin_iam' && (
+          <AdminIamManagement
+            currentUser={systemDatabase.getCurrentUser() || {
+              id: 'usr-admin-1',
+              email: 'admin@celoxaghana.online',
+              fullName: 'Chief Super Admin',
+              role: 'super_admin',
+              platformRole: 'super_admin',
+              department: 'Executive Leadership',
+              staffTitle: 'Head of Infrastructure & Security',
+              permissions: systemDatabase.getUserPermissions('usr-admin-1')
+            }}
+          />
+        )}
+
+        {/* VIEW 11: FRONTEND HOSTING PACKAGES STOREFRONT */}
+        {currentView === 'hosting_packages' && (
+          <HostingPackagesFrontendPage
+            hostingPackages={hostingPackages}
+            cartItems={currentUser ? cart : []}
+            onAddToCart={handleHostingAddToCart}
+            onOpenCart={() => {
+              if (!currentUser) {
+                setIsAuthModalOpen(true);
+              } else {
+                setIsCartOpen(true);
+              }
+            }}
+            userDomains={userDomains.map((d) => d.domain)}
+            currency={currency}
+            onNavigateView={(v) => setCurrentView(v)}
+            initialCategorySlug={hostingStoreCategory}
+          />
+        )}
+
+        {/* VIEW 12: ADMIN HOSTING PACKAGES & SERVER CLUSTER MANAGER */}
+        {currentView === 'admin_hosting_packages' && (
+          <AdminHostingPackagesManager
+            hostingPackages={hostingPackages}
+            onAddPackage={handleAddHostingPackage}
+            onUpdatePackage={handleUpdateHostingPackage}
+            onDeletePackage={handleDeleteHostingPackage}
+            currency={currency}
+          />
+        )}
+
+        {/* VIEW 13: ADMIN WEBSITE BACKUPS & DISASTER RECOVERY STUDIO */}
+        {(currentView === 'admin_backups' || currentView === 'website_backups' || currentView === 'backups') && (
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
+            {/* Top Admin Hub Breadcrumbs & Return Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+                  <button 
+                    onClick={() => setCurrentView('staff_portal')} 
+                    className="hover:text-blue-500 transition-colors"
+                  >
+                    Staff & Admin Area
+                  </button>
+                  <span>/</span>
+                  <span className="text-teal-600 dark:text-teal-400 font-extrabold">Disaster Recovery & Website Backups</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1 flex items-center gap-2.5">
+                  <span>Enterprise Disaster Recovery & Website Backup Studio</span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                    Admin Restricted
+                  </span>
+                </h1>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => setCurrentView('staff_portal')}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 hover:border-slate-600 transition-all shadow-sm"
+                >
+                  Return to Staff Portal
+                </button>
+                <button
+                  onClick={() => setCurrentView('settings')}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md shadow-indigo-600/20 transition-all"
+                >
+                  System Settings
+                </button>
+              </div>
+            </div>
+
+            {/* Hub Component in Staff/Admin Mode */}
+            <WebsiteBackupManagerHub 
+              isStaffPortal={true} 
+              isStaffView={true}
+              onBack={() => setCurrentView('staff_portal')}
+            />
+          </div>
+        )}
+
+        {/* VIEW 14: FRONTEND BLOG & ARTICLES READER */}
+        {(currentView === 'blog' || currentView === 'articles') && (
+          <BlogSystemView
+            onNavigateHome={() => setCurrentView('home')}
+            onNavigateToHosting={() => setCurrentView('hosting_packages')}
+            onNavigateToAdmin={() => setCurrentView('settings')}
+          />
+        )}
+
+        {/* VIEW 15: FREQUENTLY ASKED QUESTIONS KNOWLEDGEBASE */}
+        {(currentView === 'faq' || currentView === 'faqs' || currentView === 'knowledgebase') && (
+          <FaqPageView
+            onNavigateHome={() => setCurrentView('home')}
+            onNavigateToHosting={() => setCurrentView('hosting_packages')}
+            onNavigateToBlog={() => setCurrentView('blog')}
+            onNavigateToAdmin={() => setCurrentView('settings')}
+          />
+        )}
+
+        {/* VIEW 16: DIRECT ADMIN FAQ MANAGER */}
+        {currentView === 'admin_faq' && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <AdminFaqManager onNavigateToPreview={() => setCurrentView('faq')} />
+          </div>
+        )}
+
+        {/* VIEW 17: DIRECT ADMIN BLOG MANAGER */}
+        {currentView === 'admin_blog' && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <AdminBlogManager onNavigateToBlog={() => setCurrentView('blog')} />
+          </div>
+        )}
+
+        {/* VIEW 18: DOMAIN TLD PRICING & TAX CONTROL (GH₵) */}
+        {(currentView === 'admin_tld_pricing' || currentView === 'admin_tlds') && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <AdminTldPricingManager 
+              currentUser={systemDatabase.getCurrentUser()}
+              currency={currency}
+              onBack={() => setCurrentView('staff_portal')}
+            />
+          </div>
+        )}
+
+        {/* VIEW 19: ENTERPRISE SOFTWARE UPDATE & AUTOMATIC UPDATE MANAGEMENT SYSTEM */}
+        {(currentView === 'admin_updates' || currentView === 'system_updates' || currentView === 'update_center') && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <AdminSystemUpdateCenter onNavigate={setCurrentView} />
+          </div>
+        )}
+
+      </main>
+
+      {/* Footer */}
+      <Footer 
+        onNavigate={setCurrentView} 
+        siteName={systemSettings.general.siteName}
+        companyName={systemSettings.general.companyName}
+        logoUrl={systemSettings.general.logoUrl}
+      />
+
+      {/* Floating Compare Button Bar */}
+      {compareList.length > 0 && (
+        <div className="fixed bottom-6 right-6 z-40 bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-indigo-500/40 flex items-center gap-4 animate-in slide-in-from-bottom-5">
+          <div className="text-xs">
+            <span className="font-extrabold text-indigo-400">{compareList.length} Domains</span> selected to compare
+          </div>
+          <button
+            onClick={() => setIsCompareModalOpen(true)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
+          >
+            Compare Side-by-Side
+          </button>
+        </div>
+      )}
+
+      {/* Side-by-Side Comparison Modal */}
+      {isCompareModalOpen && (
+        <DomainComparisonModal
+          compareList={compareList}
+          currency={currency}
+          onClose={() => setIsCompareModalOpen(false)}
+          onRemoveFromCompare={handleRemoveFromCompare}
+          onAddToCart={handleAddToCart}
+          cartItemIds={cartItemIds}
+        />
+      )}
+
+      {/* WHOIS Modal */}
+      {whoisDomain && (
+        <WhoisModal
+          domainName={whoisDomain}
+          onClose={() => setWhoisDomain(null)}
+          onManageDomain={(dName) => setCurrentView('management')}
+        />
+      )}
+
+      {/* Slide-over Cart Drawer (Login-Gated Item Visibility) */}
+      <FloatingCartDrawer
+        isOpen={isCartOpen}
+        onClose={() => setIsCartOpen(false)}
+        cartItems={currentUser ? cart : []}
+        onRemoveItem={handleRemoveFromCart}
+        onUpdateYears={handleUpdateCartYears}
+        onStartWizard={() => {
+          if (!currentUser) {
+            setIsCartOpen(false);
+            setIsAuthModalOpen(true);
+            return;
+          }
+          setIsWizardOpen(true);
+        }}
+        currency={currency}
+        currentUser={currentUser}
+        onOpenAuthModal={() => {
+          setIsCartOpen(false);
+          setIsAuthModalOpen(true);
+        }}
+      />
+
+      {/* Persistent Quick-Checkout Dock on screen when cart has items - Only visible after login */}
+      {currentUser && cart.length > 0 && !isWizardOpen && !isCartOpen && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-xl animate-in slide-in-from-bottom-5">
+          <div className="p-3.5 bg-slate-900/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl border border-slate-700 shadow-2xl flex items-center justify-between gap-3 text-white">
+            <div className="flex items-center gap-3 pl-2">
+              <div className="relative">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md">
+                  <ShoppingCart className="w-4 h-4" />
+                </div>
+                <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] flex items-center justify-center border-2 border-slate-900">
+                  {cart.length}
+                </span>
+              </div>
+              <div>
+                <div className="text-xs font-black flex items-center gap-1.5">
+                  <span>{cart.length} {cart.length === 1 ? 'item' : 'items'} in Cart</span>
+                  <span className="text-emerald-400 font-mono">
+                    ({formatPrice(
+                      cart.reduce((acc, item) => {
+                        if (item.itemType === 'hosting') return acc + item.registrationPrice;
+                        return acc + item.registrationPrice * (item.years || 1);
+                      }, 0),
+                      currency
+                    )})
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400">Ready for instant automated setup</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsCartOpen(true)}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700"
+              >
+                View
+              </button>
+              <button
+                onClick={() => setIsWizardOpen(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-lg shadow-blue-500/25 transition-all"
+              >
+                <span>Checkout</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Registration Checkout Wizard */}
+      {isWizardOpen && (
+        <RegistrationWizardModal
+          cartItems={cart}
+          currency={currency}
+          paymentSettings={paymentSettings}
+          userDomains={userDomains}
+          onClose={() => setIsWizardOpen(false)}
+          onClearCart={handleClearCart}
+          onOrderComplete={() => {
+            setCurrentView('management');
+          }}
+          onAddSubmission={handleAddSubmission}
+        />
+      )}
+
+      {/* AI Domain Brain Modal */}
+      <AiDomainBrainModal
+        isOpen={isAiBrainOpen}
+        onClose={() => setIsAiBrainOpen(false)}
+        currency={currency}
+        onAddToCart={handleAddToCart}
+        onCheckoutDirect={(dom) => {
+          setIsAiBrainOpen(false);
+          handleCheckoutNowDirect(dom);
+        }}
+        onOpenCheckout={() => {
+          setIsAiBrainOpen(false);
+          if (!currentUser) {
+            setIsAuthModalOpen(true);
+          } else {
+            setIsWizardOpen(true);
+          }
+        }}
+        onOpenCart={() => {
+          setIsAiBrainOpen(false);
+          if (!currentUser) {
+            setIsAuthModalOpen(true);
+          } else {
+            setIsCartOpen(true);
+          }
+        }}
+        cartItemIds={cartItemIds}
+        cartItems={currentUser ? cart : []}
+      />
+
+      {/* Global Account Search Modal */}
+      <GlobalAccountSearchModal
+        isOpen={isGlobalSearchOpen}
+        onClose={() => setIsGlobalSearchOpen(false)}
+        registeredDomains={userDomains}
+        hostingServices={MOCK_HOSTING_SERVICES}
+        invoices={MOCK_INVOICES}
+        tickets={MOCK_SUPPORT_TICKETS}
+        isAdmin={true}
+        onNavigateItem={handleNavigateFromSearch}
+      />
+
+      {/* Account System & Authentication Modal */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        currency={currency}
+        onNavigateToView={setCurrentView}
+      />
+
+      {/* Security Session Lock Screen Modal */}
+      <InactivityLockModal
+        isOpen={isLocked}
+        user={systemDatabase.getCurrentUser() || {
+          id: 'usr-admin-default',
+          email: 'baffourgideon05@gmail.com',
+          fullName: 'Gideon Baffour (Admin)',
+          role: 'super_admin',
+          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop',
+          status: 'active',
+          mfaEnabled: true,
+          createdAt: new Date().toISOString()
+        }}
+        onUnlock={(pwd) => {
+          const userEmail = systemDatabase.getCurrentUser()?.email || 'baffourgideon05@gmail.com';
+          const valid = systemDatabase.verifyUserPassword(userEmail, pwd);
+          if (valid) {
+            setIsLocked(false);
+            return true;
+          }
+          return false;
+        }}
+        onUnlockWithGoogle={() => {
+          systemDatabase.loginOrRegisterWithGoogle({
+            fullName: 'Gideon Baffour',
+            email: 'baffourgideon05@gmail.com',
+            avatarUrl: 'https://lh3.googleusercontent.com/a/default-user=s96-c'
+          });
+          setIsLocked(false);
+        }}
+        onLogout={() => {
+          systemDatabase.logoutUser();
+          setIsLocked(false);
+        }}
+      />
+
+      {/* Privileged Staff & Admin Gateway Modal */}
+      <PrivilegedPortalGatewayModal
+        isOpen={isPrivilegedGatewayOpen}
+        onClose={() => setIsPrivilegedGatewayOpen(false)}
+        targetPortal={privilegedTargetPortal}
+        currency={currency}
+        onSuccessfulAuth={(user, targetPortal) => {
+          setIsPrivilegedGatewayOpen(false);
+          if (targetPortal === 'staff') {
+            setCurrentView('staff_portal');
+          } else {
+            setCurrentView('settings');
+          }
+        }}
+      />
+
+      {/* RBAC Access Denied Warning Modal */}
+      <AccessDeniedModal
+        isOpen={accessDeniedState.isOpen}
+        onClose={() => setAccessDeniedState((prev) => ({ ...prev, isOpen: false }))}
+        reason={accessDeniedState.reason}
+        attemptedView={accessDeniedState.attemptedView}
+        currentUser={systemDatabase.getCurrentUser()}
+        onRedirectToAllowedView={() => {
+          setCurrentView(accessDeniedState.redirectView || 'client_portal');
+        }}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+      />
+
+      {/* Floating WhatsApp Support Hub (Managed in Admin Settings) */}
+      <FloatingWhatsAppWidget onNavigateView={(v) => setCurrentView(v as any)} />
+
+    </div>
+  );
+}

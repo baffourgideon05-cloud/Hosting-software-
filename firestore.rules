@@ -1,0 +1,62 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Connection test document for health checks
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isSignedIn() && (isOwner(userId) || request.auth.token.email == 'baffourgideon05@gmail.com');
+      allow create, update: if isSignedIn() && isOwner(userId) && request.resource.data.uid == userId;
+      allow delete: if false;
+    }
+
+    // Registered Domains collection
+    match /domains/{domainId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Audit logs collection
+    match /audit_logs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+    }
+
+    // Support Tickets collection & subcollections
+    match /tickets/{ticketId} {
+      allow read: if isSignedIn() || true;
+      allow create: if isSignedIn() || true;
+      allow update: if isSignedIn() || true;
+      allow delete: if isSignedIn();
+
+      match /messages/{messageId} {
+        allow read, write: if true;
+      }
+    }
+  }
+}

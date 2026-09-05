@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ApexDomain - Enterprise Domain Registrar & Management</title>
+    <meta name="description" content="Commercial-grade domain registrar and hosting platform featuring Enterprise Software Update & Automatic Update Management System, Dedicated Domain Search System Page, Domain TLD Pricing & Tax Control Admin Area in Ghanaian Cedis (GH₵) with multi-currency conversion, Database-Driven Master Hosting Catalogue, Full Website & Database Disaster Recovery Systems, and Universal Command Center." />
+    <meta property="og:title" content="ApexDomain - Enterprise Domain Registrar & Management" />
+    <meta property="og:description" content="Commercial-grade domain registrar and hosting platform featuring Enterprise Software Update & Automatic Update Management System, Dedicated Domain Search System Page, Domain TLD Pricing & Tax Control Admin Area in Ghanaian Cedis (GH₵) with multi-currency conversion, Database-Driven Master Hosting Catalogue, Full Website & Database Disaster Recovery Systems, and Universal Command Center." />
+    <script>
+      (function() {
+        try {
+          var rawDb = localStorage.getItem('CELOXA_SYSTEM_DATABASE_V1');
+          if (rawDb) {
+            var db = JSON.parse(rawDb);
+            if (db && db.settings && db.settings.general && db.settings.general.siteName) {
+              var siteName = db.settings.general.siteName;
+              var tagline = db.settings.general.tagline || 'Fast, Reliable & Secure NVMe SSD Web Hosting';
+              document.title = siteName + ' - ' + tagline;
+            }
+          }
+        } catch (e) {
+          // Fallback to default
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

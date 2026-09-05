@@ -1,0 +1,72 @@
+[
+  {
+    "id": "audit-1786956077176-500",
+    "timestamp": "2026-08-17T08:41:17.176Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 199ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786956073049-949",
+    "timestamp": "2026-08-17T08:41:13.049Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 180ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786956020578-154",
+    "timestamp": "2026-08-17T08:40:20.578Z",
+    "actor": "alex.morgan@nexustech.io",
+    "action": "Initialize Paystack Transaction",
+    "environment": "live",
+    "details": "Transaction initialized: PSTK-APX-959402-1786956018461 for GHS 2.47",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786955799467-149",
+    "timestamp": "2026-08-17T08:36:39.467Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 89ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786955798929-335",
+    "timestamp": "2026-08-17T08:36:38.929Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 85ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786955628955-447",
+    "timestamp": "2026-08-17T08:33:48.955Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 62ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "audit-1786955628413-578",
+    "timestamp": "2026-08-17T08:33:48.413Z",
+    "actor": "Admin / System",
+    "action": "Test Paystack Connection",
+    "environment": "live",
+    "details": "Connection test succeeded (LIVE mode, 144ms latency).",
+    "status": "success",
+    "ipAddress": "127.0.0.1"
+  }
+]

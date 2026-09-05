@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile entity",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "User email address" },
+        "fullName": { "type": "string", "description": "User full name" },
+        "role": { "type": "string", "description": "User role: admin, staff, or client" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Account creation timestamp" }
+      },
+      "required": ["uid", "email"]
+    },
+    "DomainRegistration": {
+      "title": "DomainRegistration",
+      "description": "Domain registrations and orders",
+      "type": "object",
+      "properties": {
+        "domainName": { "type": "string", "description": "Domain name registered" },
+        "ownerUid": { "type": "string", "description": "UID of owner user" },
+        "status": { "type": "string", "description": "Active, Pending, Expired" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["domainName", "ownerUid", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "System audit and security event logs",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "performedBy": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "performedBy"]
+    },
+    "DiagnosticSnapshot": {
+      "title": "DiagnosticSnapshot",
+      "description": "Client and infrastructure diagnostic snapshot attached to support tickets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "clientIp": { "type": "string" },
+        "browser": { "type": "string" },
+        "operatingSystem": { "type": "string" },
+        "screenResolution": { "type": "string" },
+        "networkLatencyMs": { "type": "number" },
+        "serviceRelated": { "type": "string" },
+        "dnsStatus": { "type": "string" },
+        "sslStatus": { "type": "string" },
+        "serverNode": { "type": "string" },
+        "summary": { "type": "string" }
+      },
+      "required": ["id", "generatedAt", "browser"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket and issue resolution thread",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ticketNumber": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "subject": { "type": "string" },
+        "department": { "type": "string" },
+        "serviceCategory": { "type": "string" },
+        "serviceRelated": { "type": "string" },
+        "priority": { "type": "string" },
+        "status": { "type": "string" },
+        "waitingFor": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketNumber", "customerEmail", "subject", "status"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile collection"
+    },
+    "domains/{domainId}": {
+      "schema": { "$ref": "#/entities/DomainRegistration" },
+      "description": "Registered domains collection"
+    },
+    "audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Audit logging collection"
+    },
+    "tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets collection"
+    }
+  }
+}
