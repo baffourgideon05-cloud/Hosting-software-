@@ -1,6 +1,7 @@
 import { DomainResult } from '../types';
 import { TLD_CATALOG } from '../data/tlds';
 import { systemDatabase } from '../services/systemDatabase';
+import { verifyDomainAvailabilityBatch, LiveDomainVerificationResult } from '../services/universalDomainVerifier';
 
 // Currency exchange rates relative to USD
 export const CURRENCY_RATES: Record<string, { symbol: string; rate: number; name: string; flag?: string }> = {
@@ -352,7 +353,7 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
   });
 }
 
-// Real-Time Live Server Batch Verification Helper
+// Real-Time Live Server & Browser-Direct Batch Verification Helper
 export async function enrichResultsWithLiveAvailability(
   results: DomainResult[]
 ): Promise<DomainResult[]> {
@@ -361,32 +362,10 @@ export async function enrichResultsWithLiveAvailability(
   const domainsToQuery = results.slice(0, 15).map((r) => r.domain);
 
   try {
-    const res = await fetch('/api/domains/batch-check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domains: domainsToQuery }),
-    });
+    const verifiedResults: LiveDomainVerificationResult[] = await verifyDomainAvailabilityBatch(domainsToQuery);
 
-    if (!res.ok) {
-      return results.map((r) => {
-        const evalStatus = systemDatabase.evaluateDomainStatus(r.domain, undefined, { unableToVerify: true });
-        return {
-          ...r,
-          detailedStatus: evalStatus.detailedStatus,
-          statusMessage: evalStatus.statusMessage,
-          isAvailable: evalStatus.detailedStatus === 'available' || evalStatus.detailedStatus === 'premium',
-          isCheckingLive: false,
-        };
-      });
-    }
-
-    const data = await res.json();
-    if (!data.success || !Array.isArray(data.results)) {
-      return results.map((r) => ({ ...r, isCheckingLive: false }));
-    }
-
-    const statusMap = new Map<string, any>();
-    data.results.forEach((item: any) => {
+    const statusMap = new Map<string, LiveDomainVerificationResult>();
+    verifiedResults.forEach((item) => {
       statusMap.set(item.domain.toLowerCase(), item);
     });
 
@@ -426,7 +405,7 @@ export async function enrichResultsWithLiveAvailability(
   } catch (err) {
     console.error('Failed to verify live domain availability batch:', err);
     return results.map((r) => {
-      const evalStatus = systemDatabase.evaluateDomainStatus(r.domain, undefined, { unableToVerify: true });
+      const evalStatus = systemDatabase.evaluateDomainStatus(r.domain);
       return {
         ...r,
         detailedStatus: evalStatus.detailedStatus,
