@@ -38,7 +38,8 @@ import {
   AdminBlogManager,
   FloatingWhatsAppWidget,
   AdminTldPricingManager,
-  AdminSystemUpdateCenter
+  AdminSystemUpdateCenter,
+  DomainTransferLandingView
 } from './components';
 
 import { 
@@ -847,6 +848,17 @@ export default function App() {
             currency={currency}
             onAddToCart={handleAddToCart}
             cartItemIds={cartItemIds}
+          />
+        )}
+
+        {/* VIEW: INBOUND DOMAIN TRANSFERS PAGE */}
+        {(currentView === 'transfer' || currentView === 'domain_transfer' || currentView === 'transfers') && (
+          <DomainTransferLandingView
+            currency={currency}
+            onNavigateView={(v) => setCurrentView(v)}
+            onTransferCompleted={() => {
+              setCurrentView('client_portal');
+            }}
           />
         )}
 

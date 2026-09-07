@@ -51,6 +51,7 @@ import { AdminPaymentSettings } from './AdminPaymentSettings';
 import { DatabaseBackupRestoreHub } from './DatabaseBackupRestoreHub';
 import { AdminFaqManager } from './AdminFaqManager';
 import { AdminBlogManager } from './AdminBlogManager';
+import { AdminCustomDomainManager } from './AdminCustomDomainManager';
 
 interface SystemSettingsViewProps {
   settings?: SystemSettingsConfig;
@@ -74,7 +75,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
   onRejectSubmission = () => {},
 }) => {
   const [config, setConfig] = useState<SystemSettingsConfig>(initialSettings || systemDatabase.getSettings());
-  const [activeTab, setActiveTab] = useState<'general' | 'database' | 'hosting' | 'domains' | 'security' | 'billing' | 'payment_gateways' | 'mail' | 'faq' | 'blog'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'custom_domain' | 'database' | 'hosting' | 'domains' | 'security' | 'billing' | 'payment_gateways' | 'mail' | 'faq' | 'blog'>('general');
   const [isSaved, setIsSaved] = useState(false);
   const [testEmailSending, setTestEmailSending] = useState(false);
   const [testEmailSuccess, setTestEmailSuccess] = useState(false);
@@ -295,6 +296,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-sm flex items-center gap-1 overflow-x-auto scrollbar-none">
         {[
           { id: 'general', label: 'General System', icon: Building, color: 'text-blue-500' },
+          { id: 'custom_domain', label: 'Custom Domain & Branding', icon: Globe, color: 'text-cyan-500' },
           { id: 'database', label: 'Database & Storage Engine', icon: Database, color: 'text-cyan-500' },
           { id: 'hosting', label: 'Hosting & Provisioning', icon: Server, color: 'text-indigo-500' },
           { id: 'faq', label: 'FAQ Manager', icon: HelpCircle, color: 'text-amber-500' },
@@ -746,6 +748,11 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
           </div>
 
         </div>
+      )}
+
+      {/* TAB: CUSTOM DOMAIN & BRANDING CONFIGURATION */}
+      {activeTab === 'custom_domain' && (
+        <AdminCustomDomainManager />
       )}
 
       {/* TAB: DATABASE ENGINE & STORAGE SYSTEM */}

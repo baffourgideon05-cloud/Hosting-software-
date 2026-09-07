@@ -10,17 +10,37 @@
     <script>
       (function() {
         try {
+          var brandRaw = localStorage.getItem('CUSTOM_BRAND_CONFIG_V1');
           var rawDb = localStorage.getItem('CELOXA_SYSTEM_DATABASE_V1');
-          if (rawDb) {
-            var db = JSON.parse(rawDb);
-            if (db && db.settings && db.settings.general && db.settings.general.siteName) {
-              var siteName = db.settings.general.siteName;
-              var tagline = db.settings.general.tagline || 'Fast, Reliable & Secure NVMe SSD Web Hosting';
-              document.title = siteName + ' - ' + tagline;
+          var siteName = '';
+          var tagline = 'Enterprise Domain Registrar & Cloud Management';
+          
+          if (brandRaw) {
+            var brandObj = JSON.parse(brandRaw);
+            if (brandObj && brandObj.appName) {
+              siteName = brandObj.appName;
+              if (brandObj.customDomain) {
+                tagline = brandObj.customDomain;
+              }
             }
           }
+
+          if (!siteName && rawDb) {
+            var db = JSON.parse(rawDb);
+            if (db && db.settings && db.settings.general) {
+              if (db.settings.general.siteName) siteName = db.settings.general.siteName;
+              if (db.settings.general.tagline) tagline = db.settings.general.tagline;
+            }
+          }
+
+          if (siteName) {
+            var fullTitle = siteName + ' - ' + tagline;
+            document.title = fullTitle;
+            var ogTitle = document.querySelector('meta[property="og:title"]');
+            if (ogTitle) ogTitle.setAttribute('content', fullTitle);
+          }
         } catch (e) {
-          // Fallback to default
+          // Fallback safely
         }
       })();
     </script>

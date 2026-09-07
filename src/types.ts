@@ -91,6 +91,60 @@ export interface DomainOwnershipRecord {
   updatedAt?: string;
 }
 
+export type DomainTransferStatus = 
+  | 'initiated'
+  | 'epp_submitted'
+  | 'awaiting_approval'
+  | 'registry_processing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface DomainTransferRecord {
+  id: string;
+  domain: string;
+  ownerUserId: string;
+  ownerEmail: string;
+  ownerName?: string;
+  authCode: string; // EPP Authorization Key
+  previousRegistrar?: string;
+  targetRegistrar: string;
+  status: DomainTransferStatus;
+  statusMessage: string;
+  autoRenew: boolean;
+  whoisPrivacy: boolean;
+  keepExistingNameservers: boolean;
+  nameservers: string[];
+  transferPrice: number;
+  transferPriceGhs: number;
+  currency: Currency;
+  orderId?: string;
+  invoiceId?: string;
+  initiatedAt: string;
+  estimatedCompletionDate?: string;
+  completedAt?: string;
+  failureReason?: string;
+  adminNotes?: string;
+  history: Array<{
+    timestamp: string;
+    stage: DomainTransferStatus;
+    note: string;
+    actor: string;
+  }>;
+}
+
+export interface CustomDomainConfig {
+  configuredDomain: string;
+  detectedOrigin: string;
+  status: 'active' | 'pending_dns' | 'ssl_provisioning' | 'verified';
+  dnsVerified: boolean;
+  lastCheckedAt?: string;
+  netlifyCname?: string;
+  netlifyApexA?: string[];
+  resolvedIps?: string[];
+  errorReason?: string;
+}
+
 export interface DomainResult {
   id: string;
   domain: string;
@@ -1052,6 +1106,11 @@ export interface WhmcsSoftaculousApp {
 export interface SystemSettingsConfig {
   general: {
     siteName: string;
+    appShortName?: string;
+    customDomain?: string;
+    brandRegistrarName?: string;
+    netlifySiteName?: string;
+    seoTitle?: string;
     tagline?: string;
     companyName: string;
     contactEmail: string;

@@ -57,6 +57,8 @@ import { CustomerSupportDesk } from './support/CustomerSupportDesk';
 import { MyProductsAndServicesView } from './MyProductsAndServicesView';
 import { MyInvoicesView } from './MyInvoicesView';
 import { CpanelDashboardView } from './cpanel/CpanelDashboardView';
+import { ClientInboundTransfersView } from './ClientInboundTransfersView';
+import { DomainTransferModal } from './DomainTransferModal';
 
 interface ClientDashboardProps {
   registeredDomains: RegisteredDomain[];
@@ -123,9 +125,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const siteName = currentSettings.general?.siteName || 'Celoxa Ghana';
 
   // State Management
-  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'cpanel'>(
-    initialTab === 'services' || initialTab === 'invoices' ? initialTab : 'dashboard'
+  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'cpanel' | 'transfers'>(
+    initialTab === 'services' || initialTab === 'invoices' || initialTab === 'transfers' ? initialTab : 'dashboard'
   );
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [selectedCpanelService, setSelectedCpanelService] = useState<HostingService | null>(null);
   const [activeMenuDropdown, setActiveMenuDropdown] = useState<string | null>(null);
   const [showOverdueAlert, setShowOverdueAlert] = useState(true);
@@ -473,12 +476,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <button
                     onClick={() => {
                       setActiveMenuDropdown(null);
-                      if (onNavigateView) onNavigateView('search');
+                      setIsTransferModalOpen(true);
                     }}
                     className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
                   >
                     <ArrowRight className="w-4 h-4 text-slate-400" />
-                    <span>Transfer Domains to Us</span>
+                    <span>Transfer a Domain to Us</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveMenuDropdown(null);
+                      setActiveSubView('transfers');
+                    }}
+                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4 text-blue-500" />
+                    <span>Inbound Transfer Tracker</span>
                   </button>
                 </div>
               )}
@@ -717,6 +730,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             onNavigateDashboard={() => setActiveSubView('dashboard')}
             onOpenAddFunds={() => setIsAddFundsOpen(true)}
           />
+        ) : activeSubView === 'transfers' ? (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => setActiveSubView('dashboard')}
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
+              >
+                ← Back to Dashboard
+              </button>
+            </div>
+            <ClientInboundTransfersView
+              userEmail={user.email}
+              userId={user.id}
+              onInitiateTransferClick={() => setIsTransferModalOpen(true)}
+            />
+          </div>
         ) : (
           <>
             {/* 3-Day Hosting Expiration Warning Banner */}
@@ -1702,6 +1731,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* INBOUND DOMAIN TRANSFER MODAL */}
+      <DomainTransferModal
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+        currency={currency}
+        onTransferSuccess={() => {
+          setActiveSubView('transfers');
+        }}
+      />
 
     </div>
   );

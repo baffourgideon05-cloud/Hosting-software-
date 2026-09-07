@@ -19,10 +19,11 @@ import {
   Check,
   Coins
 } from 'lucide-react';
-import { RegisteredDomain, Currency } from '../types';
+import { RegisteredDomain, Currency, DomainTransferRecord, DomainTransferStatus } from '../types';
 import { INITIAL_REGISTERED_DOMAINS } from '../data/mockRegisteredDomains';
 import { formatCurrencyAmount } from '../utils/domainSearchEngine';
 import { AdminTldPricingManager } from './AdminTldPricingManager';
+import { domainTransferService } from '../services/domainTransferService';
 
 interface AdminDomainInfrastructureHubProps {
   domains?: RegisteredDomain[];
@@ -37,7 +38,9 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
   currency = 'GHS',
   onBack
 }) => {
-  const [infrastructureView, setInfrastructureView] = useState<'domains' | 'tld_pricing'>('domains');
+  const [infrastructureView, setInfrastructureView] = useState<'domains' | 'transfers' | 'tld_pricing'>('domains');
+  const [transfersList, setTransfersList] = useState<DomainTransferRecord[]>(() => domainTransferService.getAllTransfers());
+  const [transferFilter, setTransferFilter] = useState<string>('all');
   const allDomains = initialDomains && initialDomains.length > 0 ? initialDomains : INITIAL_REGISTERED_DOMAINS;
   const [domainList, setDomainList] = useState<RegisteredDomain[]>(allDomains);
   const [selectedDomainId, setSelectedDomainId] = useState<string>(allDomains[0]?.id || '');
@@ -129,6 +132,30 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
     setFeedback({
       type: 'success',
       message: `Domain ${selectedDomain.domain} successfully reassigned to ${reassignEmail}.`
+    });
+  };
+
+  const handleAdvanceTransferStage = (transferId: string, currentStatus: DomainTransferStatus) => {
+    let nextStage: DomainTransferStatus = 'epp_submitted';
+    let note = 'EPP code verified by administrator.';
+    if (currentStatus === 'initiated') {
+      nextStage = 'epp_submitted';
+      note = 'EPP authorization code verified against registry.';
+    } else if (currentStatus === 'epp_submitted') {
+      nextStage = 'awaiting_approval';
+      note = 'Automated transfer release notice transmitted to current registrar.';
+    } else if (currentStatus === 'awaiting_approval') {
+      nextStage = 'registry_processing';
+      note = 'Central registry authoritative DNS handover initiated.';
+    } else if (currentStatus === 'registry_processing') {
+      nextStage = 'completed';
+      note = 'Inbound transfer completed. +1 Year extension added to expiration date.';
+    }
+    domainTransferService.updateTransferStage(transferId, nextStage, note, 'Staff Administrator');
+    setTransfersList(domainTransferService.getAllTransfers());
+    setFeedback({
+      type: 'success',
+      message: `Transfer stage updated to ${nextStage.toUpperCase()}.`
     });
   };
 
@@ -224,6 +251,18 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
             GH₵
           </span>
         </button>
+
+        <button
+          onClick={() => setInfrastructureView('transfers')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
+            infrastructureView === 'transfers'
+              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <RefreshCw className="w-4 h-4 text-blue-400" />
+          <span>Inbound Transfers ({transfersList.length})</span>
+        </button>
       </div>
 
       {infrastructureView === 'tld_pricing' ? (
@@ -231,6 +270,137 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
           currency={currency} 
           onBack={() => setInfrastructureView('domains')} 
         />
+      ) : infrastructureView === 'transfers' ? (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-slate-900/80 border border-slate-800 rounded-3xl">
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <RefreshCw className="w-5 h-5 text-blue-400" />
+                Inbound Domain Transfers Lifecycle & EPP Pipeline
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Process external domain transfers, verify central registry EPP keys, and trigger automated +1 Year extension renewals.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1 bg-blue-500/10 text-blue-400 border border-blue-500/20 text-xs font-bold rounded-xl">
+                Active in Queue: {transfersList.filter(t => t.status !== 'completed' && t.status !== 'cancelled').length}
+              </span>
+            </div>
+          </div>
+
+          {/* Filter Bar */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+            {['all', 'initiated', 'epp_submitted', 'awaiting_approval', 'registry_processing', 'completed'].map((st) => (
+              <button
+                key={st}
+                onClick={() => setTransferFilter(st)}
+                className={`px-3 py-1.5 rounded-xl font-bold capitalize transition-all whitespace-nowrap ${
+                  transferFilter === st
+                    ? 'bg-blue-600 text-white shadow-md'
+                    : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {st.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
+
+          {/* Transfers Table */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-300">
+                <thead className="bg-slate-950/80 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800">
+                  <tr>
+                    <th className="p-4">Domain & Registrar</th>
+                    <th className="p-4">Client / Owner</th>
+                    <th className="p-4">EPP Auth Code</th>
+                    <th className="p-4">Transfer Fee</th>
+                    <th className="p-4">Current ICANN Stage</th>
+                    <th className="p-4">Nameservers</th>
+                    <th className="p-4 text-right">Workflow Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {transfersList
+                    .filter(t => transferFilter === 'all' || t.status === transferFilter)
+                    .map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="p-4">
+                          <div className="font-bold text-white text-sm flex items-center gap-1.5">
+                            <Globe className="w-4 h-4 text-blue-400" />
+                            {item.domain}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            From: {item.previousRegistrar || 'External Registrar'}
+                          </div>
+                        </td>
+
+                        <td className="p-4">
+                          <div className="text-white font-medium">{item.ownerName || 'Client'}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">{item.ownerEmail}</div>
+                        </td>
+
+                        <td className="p-4 font-mono text-[11px]">
+                          <span className="bg-slate-950 px-2 py-1 rounded border border-slate-800 text-cyan-300">
+                            {item.authCode}
+                          </span>
+                        </td>
+
+                        <td className="p-4 font-bold text-emerald-400">
+                          {formatCurrencyAmount(item.transferPriceGhs, 'GHS')}
+                        </td>
+
+                        <td className="p-4">
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                            item.status === 'completed'
+                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                              : item.status === 'failed' || item.status === 'cancelled'
+                              ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                              : 'bg-blue-500/10 text-blue-400 border border-blue-500/30'
+                          }`}>
+                            {item.status.replace('_', ' ')}
+                          </span>
+                          <div className="text-[10px] text-slate-400 mt-1 max-w-xs truncate">
+                            {item.statusMessage}
+                          </div>
+                        </td>
+
+                        <td className="p-4 text-[11px]">
+                          <span className={item.keepExistingNameservers ? 'text-blue-300' : 'text-slate-400'}>
+                            {item.keepExistingNameservers ? 'Preserve Existing' : 'Celoxa Anycast'}
+                          </span>
+                        </td>
+
+                        <td className="p-4 text-right">
+                          {item.status !== 'completed' && item.status !== 'cancelled' ? (
+                            <button
+                              onClick={() => handleAdvanceTransferStage(item.id, item.status)}
+                              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-xs transition-all shadow-md inline-flex items-center gap-1.5"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              Advance Stage
+                            </button>
+                          ) : (
+                            <span className="text-emerald-400 font-semibold text-xs flex items-center justify-end gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Transfer Closed
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+
+              {transfersList.length === 0 && (
+                <div className="p-8 text-center text-slate-500 text-xs">
+                  No inbound transfer orders in queue.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       ) : (
         <>
           {/* TWO-COLUMN WORKBENCH */}

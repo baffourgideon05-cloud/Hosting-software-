@@ -51,12 +51,12 @@ app.use("/api/cpanel", whmCpanelRouter);
 // Mount Real SMTP & Transactional Email Router
 app.use("/api/email", emailRouter);
 
-// Initialize Gemini SDK with User-Agent header
+// Initialize Gemini SDK with dynamic User-Agent header
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: {
     headers: {
-      'User-Agent': 'aistudio-build',
+      'User-Agent': process.env.APP_NAME || 'DomainEnterprisePlatform/1.4',
     }
   }
 });

@@ -30,13 +30,15 @@ import {
   Mail,
   Terminal,
   Sliders,
-  FileText
+  FileText,
+  RefreshCw
 } from 'lucide-react';
 import { Currency, Language } from '../types';
 import { CURRENCY_RATES } from '../utils/domainSearchEngine';
 import { FeatureAuditMatrixModal } from './FeatureAuditMatrixModal';
 import { systemDatabase } from '../services/systemDatabase';
 import { menuManagerService, MenuItem } from '../services/menuManagerService';
+import { brandConfigService } from '../services/brandConfigService';
 
 const NAV_ICON_MAP: { [key: string]: React.ElementType } = {
   Globe,
@@ -130,6 +132,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [primaryMenuItems, setPrimaryMenuItems] = useState<MenuItem[]>(() =>
     menuManagerService.getMenuByLocation('primary_navbar')
   );
+  const [brand, setBrand] = useState(() => brandConfigService.getConfig());
 
   useEffect(() => {
     const updateMenu = () => {
@@ -137,7 +140,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
     updateMenu();
     const unsub = menuManagerService.subscribe(updateMenu);
-    return unsub;
+    const unsubBrand = brandConfigService.subscribe((cfg) => setBrand(cfg));
+    return () => {
+      unsub();
+      unsubBrand();
+    };
   }, []);
 
   const activeView = currentView || activeTab || 'search';
@@ -229,6 +236,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: 'Domain System',
       color: 'text-cyan-600 bg-cyan-50 dark:bg-cyan-950/60',
       action: () => handleNavigate('search'),
+    },
+    {
+      id: 'transfer',
+      title: 'Transfer Domains to Us',
+      subtitle: 'Zero downtime transfer, free WHOIS privacy & +1 Year extension',
+      icon: RefreshCw,
+      badge: '+1 Year Free',
+      color: 'text-blue-500 bg-blue-50 dark:bg-blue-950/60',
+      action: () => handleNavigate('transfer'),
     },
     {
       id: 'tlds',
@@ -406,6 +422,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
   ];
 
+  const effectiveSiteName = brand.appName || siteName;
+  const effectiveLogoUrl = logoUrl || brand.logoUrl;
+
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md transition-colors">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -417,9 +436,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => handleNavigate('home')}
               className="flex items-center gap-2 sm:gap-2.5 text-left focus:outline-none group shrink-0 min-w-0"
             >
-              {logoUrl ? (
+              {effectiveLogoUrl ? (
                 <div className="h-9 sm:h-10 px-1.5 sm:px-2 bg-slate-900/10 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center overflow-hidden shadow-sm group-hover:scale-105 transition-transform shrink-0">
-                  <img src={logoUrl} alt={siteName} className="h-6 sm:h-7 w-auto object-contain max-w-[100px] sm:max-w-[140px]" />
+                  <img src={effectiveLogoUrl} alt={effectiveSiteName} className="h-6 sm:h-7 w-auto object-contain max-w-[100px] sm:max-w-[140px]" />
                 </div>
               ) : (
                 <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform shrink-0">
@@ -428,7 +447,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
               <div className="min-w-0">
                 <div className="flex items-center gap-1">
-                  <span className="font-extrabold text-sm sm:text-base lg:text-xl tracking-tight text-slate-900 dark:text-white truncate max-w-[160px] xs:max-w-[220px] sm:max-w-[300px] md:max-w-none">{siteName}</span>
+                  <span className="font-extrabold text-sm sm:text-base lg:text-xl tracking-tight text-slate-900 dark:text-white truncate max-w-[160px] xs:max-w-[220px] sm:max-w-[300px] md:max-w-none">{effectiveSiteName}</span>
                 </div>
                 <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium -mt-0.5 truncate hidden sm:block">Accredited Cloud & Domain Platform</p>
               </div>
