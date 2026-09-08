@@ -14,6 +14,7 @@ import {
   LayoutGrid
 } from 'lucide-react';
 import { CpanelAccountState } from '../../types';
+import { SmartDropdown } from '../SmartDropdown';
 
 interface CpanelHeaderProps {
   state: CpanelAccountState;
@@ -99,89 +100,107 @@ export const CpanelHeader: React.FC<CpanelHeaderProps> = ({
         {/* Right Controls: Notifications, User, Return Button */}
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Notifications Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors relative"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-orange-500"></span>
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 text-xs">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-700">
-                  <span className="font-bold text-white">System Notifications</span>
-                  <span className="text-[10px] text-slate-400">All Nodes Green</span>
+          <SmartDropdown
+            isOpen={showNotifications}
+            onClose={() => setShowNotifications(false)}
+            title="System Notifications"
+            width={320}
+            align="right"
+            className="p-3 bg-slate-900 border-slate-700 text-xs"
+            trigger={
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors relative"
+                title="Notifications"
+                aria-haspopup="true"
+                aria-expanded={showNotifications}
+              >
+                <Bell className="w-4 h-4" />
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-orange-500"></span>
+              </button>
+            }
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-700/80">
+              <span className="font-bold text-white text-xs">Active Server Alerts</span>
+              <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">All Nodes Green</span>
+            </div>
+            <div className="space-y-2 mt-2">
+              <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">
+                <div className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  AutoSSL Active
                 </div>
-                <div className="space-y-2 mt-2">
-                  <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      AutoSSL Active
-                    </div>
-                    <p className="text-[11px] text-slate-300 mt-0.5">Let's Encrypt certificate verified for {state.domain}.</p>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-700/50 text-slate-300">
-                    <div className="font-bold text-white">PHP 8.3 FPM Enabled</div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">FastCGI acceleration pool active on public_html.</p>
-                  </div>
-                </div>
+                <p className="text-[11px] text-slate-300 mt-0.5">Let's Encrypt certificate verified for {state.domain}.</p>
               </div>
-            )}
-          </div>
+              <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300">
+                <div className="font-bold text-white">PHP 8.3 FPM Enabled</div>
+                <p className="text-[11px] text-slate-400 mt-0.5">FastCGI acceleration pool active on public_html.</p>
+              </div>
+            </div>
+          </SmartDropdown>
 
           {/* User Account Menu */}
-          <div className="relative">
-            <button
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-all"
-            >
-              <div className="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 font-bold flex items-center justify-center text-xs">
-                {state.cpanelUser.slice(0, 2).toUpperCase()}
-              </div>
-              <span className="font-mono">{state.cpanelUser}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {showUserMenu && (
-              <div className="absolute right-0 mt-2 w-56 bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl py-2 z-50 text-xs animate-in fade-in zoom-in-95">
-                <div className="px-4 py-2 border-b border-slate-700">
-                  <div className="font-bold text-white">{state.cpanelUser}</div>
-                  <div className="text-[11px] text-slate-400 truncate">{state.domain}</div>
+          <SmartDropdown
+            isOpen={showUserMenu}
+            onClose={() => setShowUserMenu(false)}
+            title="cPanel Account"
+            width={240}
+            align="right"
+            className="bg-slate-900 border-slate-700 text-xs"
+            trigger={
+              <button
+                onClick={() => setShowUserMenu(!showUserMenu)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-all"
+                aria-haspopup="true"
+                aria-expanded={showUserMenu}
+              >
+                <div className="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 font-bold flex items-center justify-center text-xs">
+                  {state.cpanelUser.slice(0, 2).toUpperCase()}
                 </div>
-                <button
-                  onClick={() => {
-                    setShowUserMenu(false);
-                    if (onSelectFeature) onSelectFeature('security');
-                  }}
-                  className="w-full text-left px-4 py-2 hover:bg-slate-700 text-slate-200 flex items-center gap-2"
-                >
-                  <ShieldCheck className="w-4 h-4 text-slate-400" />
-                  <span>Password & Security</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowUserMenu(false);
-                    if (onSelectFeature) onSelectFeature('email');
-                  }}
-                  className="w-full text-left px-4 py-2 hover:bg-slate-700 text-slate-200 flex items-center gap-2"
-                >
-                  <User className="w-4 h-4 text-slate-400" />
-                  <span>Account Preferences</span>
-                </button>
-                <div className="border-t border-slate-700 my-1"></div>
-                <button
-                  onClick={onBackToPortal}
-                  className="w-full text-left px-4 py-2 hover:bg-rose-500/20 text-rose-300 font-bold flex items-center gap-2"
-                >
-                  <LogOut className="w-4 h-4 text-rose-400" />
-                  <span>Back to Client Portal</span>
-                </button>
-              </div>
-            )}
-          </div>
+                <span className="font-mono">{state.cpanelUser}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+            }
+          >
+            <div className="px-4 py-2 border-b border-slate-700/80 bg-slate-950/40">
+              <div className="font-bold text-white">{state.cpanelUser}</div>
+              <div className="text-[11px] text-slate-400 truncate">{state.domain}</div>
+            </div>
+            <div className="py-1">
+              <button
+                onClick={() => {
+                  setShowUserMenu(false);
+                  if (onSelectFeature) onSelectFeature('security');
+                }}
+                className="w-full text-left px-4 py-2 hover:bg-slate-800 text-slate-200 flex items-center gap-2 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-slate-400" />
+                <span>Password & Security</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowUserMenu(false);
+                  if (onSelectFeature) onSelectFeature('email');
+                }}
+                className="w-full text-left px-4 py-2 hover:bg-slate-800 text-slate-200 flex items-center gap-2 transition-colors"
+              >
+                <User className="w-4 h-4 text-slate-400" />
+                <span>Account Preferences</span>
+              </button>
+              <div className="border-t border-slate-700/80 my-1"></div>
+              <button
+                onClick={() => {
+                  setShowUserMenu(false);
+                  if (onBackToPortal) onBackToPortal();
+                }}
+                className="w-full text-left px-4 py-2 hover:bg-rose-500/20 text-rose-300 font-bold flex items-center gap-2 transition-colors"
+              >
+                <LogOut className="w-4 h-4 text-rose-400" />
+                <span>Back to Client Portal</span>
+              </button>
+            </div>
+          </SmartDropdown>
+
 
           {/* Quick Exit to Client Portal */}
           <button

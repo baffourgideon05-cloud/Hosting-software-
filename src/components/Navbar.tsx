@@ -36,6 +36,7 @@ import {
 import { Currency, Language } from '../types';
 import { CURRENCY_RATES } from '../utils/domainSearchEngine';
 import { FeatureAuditMatrixModal } from './FeatureAuditMatrixModal';
+import { SmartDropdown } from './SmartDropdown';
 import { systemDatabase } from '../services/systemDatabase';
 import { menuManagerService, MenuItem } from '../services/menuManagerService';
 import { brandConfigService } from '../services/brandConfigService';
@@ -486,62 +487,124 @@ export const Navbar: React.FC<NavbarProps> = ({
               })}
 
               {/* ALL PAGES MEGA MENU DROPDOWN BUTTON */}
-              <div className="relative">
-                <button
-                  onClick={() => setAllPagesOpen(!allPagesOpen)}
-                  className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 border ${
-                    allPagesOpen
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                  title="View All Site Pages"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-                  <span>All Pages</span>
-                  <ChevronDown className={`w-3 h-3 transition-transform ${allPagesOpen ? 'rotate-180' : ''}`} />
-                </button>
+              <SmartDropdown
+                isOpen={allPagesOpen}
+                onClose={() => setAllPagesOpen(false)}
+                title="Site Directory & Navigation"
+                width={384}
+                align="left"
+                trigger={
+                  <button
+                    onClick={() => setAllPagesOpen(!allPagesOpen)}
+                    className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 border ${
+                      allPagesOpen
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                    title="View All Site Pages"
+                    aria-haspopup="true"
+                    aria-expanded={allPagesOpen}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
+                    <span>All Pages</span>
+                    <ChevronDown className={`w-3 h-3 transition-transform ${allPagesOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                }
+              >
+                <div className="p-3 text-xs">
+                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 px-1">
+                    <div className="flex items-center gap-2">
+                      <Compass className="w-4 h-4 text-indigo-500" />
+                      <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">Site Directory & Navigation</span>
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-400">12 Total Pages</span>
+                  </div>
 
-                {/* ALL PAGES DROPDOWN PANEL */}
-                {allPagesOpen && (
-                  <div className="absolute left-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-3 z-50 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto">
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 px-2">
-                      <div className="flex items-center gap-2">
-                        <Compass className="w-4 h-4 text-indigo-500" />
-                        <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">Site Directory & Navigation</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-400">12 Total Pages</span>
+                  {/* SECTION 1: CLIENT ACCESSIBLE PAGES */}
+                  <div className="space-y-1 mb-3">
+                    <div className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/40 rounded-lg flex items-center justify-between">
+                      <span>Client Portal Pages</span>
+                      <span className="text-[9px] font-bold text-slate-400">Public / Client Access</span>
                     </div>
 
-                    {/* SECTION 1: CLIENT ACCESSIBLE PAGES */}
-                    <div className="space-y-1 mb-3">
-                      <div className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/40 rounded-lg flex items-center justify-between">
-                        <span>Client Portal Pages</span>
-                        <span className="text-[9px] font-bold text-slate-400">Public / Client Access</span>
+                    {clientPagesList.map((page) => {
+                      const PageIcon = page.icon;
+                      const isCurrent = activeView === page.id;
+                      return (
+                        <button
+                          key={page.id}
+                          onClick={() => {
+                            setAllPagesOpen(false);
+                            page.action();
+                          }}
+                          className={`w-full text-left p-2 rounded-xl transition-all flex items-start gap-2.5 group ${
+                            isCurrent
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
+                          }`}
+                        >
+                          <div className={`p-1.5 rounded-lg shrink-0 ${page.color}`}>
+                            <PageIcon className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                {page.title}
+                              </span>
+                              {page.badge && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                                  {page.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 line-clamp-1">
+                              {page.subtitle}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* SECTION 2: ADMIN & STAFF RESTRICTED SYSTEM - ONLY DISPLAYED FOR ADMIN/STAFF */}
+                  {isAdminOrStaff && (
+                    <div className="space-y-1">
+                      <div className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-950/40 rounded-lg flex items-center justify-between">
+                        <div className="flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3 text-rose-500" />
+                          <span>Admin & Staff System Control</span>
+                        </div>
+                        <span className="text-[9px] font-bold text-amber-500">
+                          Admin Granted
+                        </span>
                       </div>
 
-                      {clientPagesList.map((page) => {
+                      {adminPagesList.map((page) => {
                         const PageIcon = page.icon;
                         const isCurrent = activeView === page.id;
                         return (
                           <button
                             key={page.id}
-                            onClick={page.action}
-                            className={`w-full text-left p-2.5 rounded-xl transition-all flex items-start gap-3 group ${
+                            onClick={() => {
+                              setAllPagesOpen(false);
+                              page.action();
+                            }}
+                            className={`w-full text-left p-2 rounded-xl transition-all flex items-start gap-2.5 group relative ${
                               isCurrent
-                                ? 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60'
+                                ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60'
                                 : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
                             }`}
                           >
-                            <div className={`p-2 rounded-lg shrink-0 ${page.color}`}>
-                              <PageIcon className="w-4 h-4" />
+                            <div className={`p-1.5 rounded-lg shrink-0 ${page.color}`}>
+                              <PageIcon className="w-3.5 h-3.5" />
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors flex items-center gap-1">
                                   {page.title}
                                 </span>
                                 {page.badge && (
-                                  <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                                  <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 shrink-0">
                                     {page.badge}
                                   </span>
                                 )}
@@ -554,59 +617,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                         );
                       })}
                     </div>
-
-                    {/* SECTION 2: ADMIN & STAFF RESTRICTED SYSTEM - ONLY DISPLAYED FOR ADMIN/STAFF */}
-                    {isAdminOrStaff && (
-                      <div className="space-y-1">
-                        <div className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-950/40 rounded-lg flex items-center justify-between">
-                          <div className="flex items-center gap-1">
-                            <ShieldCheck className="w-3 h-3 text-rose-500" />
-                            <span>Admin & Staff System Control</span>
-                          </div>
-                          <span className="text-[9px] font-bold text-amber-500">
-                            Admin Granted
-                          </span>
-                        </div>
-
-                        {adminPagesList.map((page) => {
-                          const PageIcon = page.icon;
-                          const isCurrent = activeView === page.id;
-                          return (
-                            <button
-                              key={page.id}
-                              onClick={page.action}
-                              className={`w-full text-left p-2.5 rounded-xl transition-all flex items-start gap-3 group relative ${
-                                isCurrent
-                                  ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60'
-                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
-                              }`}
-                            >
-                              <div className={`p-2 rounded-lg shrink-0 ${page.color}`}>
-                                <PageIcon className="w-4 h-4" />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors flex items-center gap-1">
-                                    {page.title}
-                                  </span>
-                                  {page.badge && (
-                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 shrink-0">
-                                      {page.badge}
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 line-clamp-1">
-                                  {page.subtitle}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              </SmartDropdown>
             </nav>
           </div>
 
@@ -626,17 +639,26 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
             
             {/* Currency Selector - Hidden on mobile screens, accessible inside Mobile Drawer */}
-            <div className="relative hidden sm:block">
-              <button
-                onClick={() => setCurrencyDropdownOpen(!currencyDropdownOpen)}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors shrink-0"
+            <div className="hidden sm:block">
+              <SmartDropdown
+                isOpen={currencyDropdownOpen}
+                onClose={() => setCurrencyDropdownOpen(false)}
+                title="Select Currency"
+                width={200}
+                align="right"
+                trigger={
+                  <button
+                    onClick={() => setCurrencyDropdownOpen(!currencyDropdownOpen)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors shrink-0"
+                    aria-haspopup="true"
+                    aria-expanded={currencyDropdownOpen}
+                  >
+                    <span>{currency} ({CURRENCY_RATES[currency]?.symbol})</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                }
               >
-                <span>{currency} ({CURRENCY_RATES[currency]?.symbol})</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {currencyDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1 z-50 animate-in fade-in zoom-in-95">
+                <div className="py-1">
                   <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Select Currency</div>
                   {Object.keys(CURRENCY_RATES).map((curr) => (
                     <button
@@ -654,7 +676,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                   ))}
                 </div>
-              )}
+              </SmartDropdown>
             </div>
 
             {/* Cart Drawer Button - Prominent & Compact */}

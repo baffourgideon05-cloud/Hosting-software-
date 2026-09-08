@@ -61,6 +61,4 @@ export { DomainTransferLandingView } from './DomainTransferLandingView';
 export { ClientInboundTransfersView } from './ClientInboundTransfersView';
 export { AdminCustomDomainManager } from './AdminCustomDomainManager';
 export { DomainTransferModal } from './DomainTransferModal';
-
-
-
+export { SmartDropdown } from './SmartDropdown';

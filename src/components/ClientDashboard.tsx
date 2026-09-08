@@ -59,6 +59,7 @@ import { MyInvoicesView } from './MyInvoicesView';
 import { CpanelDashboardView } from './cpanel/CpanelDashboardView';
 import { ClientInboundTransfersView } from './ClientInboundTransfersView';
 import { DomainTransferModal } from './DomainTransferModal';
+import { SmartDropdown } from './SmartDropdown';
 
 interface ClientDashboardProps {
   registeredDomains: RegisteredDomain[];
@@ -328,356 +329,372 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             
             {/* Services Dropdown */}
-            <div className="relative">
-              <button
-                onClick={(e) => toggleDropdown(e, 'services')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
-                  activeMenuDropdown === 'services'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Server className="w-3.5 h-3.5 text-blue-500" />
-                <span>Services</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'services' ? 'rotate-180' : ''}`} />
-              </button>
-
-              {activeMenuDropdown === 'services' && (
-                <div 
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            <SmartDropdown
+              isOpen={activeMenuDropdown === 'services'}
+              onClose={() => setActiveMenuDropdown(null)}
+              title="Services & Hosting"
+              width={264}
+              trigger={
+                <button
+                  onClick={(e) => toggleDropdown(e, 'services')}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                    activeMenuDropdown === 'services'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  aria-haspopup="true"
+                  aria-expanded={activeMenuDropdown === 'services'}
                 >
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setActiveSubView('services');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Server className="w-4 h-4 text-blue-500" />
-                    <span>My Services</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateToHostingStore) onNavigateToHostingStore('shared');
-                      else if (onNavigateView) onNavigateView('hosting_packages');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <ShoppingCart className="w-4 h-4 text-slate-400" />
-                    <span>Order New Services</span>
-                  </button>
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateToHostingStore) onNavigateToHostingStore('buy-ram');
-                      else if (onNavigateView) onNavigateView('hosting_packages');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Cpu className="w-4 h-4 text-amber-500" />
-                      <span>Buy RAM</span>
-                    </div>
-                    <span className="text-[10px] font-bold text-amber-500 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">Boost Speed</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateToHostingStore) onNavigateToHostingStore('hosting-storage');
-                      else if (onNavigateView) onNavigateView('hosting_packages');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <HardDrive className="w-4 h-4 text-cyan-500" />
-                    <span>Buy Storage</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateToHostingStore) onNavigateToHostingStore('vps');
-                      else if (onNavigateView) onNavigateView('hosting_packages');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Server className="w-4 h-4 text-indigo-500" />
-                      <span>Buy Server</span>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">Free License</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateToHostingStore) onNavigateToHostingStore('addons');
-                      else if (onNavigateView) onNavigateView('hosting_packages');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Layers className="w-4 h-4 text-slate-400" />
-                    <span>View Available Addons</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <Server className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Services</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'services' ? 'rotate-180' : ''}`} />
+                </button>
+              }
+            >
+              <div className="py-1">
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setActiveSubView('services');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Server className="w-4 h-4 text-blue-500" />
+                  <span>My Services</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateToHostingStore) onNavigateToHostingStore('shared');
+                    else if (onNavigateView) onNavigateView('hosting_packages');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <ShoppingCart className="w-4 h-4 text-slate-400" />
+                  <span>Order New Services</span>
+                </button>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateToHostingStore) onNavigateToHostingStore('buy-ram');
+                    else if (onNavigateView) onNavigateView('hosting_packages');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center justify-between transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Cpu className="w-4 h-4 text-amber-500" />
+                    <span>Buy RAM</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-amber-500 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">Boost Speed</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateToHostingStore) onNavigateToHostingStore('hosting-storage');
+                    else if (onNavigateView) onNavigateView('hosting_packages');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <HardDrive className="w-4 h-4 text-cyan-500" />
+                  <span>Buy Storage</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateToHostingStore) onNavigateToHostingStore('vps');
+                    else if (onNavigateView) onNavigateView('hosting_packages');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center justify-between transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Server className="w-4 h-4 text-indigo-500" />
+                    <span>Buy Server</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">Free License</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateToHostingStore) onNavigateToHostingStore('addons');
+                    else if (onNavigateView) onNavigateView('hosting_packages');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Layers className="w-4 h-4 text-slate-400" />
+                  <span>View Available Addons</span>
+                </button>
+              </div>
+            </SmartDropdown>
 
             {/* Domains Dropdown */}
-            <div className="relative">
-              <button
-                onClick={(e) => toggleDropdown(e, 'domains')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
-                  activeMenuDropdown === 'domains'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5 text-cyan-500" />
-                <span>Domains</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'domains' ? 'rotate-180' : ''}`} />
-              </button>
-
-              {activeMenuDropdown === 'domains' && (
-                <div 
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            <SmartDropdown
+              isOpen={activeMenuDropdown === 'domains'}
+              onClose={() => setActiveMenuDropdown(null)}
+              title="Domain Management"
+              width={264}
+              trigger={
+                <button
+                  onClick={(e) => toggleDropdown(e, 'domains')}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                    activeMenuDropdown === 'domains'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  aria-haspopup="true"
+                  aria-expanded={activeMenuDropdown === 'domains'}
                 >
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      onOpenDomainHub();
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Globe className="w-4 h-4 text-slate-400" />
-                    <span>My Domains</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      onOpenDomainHub();
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <RefreshCw className="w-4 h-4 text-slate-400" />
-                    <span>Domain Renewals</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateView) onNavigateView('search');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Plus className="w-4 h-4 text-slate-400" />
-                    <span>Register a New Domain</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsTransferModalOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <ArrowRight className="w-4 h-4 text-slate-400" />
-                    <span>Transfer a Domain to Us</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setActiveSubView('transfers');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <RefreshCw className="w-4 h-4 text-blue-500" />
-                    <span>Inbound Transfer Tracker</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <Globe className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Domains</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'domains' ? 'rotate-180' : ''}`} />
+                </button>
+              }
+            >
+              <div className="py-1">
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    onOpenDomainHub();
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Globe className="w-4 h-4 text-slate-400" />
+                  <span>My Domains</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    onOpenDomainHub();
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4 text-slate-400" />
+                  <span>Domain Renewals</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateView) onNavigateView('search');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-slate-400" />
+                  <span>Register a New Domain</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsTransferModalOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
+                  <span>Transfer a Domain to Us</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setActiveSubView('transfers');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4 text-blue-500" />
+                  <span>Inbound Transfer Tracker</span>
+                </button>
+              </div>
+            </SmartDropdown>
 
             {/* Resources Dropdown */}
-            <div className="relative">
-              <button
-                onClick={(e) => toggleDropdown(e, 'resources')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
-                  activeMenuDropdown === 'resources'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Resources</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'resources' ? 'rotate-180' : ''}`} />
-              </button>
-
-              {activeMenuDropdown === 'resources' && (
-                <div 
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            <SmartDropdown
+              isOpen={activeMenuDropdown === 'resources'}
+              onClose={() => setActiveMenuDropdown(null)}
+              title="Tools & Resources"
+              width={256}
+              trigger={
+                <button
+                  onClick={(e) => toggleDropdown(e, 'resources')}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                    activeMenuDropdown === 'resources'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  aria-haspopup="true"
+                  aria-expanded={activeMenuDropdown === 'resources'}
                 >
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onOpenSearch) onOpenSearch();
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4 text-indigo-500" />
-                    <span>NameForge AI</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsDnsCheckOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Wifi className="w-4 h-4 text-cyan-500" />
-                    <span>DNSCHECK</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Resources</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'resources' ? 'rotate-180' : ''}`} />
+                </button>
+              }
+            >
+              <div className="py-1">
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onOpenSearch) onOpenSearch();
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Sparkles className="w-4 h-4 text-indigo-500" />
+                  <span>NameForge AI</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsDnsCheckOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Wifi className="w-4 h-4 text-cyan-500" />
+                  <span>DNSCHECK</span>
+                </button>
+              </div>
+            </SmartDropdown>
 
             {/* Billing Dropdown */}
-            <div className="relative">
-              <button
-                onClick={(e) => toggleDropdown(e, 'billing')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
-                  activeMenuDropdown === 'billing'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Receipt className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Billing</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'billing' ? 'rotate-180' : ''}`} />
-              </button>
-
-              {activeMenuDropdown === 'billing' && (
-                <div 
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            <SmartDropdown
+              isOpen={activeMenuDropdown === 'billing'}
+              onClose={() => setActiveMenuDropdown(null)}
+              title="Billing & Invoices"
+              width={256}
+              trigger={
+                <button
+                  onClick={(e) => toggleDropdown(e, 'billing')}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                    activeMenuDropdown === 'billing'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  aria-haspopup="true"
+                  aria-expanded={activeMenuDropdown === 'billing'}
                 >
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setActiveSubView('invoices');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Receipt className="w-4 h-4 text-slate-400" />
-                    <span>My Invoices</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (overdueInvoices.length > 0) {
-                        handlePayInvoice(overdueInvoices[0]);
-                      }
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <CreditCard className="w-4 h-4 text-slate-400" />
-                    <span>Mass Payment</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsAddFundsOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Wallet className="w-4 h-4 text-slate-400" />
-                    <span>Add Funds</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <Receipt className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Billing</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'billing' ? 'rotate-180' : ''}`} />
+                </button>
+              }
+            >
+              <div className="py-1">
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setActiveSubView('invoices');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Receipt className="w-4 h-4 text-slate-400" />
+                  <span>My Invoices</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (overdueInvoices.length > 0) {
+                      handlePayInvoice(overdueInvoices[0]);
+                    }
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <CreditCard className="w-4 h-4 text-slate-400" />
+                  <span>Mass Payment</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsAddFundsOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Wallet className="w-4 h-4 text-slate-400" />
+                  <span>Add Funds</span>
+                </button>
+              </div>
+            </SmartDropdown>
 
             {/* Support Dropdown */}
-            <div className="relative">
-              <button
-                onClick={(e) => toggleDropdown(e, 'support')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
-                  activeMenuDropdown === 'support'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <LifeBuoy className="w-3.5 h-3.5 text-teal-500" />
-                <span>Support</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'support' ? 'rotate-180' : ''}`} />
-              </button>
-
-              {activeMenuDropdown === 'support' && (
-                <div 
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-2 z-50 animate-in fade-in zoom-in-95"
+            <SmartDropdown
+              isOpen={activeMenuDropdown === 'support'}
+              onClose={() => setActiveMenuDropdown(null)}
+              title="Customer Support"
+              width={264}
+              trigger={
+                <button
+                  onClick={(e) => toggleDropdown(e, 'support')}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                    activeMenuDropdown === 'support'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  aria-haspopup="true"
+                  aria-expanded={activeMenuDropdown === 'support'}
                 >
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsSupportDeskModalOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <LifeBuoy className="w-4 h-4 text-slate-400" />
-                    <span>My Support Tickets</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsSupportDeskModalOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Plus className="w-4 h-4 text-slate-400" />
-                    <span>Open Ticket</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      if (onNavigateView) onNavigateView('academy');
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <FileText className="w-4 h-4 text-slate-400" />
-                    <span>Knowledgebase</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsDnsCheckOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Wifi className="w-4 h-4 text-slate-400" />
-                    <span>Network Status</span>
-                  </button>
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                  <a
-                    href="tel:+233266842517"
-                    className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                  >
-                    <Phone className="w-4 h-4 text-emerald-500" />
-                    <span>Call Support (+233 266842517)</span>
-                  </a>
-                  <button
-                    onClick={() => {
-                      setActiveMenuDropdown(null);
-                      setIsLiveChatOpen(true);
-                    }}
-                    className="w-full text-left px-4 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-2.5 transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4 text-emerald-500" />
-                    <span>WhatsApp Chat (24/7)</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <LifeBuoy className="w-3.5 h-3.5 text-teal-500" />
+                  <span>Support</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMenuDropdown === 'support' ? 'rotate-180' : ''}`} />
+                </button>
+              }
+            >
+              <div className="py-1">
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsSupportDeskModalOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <LifeBuoy className="w-4 h-4 text-slate-400" />
+                  <span>My Support Tickets</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsSupportDeskModalOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-slate-400" />
+                  <span>Open Ticket</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    if (onNavigateView) onNavigateView('academy');
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <FileText className="w-4 h-4 text-slate-400" />
+                  <span>Knowledgebase</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsDnsCheckOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
+                >
+                  <Wifi className="w-4 h-4 text-slate-400" />
+                  <span>Network Status</span>
+                </button>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <a
+                  href="tel:+233266842517"
+                  className="px-4 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                >
+                  <Phone className="w-4 h-4 text-emerald-500" />
+                  <span>Call Support (+233 266842517)</span>
+                </a>
+                <button
+                  onClick={() => {
+                    setActiveMenuDropdown(null);
+                    setIsLiveChatOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-2.5 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4 text-emerald-500" />
+                  <span>WhatsApp Chat (24/7)</span>
+                </button>
+              </div>
+            </SmartDropdown>
+
 
             {/* Direct Open Ticket Action Button */}
             <button
@@ -1240,7 +1257,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
         {/* Live Chat Window */}
         {isLiveChatOpen && (
-          <div className="absolute bottom-14 left-0 w-80 sm:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col z-50 animate-in slide-in-from-bottom-5">
+          <div className="absolute bottom-14 left-0 w-[calc(100vw-3rem)] max-w-sm sm:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col z-50 animate-in slide-in-from-bottom-5">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
