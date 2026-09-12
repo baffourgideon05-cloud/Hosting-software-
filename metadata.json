@@ -1,6 +1,6 @@
 {
   "name": "ApexDomain - Enterprise Domain Registrar & Management",
-  "description": "Commercial-grade domain registrar and hosting platform featuring Enterprise Software Update & Automatic Update Management System, Dedicated Domain Search System Page, Domain TLD Pricing & Tax Control Admin Area in Ghanaian Cedis (GH₵) with multi-currency conversion, Database-Driven Master Hosting Catalogue, Full Website & Database Disaster Recovery Systems, and Universal Command Center.",
+  "description": "Commercial-grade domain registrar and hosting platform featuring Searsify Hosting Automation & Multi-Server Management Engine with cPanel/WHM API 1 cluster routing, smart storage-weighted allocation, idempotent provisioning queue, drift reconciliation, and client lifecycle dashboard.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

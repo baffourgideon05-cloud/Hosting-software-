@@ -1172,6 +1172,19 @@ export interface SystemSettingsConfig {
     showFloatingWidget: boolean;
     buttonPosition?: 'bottom-right' | 'bottom-left';
   };
+  googleAuthSettings?: GoogleAuthSettings;
+}
+
+export type GoogleAuthMode = 'branded_in_app' | 'hidden' | 'custom_oauth' | 'standard_popup';
+
+export interface GoogleAuthSettings {
+  mode: GoogleAuthMode;
+  customDomain?: string;
+  brandName?: string;
+  hideGoogleButton: boolean;
+  customClientId?: string;
+  customAuthDomain?: string;
+  showDomainInPrompt?: boolean;
 }
 
 // ==========================================
@@ -2003,4 +2016,145 @@ export interface UpdateCheckResult {
   cachedUntil?: string;
   channel: ReleaseChannel;
 }
+
+// =======================================================
+// SEARSIFY HOSTING AUTOMATION & MULTI-SERVER MANAGEMENT
+// =======================================================
+
+export type ServerAllocationStrategy = 
+  | 'lowest_utilization' 
+  | 'most_available_storage' 
+  | 'least_accounts' 
+  | 'round_robin' 
+  | 'geographic' 
+  | 'product_specific' 
+  | 'manual';
+
+export interface SearsifyServer {
+  id: string;
+  name: string;
+  hostname: string;
+  ip: string;
+  port: number;
+  apiEndpoint: string;
+  apiToken: string;
+  apiTokenMasked?: string;
+  username: string;
+  whmVersion: string;
+  location: string;
+  provider: string;
+  maxStorageGb: number;
+  usedStorageGb: number;
+  availableStorageGb: number;
+  storageUtilizationPct: number;
+  totalBandwidthGb: number;
+  usedBandwidthGb: number;
+  maxAccounts: number;
+  activeAccounts: number;
+  status: 'online' | 'warning' | 'critical' | 'offline';
+  isEnabled: boolean;
+  isMaintenance: boolean;
+  supportsPackages: string[];
+  lastSyncAt: string;
+  lastPingMs: number;
+  uptimePct: number;
+  notes?: string;
+}
+
+export interface SearsifyAllocationConfig {
+  strategy: ServerAllocationStrategy;
+  warningThresholdPct: number;
+  highUsageThresholdPct: number;
+  criticalThresholdPct: number;
+  emergencyThresholdPct: number;
+  avoidOverThreshold: boolean;
+  defaultServerId?: string;
+  geographicMappings: Record<string, string>; // country code / region -> serverId
+  productServerMappings: Record<string, string>; // planId -> serverId
+}
+
+export interface SearsifyHostingPackageMapping {
+  id: string;
+  searsifyProductId: string;
+  searsifyProductName: string;
+  storageGb: number;
+  bandwidthGb: number;
+  websitesCount: number;
+  emailAccountsCount: number;
+  databasesCount: number;
+  hasSsl: boolean;
+  hasCpanel: boolean;
+  defaultWhmPackage: string;
+  serverPackageOverrides?: Record<string, string>; // serverId -> whm package name
+  monthlyPriceGhs: number;
+  annualPriceGhs: number;
+}
+
+export interface SearsifyProvisioningJob {
+  id: string;
+  idempotencyKey: string;
+  orderId: string;
+  invoiceId: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  domain: string;
+  packageName: string;
+  packageId: string;
+  selectedServerId: string;
+  selectedServerName: string;
+  selectedServerHostname: string;
+  selectedServerLocation?: string;
+  whmPackageName: string;
+  cpanelUsername: string;
+  cpanelUrl: string;
+  tempPasswordHash?: string;
+  secureOneTimeAccessCode?: string;
+  nameservers: string[];
+  status: 'pending' | 'processing' | 'provisioned' | 'failed' | 'retry_scheduled' | 'awaiting_manual_review' | 'cancelled';
+  currentStep: string;
+  steps: Array<{
+    name: string;
+    status: 'pending' | 'in_progress' | 'completed' | 'failed';
+    timestamp?: string;
+    details?: string;
+    error?: string;
+  }>;
+  retryCount: number;
+  maxRetries: number;
+  nextRetryAt?: string;
+  errorDetails?: string;
+  welcomeEmailDispatched: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface SearsifyAuditLog {
+  id: string;
+  timestamp: string;
+  action: string;
+  severity: 'info' | 'success' | 'warning' | 'error' | 'critical';
+  actor: string;
+  jobId?: string;
+  domain?: string;
+  serverId?: string;
+  details: string;
+  rawPayload?: any;
+}
+
+export interface SearsifyCapacityAlert {
+  id: string;
+  serverId: string;
+  serverName: string;
+  level: 'warning' | 'high_usage' | 'critical' | 'emergency';
+  threshold: number;
+  currentUtilization: number;
+  usedGb: number;
+  availableGb: number;
+  message: string;
+  timestamp: string;
+  acknowledged: boolean;
+}
+
 

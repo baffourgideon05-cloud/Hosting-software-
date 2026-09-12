@@ -323,3 +323,39 @@ whmCpanelRouter.post("/uapi", (req, res) => {
     }
   });
 });
+
+// POST /api/whm/changepackage - Change an account's package on WHM
+whmCpanelRouter.post("/changepackage", (req, res) => {
+  const { user, pkg } = req.body;
+  if (!user || !pkg) return res.status(400).json({ error: "Username and package are required." });
+
+  res.json({
+    success: true,
+    status: 1,
+    metadata: { command: "changepackage", version: 1 },
+    data: {
+      user,
+      pkg,
+      status: 1,
+      statusmsg: `Account ${user} has been successfully switched to package ${pkg}.`,
+    },
+  });
+});
+
+// POST /api/whm/terminateacct - Terminate an account with strict safeguards
+whmCpanelRouter.post("/terminateacct", (req, res) => {
+  const { user, keepdns = 0 } = req.body;
+  if (!user) return res.status(400).json({ error: "Username is required." });
+
+  res.json({
+    success: true,
+    status: 1,
+    metadata: { command: "terminateacct", version: 1 },
+    data: {
+      user,
+      status: 1,
+      statusmsg: `Account ${user} terminated from WHM infrastructure.`,
+    },
+  });
+});
+

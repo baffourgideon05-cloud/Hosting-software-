@@ -40,9 +40,11 @@ import {
   HelpCircle,
   MessageCircle,
   ExternalLink,
-  PhoneCall
+  PhoneCall,
+  KeyRound
 } from 'lucide-react';
 import { SystemSettingsConfig, Currency, Language, TLDDetail, PaymentMethodSettings, PaymentSubmission } from '../types';
+import { GoogleAuthWhiteLabelSettings } from './GoogleAuthWhiteLabelSettings';
 import { DEFAULT_SYSTEM_SETTINGS } from '../data/defaultSystemSettings';
 import { DEFAULT_PAYMENT_SETTINGS } from '../data/paymentSettings';
 import { systemDatabase, SystemDatabaseState } from '../services/systemDatabase';
@@ -75,7 +77,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
   onRejectSubmission = () => {},
 }) => {
   const [config, setConfig] = useState<SystemSettingsConfig>(initialSettings || systemDatabase.getSettings());
-  const [activeTab, setActiveTab] = useState<'general' | 'custom_domain' | 'database' | 'hosting' | 'domains' | 'security' | 'billing' | 'payment_gateways' | 'mail' | 'faq' | 'blog'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'custom_domain' | 'google_sso' | 'database' | 'hosting' | 'domains' | 'security' | 'billing' | 'payment_gateways' | 'mail' | 'faq' | 'blog'>('general');
   const [isSaved, setIsSaved] = useState(false);
   const [testEmailSending, setTestEmailSending] = useState(false);
   const [testEmailSuccess, setTestEmailSuccess] = useState(false);
@@ -297,6 +299,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
         {[
           { id: 'general', label: 'General System', icon: Building, color: 'text-blue-500' },
           { id: 'custom_domain', label: 'Custom Domain & Branding', icon: Globe, color: 'text-cyan-500' },
+          { id: 'google_sso', label: 'Google SSO & White-Label', icon: KeyRound, color: 'text-indigo-500' },
           { id: 'database', label: 'Database & Storage Engine', icon: Database, color: 'text-cyan-500' },
           { id: 'hosting', label: 'Hosting & Provisioning', icon: Server, color: 'text-indigo-500' },
           { id: 'faq', label: 'FAQ Manager', icon: HelpCircle, color: 'text-amber-500' },
@@ -753,6 +756,11 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
       {/* TAB: CUSTOM DOMAIN & BRANDING CONFIGURATION */}
       {activeTab === 'custom_domain' && (
         <AdminCustomDomainManager />
+      )}
+
+      {/* TAB: GOOGLE SINGLE SIGN-ON & WHITE-LABELING */}
+      {activeTab === 'google_sso' && (
+        <GoogleAuthWhiteLabelSettings />
       )}
 
       {/* TAB: DATABASE ENGINE & STORAGE SYSTEM */}

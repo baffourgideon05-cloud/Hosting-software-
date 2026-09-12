@@ -24,7 +24,7 @@ let serverUpdateSettings = {
   backupRetentionCount: 10,
   maintenanceModePolicy: 'automatic' as 'automatic' | 'manual' | 'disabled',
   notifyAdminsOnAvailable: true,
-  adminNotificationEmails: ['admin@celoxaghana.online'],
+  adminNotificationEmails: ['baffourgideon05@gmail.com'],
   trustedUpdateServerUrl: '/api/system/update/manifest',
   updateLockTimeoutMinutes: 15
 };

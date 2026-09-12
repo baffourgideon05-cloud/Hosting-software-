@@ -1,17 +1,35 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { initializeFirestore, getFirestore } from 'firebase/firestore';
+import { initializeFirestore, getFirestore, memoryLocalCache } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
+// Install global resilience filter against transient browser IndexedDB close/hidden notifications
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    const msg = (reason?.message || String(reason || '')).toLowerCase();
+    if (msg.includes('database is closing') || msg.includes('database is hidden') || msg.includes('closing/hidden')) {
+      event.preventDefault();
+      console.warn('[Firebase/Firestore] Handled transient database closing/hidden event gracefully.');
+    }
+  });
+}
+
 let firestoreInstance;
 try {
   firestoreInstance = initializeFirestore(app, {
+    localCache: memoryLocalCache(),
     experimentalAutoDetectLongPolling: true,
   }, firebaseConfig.firestoreDatabaseId);
 } catch {
-  firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  try {
+    firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  } catch (fallbackErr) {
+    console.warn('[Firebase] Fallback getFirestore error:', fallbackErr);
+    firestoreInstance = getFirestore(app);
+  }
 }
 
 export const db = firestoreInstance;

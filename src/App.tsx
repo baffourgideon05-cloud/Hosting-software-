@@ -39,7 +39,8 @@ import {
   FloatingWhatsAppWidget,
   AdminTldPricingManager,
   AdminSystemUpdateCenter,
-  DomainTransferLandingView
+  DomainTransferLandingView,
+  SearsifyHostingHub
 } from './components';
 
 import { 
@@ -60,7 +61,8 @@ import {
   filterAndSortResults, 
   getLiveSearchSuggestions,
   enrichResultsWithLiveAvailability,
-  formatPrice
+  formatPrice,
+  CURRENCY_RATES
 } from './utils/domainSearchEngine';
 
 import { INITIAL_REGISTERED_DOMAINS } from './data/mockRegisteredDomains';
@@ -71,6 +73,7 @@ import { systemDatabase, SystemUser } from './services/systemDatabase';
 import { cartScopeManager } from './services/cartScopeManager';
 import { AccessControlEngine } from './services/accessControlEngine';
 import { sessionSecurityManager } from './services/sessionSecurityManager';
+import { realTimeAnalyticsEngine } from './services/realTimeAnalyticsEngine';
 import { ShieldAlert, LogIn, X as CloseIcon } from 'lucide-react';
 
 export default function App() {
@@ -107,6 +110,9 @@ export default function App() {
     }
 
     setCurrentView(targetViewKey);
+    try {
+      realTimeAnalyticsEngine.trackPageView(targetViewKey);
+    } catch {}
   };
 
   // System Database State & Settings Sync
@@ -355,6 +361,24 @@ export default function App() {
   const handleAddSubmission = (submission: PaymentSubmission) => {
     setPaymentSubmissions((prev) => [submission, ...prev]);
 
+    // Track checkout conversion telemetry in real-time engine
+    try {
+      const isUsd = submission.currency === 'USD';
+      const ghsRate = CURRENCY_RATES.GHS?.rate || 14.5;
+      const currRate = CURRENCY_RATES[submission.currency]?.rate || 1.0;
+      const usdAmount = isUsd ? submission.amount : submission.amount / currRate;
+      const ghsAmount = isUsd ? submission.amount * ghsRate : submission.amount;
+      realTimeAnalyticsEngine.trackCheckoutConversion({
+        orderId: submission.orderId || submission.id,
+        customerEmail: submission.customerEmail,
+        totalUsd: usdAmount,
+        totalGhs: ghsAmount,
+        itemsCount: submission.domains.length || 1,
+        domainNames: submission.domains,
+        paymentMethod: submission.paymentMethod,
+      });
+    } catch {}
+
     // If completed immediately (e.g. Paystack / Card), auto-register domains
     if (submission.status === 'completed') {
       submission.domains.forEach((domName) => {
@@ -469,6 +493,11 @@ export default function App() {
     // Query live authoritative DNS / RDAP & brand database asynchronously
     enrichResultsWithLiveAvailability(results).then((enriched) => {
       setDomainResults(enriched);
+      // Track real search event in realTimeAnalyticsEngine
+      try {
+        const availableTlds = enriched.filter((r) => r.isAvailable).map((r) => r.tld);
+        realTimeAnalyticsEngine.trackDomainSearch(q, enriched.length, availableTlds);
+      } catch {}
     });
 
     // Update history
@@ -490,6 +519,17 @@ export default function App() {
       dnssecEnabled: false,
       hostingAddon: false,
     };
+
+    // Track cart addition telemetry
+    try {
+      const ghsRate = CURRENCY_RATES[currency]?.rate || CURRENCY_RATES.GHS?.rate || 14.5;
+      realTimeAnalyticsEngine.trackCartAdd({
+        name: domain.domain,
+        type: 'domain',
+        priceUsd: domain.registrationPrice,
+        priceGhs: domain.registrationPrice * ghsRate,
+      });
+    } catch {}
 
     const activeUser = systemDatabase.getCurrentUser();
     if (!activeUser) {
@@ -560,6 +600,17 @@ export default function App() {
       };
     }
 
+    // Track hosting cart addition telemetry
+    try {
+      const ghsRate = CURRENCY_RATES[currency]?.rate || CURRENCY_RATES.GHS?.rate || 14.5;
+      realTimeAnalyticsEngine.trackCartAdd({
+        name: newItem.packageName || newItem.domain,
+        type: 'hosting',
+        priceUsd: newItem.registrationPrice,
+        priceGhs: newItem.registrationPrice * ghsRate,
+      });
+    } catch {}
+
     const activeUser = systemDatabase.getCurrentUser();
     if (!activeUser) {
       cartScopeManager.addItem(newItem, null);
@@ -577,6 +628,12 @@ export default function App() {
   };
 
   const handleRemoveFromCart = (id: string) => {
+    const itemToRemove = cart.find((item) => item.id === id);
+    if (itemToRemove) {
+      try {
+        realTimeAnalyticsEngine.trackCartRemove(itemToRemove.domain || itemToRemove.packageName || id);
+      } catch {}
+    }
     setCart((prev) => prev.filter((item) => item.id !== id));
   };
 
@@ -907,6 +964,13 @@ export default function App() {
             paymentSubmissions={paymentSubmissions}
             onApproveSubmission={handleApproveSubmission}
             onRejectSubmission={handleRejectSubmission}
+          />
+        )}
+
+        {/* SEARSIFY HOSTING AUTOMATION & MULTI-SERVER MANAGEMENT */}
+        {(currentView === 'searsify_hosting' || currentView === 'searsify') && (
+          <SearsifyHostingHub
+            onClose={() => setCurrentView('client_portal')}
           />
         )}
 

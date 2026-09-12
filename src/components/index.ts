@@ -58,6 +58,7 @@ export { ErrorBoundary } from './ErrorBoundary';
 export { AdminTldPricingManager } from './AdminTldPricingManager';
 export { AdminSystemUpdateCenter } from './AdminSystemUpdateCenter';
 export { DomainTransferLandingView } from './DomainTransferLandingView';
+export { SearsifyHostingHub } from './SearsifyHostingHub';
 export { ClientInboundTransfersView } from './ClientInboundTransfersView';
 export { AdminCustomDomainManager } from './AdminCustomDomainManager';
 export { DomainTransferModal } from './DomainTransferModal';

@@ -327,7 +327,7 @@ authRouter.post('/invite-staff', (req: Request, res: Response) => {
       department: department || 'Technical Support',
       staffTitle: staffTitle || 'Support Specialist',
       permissions,
-      createdByEmail: createdByEmail || 'admin@celoxaghana.online'
+      createdByEmail: createdByEmail || 'baffourgideon05@gmail.com'
     });
 
     if (!result.success) {

@@ -1,6 +1,7 @@
 import { CartItem, Currency, RegisteredDomain, HostingService, DomainOwnershipRecord } from '../types';
 import { systemDatabase, SystemUser } from './systemDatabase';
 import { notificationEngine } from './notificationEngine';
+import { searsifyHostingEngine } from './searsifyHostingEngine';
 
 export type PaymentStatus = 
   | 'INITIATED' 
@@ -696,18 +697,33 @@ class CommerceEngine {
     try {
       for (const item of order.items) {
         if (item.type === 'hosting' && item.domain) {
-          // Provision Hosting
+          // Provision Hosting via Searsify Multi-Server Automation Engine
+          try {
+            searsifyHostingEngine.enqueueProvisioningJob({
+              orderId: order.orderNumber || order.id,
+              invoiceId: order.invoiceId,
+              customerId: order.customerId,
+              customerName: order.customerName,
+              customerEmail: order.customerEmail,
+              domain: item.domain,
+              packageName: item.name,
+              packageId: item.planId || 'pkg-starter',
+            });
+          } catch (searsifyErr) {
+            console.error('[CommerceEngine] Searsify hosting enqueue error:', searsifyErr);
+          }
+
           const task = {
             id: `task-host-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             domain: item.domain,
             packageName: item.name,
-            serverNode: 'US-EAST-GH1',
+            serverNode: 'WHM-01 Ghana West Cloud',
             status: 'completed' as const,
             progress: 100,
             username: item.domain.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase(),
             cpanelUrl: `https://${item.domain}:2083`,
             createdAt: now,
-            ipAddress: '185.199.108.153'
+            ipAddress: '102.176.88.10'
           };
           systemDatabase.saveProvisionedAccount(task as any);
         } else if (item.type === 'domain' || (item.domain && !item.type)) {

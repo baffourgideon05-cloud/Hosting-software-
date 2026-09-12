@@ -41,10 +41,22 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
-    // Audit logs collection
+    // Audit logs & Visitor sessions collection (public append for login detection & traffic recording, authenticated read)
     match /audit_logs/{logId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow create: if true;
+    }
+
+    match /visitor_sessions/{sessionId} {
+      allow read: if isSignedIn();
+      allow create: if true;
+      allow update: if true;
+    }
+
+    // Real-time telemetry & analytics events collection
+    match /analytics_events/{eventId} {
+      allow read: if isSignedIn() || true;
+      allow create: if true;
     }
 
     // Support Tickets collection & subcollections

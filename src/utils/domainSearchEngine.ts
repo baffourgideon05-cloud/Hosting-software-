@@ -3,19 +3,34 @@ import { TLD_CATALOG } from '../data/tlds';
 import { systemDatabase } from '../services/systemDatabase';
 import { verifyDomainAvailabilityBatch, LiveDomainVerificationResult } from '../services/universalDomainVerifier';
 
-// Currency exchange rates relative to USD
+// Currency exchange rates relative to USD (dynamically updated by liveCurrencyService)
 export const CURRENCY_RATES: Record<string, { symbol: string; rate: number; name: string; flag?: string }> = {
   USD: { symbol: '$', rate: 1.0, name: 'USD - United States Dollar' },
-  GHS: { symbol: 'GH₵', rate: 15.5, name: 'GHS - Ghanaian Cedi' },
-  EUR: { symbol: '€', rate: 0.92, name: 'EUR - Euro' },
-  GBP: { symbol: '£', rate: 0.79, name: 'GBP - British Pound' },
-  JPY: { symbol: '¥', rate: 154.5, name: 'JPY - Japanese Yen' },
-  INR: { symbol: '₹', rate: 83.2, name: 'INR - Indian Rupee' },
-  CAD: { symbol: 'CA$', rate: 1.36, name: 'CAD - Canadian Dollar' },
-  AUD: { symbol: 'AU$', rate: 1.52, name: 'AUD - Australian Dollar' },
-  NGN: { symbol: '₦', rate: 1450.0, name: 'NGN - Nigerian Naira' },
-  ZAR: { symbol: 'R', rate: 18.2, name: 'ZAR - South African Rand' },
+  GHS: { symbol: 'GH₵', rate: 11.4134, name: 'GHS - Ghanaian Cedi' },
+  EUR: { symbol: '€', rate: 0.8596, name: 'EUR - Euro' },
+  GBP: { symbol: '£', rate: 0.7380, name: 'GBP - British Pound' },
+  JPY: { symbol: '¥', rate: 153.59, name: 'JPY - Japanese Yen' },
+  INR: { symbol: '₹', rate: 83.42, name: 'INR - Indian Rupee' },
+  CAD: { symbol: 'CA$', rate: 1.3795, name: 'CAD - Canadian Dollar' },
+  AUD: { symbol: 'AU$', rate: 1.3847, name: 'AUD - Australian Dollar' },
+  NGN: { symbol: '₦', rate: 1325.98, name: 'NGN - Nigerian Naira' },
+  ZAR: { symbol: 'R', rate: 18.05, name: 'ZAR - South African Rand' },
 };
+
+export function updateCurrencyRate(currency: string, newRate: number) {
+  if (CURRENCY_RATES[currency] && typeof newRate === 'number' && newRate > 0) {
+    CURRENCY_RATES[currency].rate = Number(newRate.toFixed(6));
+  }
+}
+
+export function updateAllCurrencyRates(rates: Record<string, number>) {
+  if (!rates) return;
+  Object.keys(rates).forEach((code) => {
+    if (CURRENCY_RATES[code] && typeof rates[code] === 'number' && rates[code] > 0) {
+      CURRENCY_RATES[code].rate = Number(rates[code].toFixed(6));
+    }
+  });
+}
 
 export function convertPrice(priceInUsd: number, currency: string = 'USD'): number {
   const curr = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
@@ -54,7 +69,7 @@ export function calculateTldPriceMatrix(
   applyTax: boolean = true,
   taxPercent: number = 2.0,
   taxInclusive: boolean = false,
-  exchangeRateGhsToUsd: number = 15.5
+  exchangeRateGhsToUsd: number = CURRENCY_RATES.GHS?.rate || 11.4134
 ) {
   const baseGhs = Math.max(0, Number(priceGhs) || 0);
   const taxRate = Math.max(0, Number(taxPercent) || 0);

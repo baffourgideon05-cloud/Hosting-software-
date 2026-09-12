@@ -77,6 +77,19 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ticketNumber", "customerEmail", "subject", "status"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Real-time user action, domain search, cart addition, or conversion event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "visitorId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" }
+      },
+      "required": ["id", "type", "timestamp"]
     }
   },
   "firestore": {
@@ -95,6 +108,10 @@
     "tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SupportTicket" },
       "description": "Customer support tickets collection"
+    },
+    "analytics_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Real-time user action and conversion event collection"
     }
   }
 }

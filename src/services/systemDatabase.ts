@@ -1,5 +1,6 @@
 import { 
   SystemSettingsConfig, 
+  GoogleAuthSettings,
   CartItem, 
   TLDDetail,
   PlatformRole,
@@ -228,59 +229,9 @@ const DEFAULT_USERS: SystemUser[] = [
     lastLoginIp: '198.51.100.1',
   },
   {
-    id: 'user-admin-101',
-    fullName: 'Chief Admin (System Owner)',
-    email: 'admin@celoxaghana.online',
-    password: 'admin',
-    role: 'super_admin',
-    platformRole: 'super_admin',
-    staffTitle: 'Super Administrator',
-    department: 'Executive Systems',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Celoxa Technologies Ltd',
-    phone: '+233 266842517',
-    country: 'Ghana',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop',
-    walletBalanceGhs: 12500.00,
-    walletBalanceUsd: 850.00,
-    twoFactorEnabled: true,
-    mfaSecret: 'JBSWY3DPEHPK3PXP',
-    mfaBackupCodes: ['8942-1029', '3910-8271', '4019-2819', '5910-2018'],
-    permissions: DEFAULT_SUPER_ADMIN_PERMISSIONS,
-    createdAt: '2025-01-10 08:00:00',
-    lastLoginAt: '2026-08-09 10:45:00',
-    lastLoginIp: '198.51.100.42',
-  },
-  {
-    id: 'user-admin-102',
-    fullName: 'Operations Admin',
-    email: 'ops@celoxaghana.online',
-    password: 'admin',
-    role: 'administrator',
-    platformRole: 'administrator',
-    staffTitle: 'Systems Administrator',
-    department: 'Cloud Infrastructure',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Celoxa Systems',
-    phone: '+233 (0) 20 812 3456',
-    country: 'Ghana',
-    avatarUrl: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150&auto=format&fit=crop',
-    walletBalanceGhs: 5000.00,
-    walletBalanceUsd: 350.00,
-    twoFactorEnabled: true,
-    mfaSecret: 'KRSXG5CTMVRXEZLU',
-    mfaBackupCodes: ['1204-9831', '5928-1039', '8810-2391'],
-    permissions: DEFAULT_ADMIN_PERMISSIONS,
-    createdAt: '2025-02-01 09:15:00',
-    lastLoginAt: '2026-08-09 11:20:00',
-    lastLoginIp: '198.51.100.43',
-  },
-  {
     id: 'user-staff-103',
     fullName: 'Sarah Konadu',
-    email: 'sarah.support@celoxaghana.online',
+    email: 'sarah.support@apexdomain.cloud',
     password: 'staff123',
     role: 'staff',
     platformRole: 'staff',
@@ -288,7 +239,7 @@ const DEFAULT_USERS: SystemUser[] = [
     department: 'Technical Support',
     accountStatus: 'active',
     isEmailVerified: true,
-    companyName: 'Celoxa Support',
+    companyName: 'Apex Cloud Support',
     phone: '+233 (0) 24 991 2233',
     country: 'Ghana',
     avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop',
@@ -303,7 +254,7 @@ const DEFAULT_USERS: SystemUser[] = [
   {
     id: 'user-staff-104',
     fullName: 'Emmanuel Osei',
-    email: 'emmanuel.finance@celoxaghana.online',
+    email: 'emmanuel.finance@apexdomain.cloud',
     password: 'staff123',
     role: 'staff',
     platformRole: 'staff',
@@ -311,7 +262,7 @@ const DEFAULT_USERS: SystemUser[] = [
     department: 'Finance',
     accountStatus: 'active',
     isEmailVerified: true,
-    companyName: 'Celoxa Finance',
+    companyName: 'Apex Finance Systems',
     phone: '+233 (0) 27 334 5566',
     country: 'Ghana',
     avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop',
@@ -346,30 +297,6 @@ const DEFAULT_USERS: SystemUser[] = [
     lastLoginAt: '2026-08-09 09:12:00',
     lastLoginIp: '154.160.18.22',
     isBusinessAccount: true,
-  },
-  {
-    id: 'user-cust-103',
-    fullName: 'Gideon Kusi Baffour',
-    email: 'ziziexpressonline@gmail.com',
-    password: 'password123',
-    role: 'client',
-    platformRole: 'client',
-    staffTitle: 'Client Owner',
-    department: 'Customer',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Google Account User',
-    phone: '+233 (0) 24 123 4567',
-    country: 'Ghana',
-    avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=Gideon%20Kusi%20Baffour',
-    walletBalanceGhs: 500.00,
-    walletBalanceUsd: 35.00,
-    twoFactorEnabled: false,
-    permissions: DEFAULT_CLIENT_PERMISSIONS,
-    createdAt: '2025-04-01 10:00:00',
-    lastLoginAt: '2026-08-14 20:00:00',
-    lastLoginIp: '154.160.18.22',
-    isBusinessAccount: false,
   },
 ];
 
@@ -416,23 +343,13 @@ const DEFAULT_STAFF_INVITATIONS: StaffInvitation[] = [
 const DEFAULT_ACTIVE_SESSIONS: UserSession[] = [
   {
     id: 'sess-1001',
-    userId: 'user-admin-101',
+    userId: 'user-admin-google-001',
     device: 'Chrome 127.0 (macOS Sequoia)',
     ip: '198.51.100.42',
     location: 'Accra, Ghana',
     createdAt: '2026-08-09 10:00:00',
     lastActiveAt: 'Just now',
     isCurrent: true,
-  },
-  {
-    id: 'sess-1002',
-    userId: 'user-admin-101',
-    device: 'Safari Mobile (iOS 17.6)',
-    ip: '154.160.18.22',
-    location: 'Kumasi, Ghana',
-    createdAt: '2026-08-08 19:22:00',
-    lastActiveAt: '1 day ago',
-    isCurrent: false,
   },
   {
     id: 'sess-1003',
@@ -449,22 +366,12 @@ const DEFAULT_ACTIVE_SESSIONS: UserSession[] = [
 const DEFAULT_LOGIN_ACTIVITY: LoginActivityRecord[] = [
   {
     id: 'act-1',
-    userId: 'user-admin-101',
-    userEmail: 'admin@celoxaghana.online',
+    userId: 'user-admin-google-001',
+    userEmail: 'baffourgideon05@gmail.com',
     timestamp: '2026-08-09 10:45:12',
     device: 'Chrome 127.0 (macOS)',
     ip: '198.51.100.42',
     status: 'success',
-  },
-  {
-    id: 'act-2',
-    userId: 'user-admin-101',
-    userEmail: 'admin@celoxaghana.online',
-    timestamp: '2026-08-08 14:10:05',
-    device: 'Chrome 127.0 (macOS)',
-    ip: '198.51.100.42',
-    status: 'failed',
-    failureReason: 'Invalid MFA verification code provided',
   },
   {
     id: 'act-3',
@@ -749,7 +656,7 @@ const INITIAL_DB_STATE: SystemDatabaseState = {
   provisionedAccounts: INITIAL_PROVISION_TASKS,
   auditLogs: DEFAULT_AUDIT_LOGS,
   users: DEFAULT_USERS,
-  currentUser: DEFAULT_USERS[0], // Logged in as Chief Admin by default
+  currentUser: null, // Logged out by default: visitors are unauthenticated until real login
   persistentCart: [],
   staffInvitations: DEFAULT_STAFF_INVITATIONS,
   activeSessions: DEFAULT_ACTIVE_SESSIONS,
@@ -839,6 +746,36 @@ class SystemDatabaseEngine {
         blogPosts: (parsed.blogPosts && parsed.blogPosts.length > 0) ? parsed.blogPosts : DEFAULT_BLOG_POSTS,
         cannedResponses: (parsed.cannedResponses && parsed.cannedResponses.length > 0) ? parsed.cannedResponses : DEFAULT_CANNED_RESPONSES,
         slaRules: (parsed.slaRules && parsed.slaRules.length > 0) ? parsed.slaRules : DEFAULT_SLA_RULES,
+        users: (() => {
+          const rawUsers: SystemUser[] = (parsed.users && Array.isArray(parsed.users) && parsed.users.length > 0) ? parsed.users : DEFAULT_USERS;
+          const sanitized = rawUsers.filter(u => 
+            !u.email.includes('admin@celoxaghana.online') && 
+            !u.email.includes('ops@celoxaghana.online') && 
+            !u.email.includes('ziziexpressonline@gmail.com')
+          );
+          if (!sanitized.some(u => u.email === 'baffourgideon05@gmail.com')) {
+            sanitized.unshift(DEFAULT_USERS[0]);
+          }
+          return sanitized;
+        })(),
+        currentUser: (() => {
+          const curr = parsed.currentUser || null;
+          if (curr && (
+            curr.email?.includes('admin@celoxaghana.online') || 
+            curr.email?.includes('ops@celoxaghana.online') || 
+            curr.email?.includes('ziziexpressonline@gmail.com')
+          )) {
+            return null;
+          }
+          return curr;
+        })(),
+        loginActivity: (() => {
+          const rawAct = parsed.loginActivity && Array.isArray(parsed.loginActivity) ? parsed.loginActivity : DEFAULT_LOGIN_ACTIVITY;
+          return rawAct.filter(a => 
+            !a.userEmail?.includes('admin@celoxaghana.online') && 
+            !a.userEmail?.includes('ziziexpressonline@gmail.com')
+          );
+        })(),
         settings: {
           ...DEFAULT_SYSTEM_SETTINGS,
           ...(parsed.settings || {}),
@@ -850,6 +787,10 @@ class SystemDatabaseEngine {
             ...DEFAULT_SYSTEM_SETTINGS.whatsappSupport,
             ...(parsed.settings?.whatsappSupport || {}),
             phoneNumber: parsed.settings?.whatsappSupport?.phoneNumber || '+233 266842517',
+          },
+          googleAuthSettings: {
+            ...DEFAULT_SYSTEM_SETTINGS.googleAuthSettings,
+            ...(parsed.settings?.googleAuthSettings || {}),
           },
         },
       };
@@ -919,6 +860,19 @@ class SystemDatabaseEngine {
 
   public getSettings(): SystemSettingsConfig {
     return this.state.settings;
+  }
+
+  public getGoogleAuthSettings(): GoogleAuthSettings {
+    return this.state.settings.googleAuthSettings || DEFAULT_SYSTEM_SETTINGS.googleAuthSettings!;
+  }
+
+  public updateGoogleAuthSettings(settings: Partial<GoogleAuthSettings>) {
+    const current = this.getGoogleAuthSettings();
+    const updated: GoogleAuthSettings = { ...current, ...settings };
+    this.updateSettings({
+      ...this.state.settings,
+      googleAuthSettings: updated,
+    });
   }
 
   public getRawHostingPackages(): HostingPackageBlueprint[] {
@@ -1762,6 +1716,18 @@ class SystemDatabaseEngine {
 
   public getLoginActivityRecords(userId: string): LoginActivityRecord[] {
     return (this.state.loginActivity || []).filter((a) => a.userId === userId || a.userId === 'unknown');
+  }
+
+  public getAllLoginActivity(): LoginActivityRecord[] {
+    return this.state.loginActivity || [];
+  }
+
+  public recordExternalLoginActivity(record: LoginActivityRecord): void {
+    const updated = [record, ...(this.state.loginActivity || [])].slice(0, 100);
+    this.commit({
+      ...this.state,
+      loginActivity: updated,
+    }, record.status === 'success' ? 'USER_LOGIN' : 'LOGIN_FAILED', record.userEmail, record.failureReason || 'Detected authentication activity');
   }
 
   public updateUserMfa(userId: string, enabled: boolean, secret?: string, backupCodes?: string[]): void {
@@ -4497,3 +4463,4 @@ class SystemDatabaseEngine {
 }
 
 export const systemDatabase = new SystemDatabaseEngine();
+export type { LoginActivityRecord };

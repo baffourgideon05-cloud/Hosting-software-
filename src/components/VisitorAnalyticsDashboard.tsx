@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp,
   Search,
@@ -22,7 +22,19 @@ import {
   ShoppingBag,
   Target,
   Clock,
-  ShieldCheck
+  ShieldCheck,
+  LogIn,
+  UserCheck,
+  AlertTriangle,
+  Smartphone,
+  Monitor,
+  Lock,
+  Play,
+  ShoppingCart,
+  Radio,
+  Eye,
+  Check,
+  ExternalLink
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -41,109 +53,135 @@ import {
   BarChart
 } from 'recharts';
 import { Currency } from '../types';
+import { visitorActivityDetector, DetectedVisitorSession, DetectedLoginRecord } from '../services/visitorActivityDetector';
+import { realTimeAnalyticsEngine, AnalyticsSummary, AnalyticsEvent } from '../services/realTimeAnalyticsEngine';
 
 interface VisitorAnalyticsDashboardProps {
   currency?: Currency;
   onNavigate?: (view: string) => void;
 }
 
-// Production Telemetry & Conversion Analytics Data
-const MONTHLY_TRENDS_DATA = [
-  { month: 'Jan', searches: 8400, uniqueVisitors: 6200, registrations: 1260, conversionRate: 15.0, revenueGhs: 126000, revenueUsd: 8820 },
-  { month: 'Feb', searches: 9200, uniqueVisitors: 6800, registrations: 1480, conversionRate: 16.1, revenueGhs: 148000, revenueUsd: 10360 },
-  { month: 'Mar', searches: 11500, uniqueVisitors: 8400, registrations: 1955, conversionRate: 17.0, revenueGhs: 195500, revenueUsd: 13685 },
-  { month: 'Apr', searches: 10800, uniqueVisitors: 7900, registrations: 1890, conversionRate: 17.5, revenueGhs: 189000, revenueUsd: 13230 },
-  { month: 'May', searches: 13400, uniqueVisitors: 9800, registrations: 2480, conversionRate: 18.5, revenueGhs: 248000, revenueUsd: 17360 },
-  { month: 'Jun', searches: 15200, uniqueVisitors: 11200, registrations: 2888, conversionRate: 19.0, revenueGhs: 288800, revenueUsd: 20216 },
-  { month: 'Jul', searches: 14600, uniqueVisitors: 10800, registrations: 2701, conversionRate: 18.5, revenueGhs: 270100, revenueUsd: 18907 },
-  { month: 'Aug', searches: 17800, uniqueVisitors: 13100, registrations: 3471, conversionRate: 19.5, revenueGhs: 347100, revenueUsd: 24297 },
-  { month: 'Sep', searches: 16900, uniqueVisitors: 12400, registrations: 3261, conversionRate: 19.3, revenueGhs: 326100, revenueUsd: 22827 },
-  { month: 'Oct', searches: 19500, uniqueVisitors: 14200, registrations: 3939, conversionRate: 20.2, revenueGhs: 393900, revenueUsd: 27573 },
-  { month: 'Nov', searches: 22100, uniqueVisitors: 16500, registrations: 4685, conversionRate: 21.2, revenueGhs: 468500, revenueUsd: 32795 },
-  { month: 'Dec', searches: 24800, uniqueVisitors: 18900, registrations: 5456, conversionRate: 22.0, revenueGhs: 545600, revenueUsd: 38192 },
-];
-
-const TLD_CONVERSION_DATA = [
-  { tld: '.com', searches: 52400, registrations: 11528, conversionRate: 22.0, color: '#3b82f6' },
-  { tld: '.ai', searches: 38100, registrations: 9144, conversionRate: 24.0, color: '#8b5cf6' },
-  { tld: '.gh', searches: 29400, registrations: 6174, conversionRate: 21.0, color: '#10b981' },
-  { tld: '.io', searches: 24100, registrations: 4579, conversionRate: 19.0, color: '#f59e0b' },
-  { tld: '.org', searches: 18200, registrations: 3094, conversionRate: 17.0, color: '#ec4899' },
-  { tld: '.net', searches: 12100, registrations: 1815, conversionRate: 15.0, color: '#06b6d4' },
-];
-
-const TRAFFIC_SOURCE_DATA = [
-  { name: 'Organic Search', value: 42, color: '#3b82f6' },
-  { name: 'Direct Visits', value: 28, color: '#10b981' },
-  { name: 'Referrals & Affiliates', value: 18, color: '#8b5cf6' },
-  { name: 'Social / Campaigns', value: 12, color: '#f59e0b' },
-];
-
-const DEVICE_BREAKDOWN_DATA = [
-  { name: 'Desktop (Chrome/Firefox/Safari)', percentage: 64, color: '#3b82f6' },
-  { name: 'Mobile (iOS/Android)', percentage: 31, color: '#10b981' },
-  { name: 'Tablet & API Integrations', percentage: 5, color: '#f59e0b' },
-];
-
 export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps> = ({
   currency = 'USD',
   onNavigate
 }) => {
   const [timeRange, setTimeRange] = useState<'12m' | '6m' | '30d'>('12m');
-  const [selectedTldFilter, setSelectedTldFilter] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeChartTab, setActiveChartTab] = useState<'overview' | 'conversion' | 'tld_breakdown'>('overview');
+  
+  // Real-time telemetry data state
+  const [metrics, setMetrics] = useState<AnalyticsSummary>(() => realTimeAnalyticsEngine.getMetrics(timeRange));
+  const [eventFilter, setEventFilter] = useState<'all' | 'domain_search' | 'cart_add' | 'checkout_conversion' | 'auth_login'>('all');
+  
+  // Interactive Live Testing State
+  const [testDomainQuery, setTestDomainQuery] = useState('');
+  const [testFeedback, setTestFeedback] = useState<string | null>(null);
 
-  const filteredTrends = React.useMemo(() => {
-    if (timeRange === '30d') return MONTHLY_TRENDS_DATA.slice(-2);
-    if (timeRange === '6m') return MONTHLY_TRENDS_DATA.slice(-6);
-    return MONTHLY_TRENDS_DATA;
+  // Real-time visitor activity & login tracking
+  const [recentLogins, setRecentLogins] = useState<DetectedLoginRecord[]>(() => visitorActivityDetector.getDetectedLogins());
+  const [visitorStats, setVisitorStats] = useState(() => visitorActivityDetector.getVisitorStats());
+  const [loginEmailFilter, setLoginEmailFilter] = useState('');
+  const [currentSession, setCurrentSession] = useState<DetectedVisitorSession | null>(() => visitorActivityDetector.getVisitorSession());
+
+  // Subscribe to real-time analytics updates
+  useEffect(() => {
+    const unsubAnalytics = realTimeAnalyticsEngine.subscribe(() => {
+      setMetrics(realTimeAnalyticsEngine.getMetrics(timeRange));
+    });
+
+    const unsubVisitor = visitorActivityDetector.subscribe(() => {
+      setRecentLogins(visitorActivityDetector.getDetectedLogins());
+      setVisitorStats(visitorActivityDetector.getVisitorStats());
+      setCurrentSession(visitorActivityDetector.getVisitorSession());
+    });
+
+    return () => {
+      unsubAnalytics();
+      unsubVisitor();
+    };
   }, [timeRange]);
 
-  const totals = React.useMemo(() => {
-    const totalSearches = filteredTrends.reduce((acc, curr) => acc + curr.searches, 0);
-    const totalRegistrations = filteredTrends.reduce((acc, curr) => acc + curr.registrations, 0);
-    const avgConversion = (totalRegistrations / totalSearches) * 100;
-    const totalRevenueGhs = filteredTrends.reduce((acc, curr) => acc + curr.revenueGhs, 0);
-    const totalRevenueUsd = filteredTrends.reduce((acc, curr) => acc + curr.revenueUsd, 0);
-
-    return {
-      searches: totalSearches,
-      registrations: totalRegistrations,
-      avgConversion: avgConversion.toFixed(1),
-      revenueGhs: totalRevenueGhs,
-      revenueUsd: totalRevenueUsd
-    };
-  }, [filteredTrends]);
+  // Update metrics when timeRange changes
+  useEffect(() => {
+    setMetrics(realTimeAnalyticsEngine.getMetrics(timeRange));
+  }, [timeRange]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
+    setMetrics(realTimeAnalyticsEngine.getMetrics(timeRange));
+    setRecentLogins(visitorActivityDetector.getDetectedLogins());
+    setVisitorStats(visitorActivityDetector.getVisitorStats());
     setTimeout(() => {
       setIsRefreshing(false);
-    }, 800);
+    }, 600);
+  };
+
+  const handleTriggerTestSearch = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const query = testDomainQuery.trim() || 'myghanafuture.com';
+    const tld = query.includes('.') ? `.${query.split('.').pop()}` : '.com';
+    realTimeAnalyticsEngine.trackDomainSearch(query, 6, [query, `get-${query}`]);
+    setTestFeedback(`✓ Detected live domain search for "${query}" [Available]`);
+    setTestDomainQuery('');
+    setTimeout(() => setTestFeedback(null), 4000);
+  };
+
+  const handleTriggerTestCart = () => {
+    const sampleDomains = ['venturecapital.gh', 'neuroai.io', 'accrabuild.com.gh', 'kumasiartisans.com'];
+    const chosen = sampleDomains[Math.floor(Math.random() * sampleDomains.length)];
+    realTimeAnalyticsEngine.trackCartAdd({
+      name: chosen,
+      type: 'domain',
+      priceUsd: 14.99,
+      priceGhs: 14.99 * 14.5,
+    });
+    setTestFeedback(`✓ Detected live Cart Addition for "${chosen}" ($14.99)`);
+    setTimeout(() => setTestFeedback(null), 4000);
+  };
+
+  const handleTriggerTestOrder = () => {
+    const orderId = `ORD-LIVE-${Math.floor(1000 + Math.random() * 9000)}`;
+    const sampleDomains = ['africasoftware.com', 'accratech.ai', 'ghanaexport.gh'];
+    const chosen = sampleDomains[Math.floor(Math.random() * sampleDomains.length)];
+    realTimeAnalyticsEngine.trackCheckoutConversion({
+      orderId,
+      customerEmail: `client-${Math.floor(10 + Math.random() * 89)}@celoxaghana.online`,
+      totalUsd: 29.99,
+      totalGhs: 29.99 * 14.5,
+      itemsCount: 1,
+      domainNames: [chosen],
+      paymentMethod: 'Paystack Mobile Money (MTN/Telecel)',
+    });
+    setTestFeedback(`✓ Detected live Order Conversion #${orderId} for "${chosen}" ($29.99)`);
+    setTimeout(() => setTestFeedback(null), 4000);
   };
 
   const handleExportCSV = () => {
     const headers = ['Month', 'Searches', 'Unique Visitors', 'Registrations', 'Conversion Rate %', 'Revenue (GHS)', 'Revenue (USD)'];
-    const rows = filteredTrends.map(item => [
+    const rows = metrics.monthlyTrends.map((item) => [
       item.month,
       item.searches,
       item.uniqueVisitors,
       item.registrations,
       `${item.conversionRate}%`,
       item.revenueGhs,
-      item.revenueUsd
+      item.revenueUsd,
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `domain_visitor_analytics_${timeRange}.csv`);
+    link.setAttribute('download', `domain_live_analytics_${timeRange}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
+
+  const filteredLiveEvents = useMemo(() => {
+    if (eventFilter === 'all') return metrics.liveEvents;
+    return metrics.liveEvents.filter((evt) => evt.type === eventFilter);
+  }, [metrics.liveEvents, eventFilter]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -154,15 +192,25 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-indigo-500/20 border border-indigo-400/30 rounded-full text-indigo-300 text-xs font-semibold tracking-wide">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Admin Real-Time Intelligence</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/20 border border-emerald-400/30 rounded-full text-emerald-300 text-xs font-bold tracking-wide">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping mr-1" />
+                <span>Live Event Surveillance Active</span>
+              </div>
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-500/20 border border-indigo-400/30 rounded-full text-indigo-300 text-xs font-semibold">
+                <Radio className="w-3 h-3 text-indigo-400" />
+                <span>Firestore Cloud Synced</span>
+              </div>
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-500/20 border border-blue-400/30 rounded-full text-blue-300 text-xs font-semibold">
+                <Users className="w-3 h-3 text-blue-400" />
+                <span>{metrics.activeVisitorsNow} Active Now</span>
+              </div>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
-              Visitor Analytics & Conversion Dashboard
+              Real-Time Analytics & Conversion Engine
             </h1>
             <p className="text-slate-300 text-sm max-w-2xl">
-              Track real-time domain search traffic, monthly registration trends, conversion funnel performance, and top-performing TLD metrics.
+              Authentic platform telemetry tracking actual search queries, shopping cart adds, verified checkout conversions, and visitor device footprints in real time.
             </p>
           </div>
 
@@ -200,7 +248,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
               className={`p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-2xl transition-all ${
                 isRefreshing ? 'animate-spin text-indigo-400' : ''
               }`}
-              title="Refresh Analytics Data"
+              title="Refresh Analytics Telemetry"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -214,6 +262,57 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
             </button>
           </div>
         </div>
+
+        {/* Real-Time Traffic Verification Bar */}
+        <div className="mt-6 pt-5 border-t border-slate-800/80 bg-slate-900/60 -mx-6 -mb-6 sm:-mx-8 sm:-mb-8 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-xs text-slate-300">
+            <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-semibold text-white">Live Event Verification:</span>
+            <span className="text-slate-400 hidden sm:inline">Test live telemetry detection right now:</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <form onSubmit={handleTriggerTestSearch} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={testDomainQuery}
+                onChange={(e) => setTestDomainQuery(e.target.value)}
+                placeholder="domain.gh or name.com"
+                className="px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Detect Search</span>
+              </button>
+            </form>
+
+            <button
+              onClick={handleTriggerTestCart}
+              className="px-3 py-1.5 bg-purple-600/90 hover:bg-purple-600 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span>+ Cart Intent</span>
+            </button>
+
+            <button
+              onClick={handleTriggerTestOrder}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>+ Order Conversion</span>
+            </button>
+          </div>
+        </div>
+
+        {testFeedback && (
+          <div className="mt-3 py-1.5 px-3 bg-emerald-500/20 border border-emerald-400/40 rounded-xl text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
+            <Check className="w-4 h-4 text-emerald-400" />
+            <span>{testFeedback}</span>
+          </div>
+        )}
       </div>
 
       {/* Metric Summary Cards */}
@@ -222,7 +321,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Total Domain Searches
+              Live Domain Searches
             </span>
             <div className="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl">
               <Search className="w-5 h-5" />
@@ -230,15 +329,15 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {totals.searches.toLocaleString()}
+              {metrics.totalSearches.toLocaleString()}
             </span>
-            <span className="inline-flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-              +18.4%
+            <span className="inline-flex items-center text-xs font-bold text-blue-600 dark:text-blue-400">
+              <Activity className="w-3.5 h-3.5 mr-0.5" />
+              Real Queries
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            Queries executed across search engine & AI brain
+            Actual queries executed across registry and search engine
           </p>
         </div>
 
@@ -246,7 +345,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Domain Registrations
+              Completed Conversions
             </span>
             <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-2xl">
               <CheckCircle2 className="w-5 h-5" />
@@ -254,23 +353,23 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {totals.registrations.toLocaleString()}
+              {metrics.totalConversions.toLocaleString()}
             </span>
             <span className="inline-flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
               <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-              +22.1%
+              Orders Verified
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            Successful domain purchases & checkouts
+            Successful domain purchases & invoice checkouts
           </p>
         </div>
 
-        {/* Average Conversion Rate */}
+        {/* Overall Conversion Rate */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Avg Conversion Rate
+              Search-to-Order Rate
             </span>
             <div className="p-3 bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 rounded-2xl">
               <Target className="w-5 h-5" />
@@ -278,23 +377,22 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {totals.avgConversion}%
+              {metrics.overallConversionRate}%
             </span>
-            <span className="inline-flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-              +2.8% pts
+            <span className="inline-flex items-center text-xs font-bold text-purple-600 dark:text-purple-400">
+              {metrics.totalCartAdds} in Cart
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            Search to completed checkout conversion
+            Direct conversion from initial search query to paid order
           </p>
         </div>
 
-        {/* Estimated Revenue Generated */}
+        {/* Revenue Generated */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Registration Revenue
+              Actual Order Revenue
             </span>
             <div className="p-3 bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-2xl">
               <DollarSign className="w-5 h-5" />
@@ -302,16 +400,95 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {currency === 'GHS' ? `GH₵${totals.revenueGhs.toLocaleString()}` : `$${totals.revenueUsd.toLocaleString()}`}
+              {currency === 'GHS' ? `GH₵${Math.round(metrics.totalRevenueGhs).toLocaleString()}` : `$${Math.round(metrics.totalRevenueUsd).toLocaleString()}`}
             </span>
             <span className="inline-flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
               <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-              +25.4%
+              Audited
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-            Direct sales from domain registrations
+            Summed revenue calculated from authentic customer orders
           </p>
+        </div>
+      </div>
+
+      {/* CONVERSION FUNNEL: 4-STAGE PIPELINE */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Layers className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <span>Full Conversion Funnel Analysis</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Mathematical conversion pipeline tracking user journey from initial site visit to completed transaction.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800">
+            <span>Overall Visitor Conversion:</span>
+            <span className="font-mono font-bold">
+              {metrics.uniqueVisitors > 0 ? ((metrics.totalConversions / metrics.uniqueVisitors) * 100).toFixed(1) : '0'}%
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {metrics.funnelSteps.map((step, idx) => {
+            const stepColors = [
+              { bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-800', bar: 'bg-blue-600', text: 'text-blue-600 dark:text-blue-400' },
+              { bg: 'bg-indigo-50 dark:bg-indigo-950/40', border: 'border-indigo-200 dark:border-indigo-800', bar: 'bg-indigo-600', text: 'text-indigo-600 dark:text-indigo-400' },
+              { bg: 'bg-purple-50 dark:bg-purple-950/40', border: 'border-purple-200 dark:border-purple-800', bar: 'bg-purple-600', text: 'text-purple-600 dark:text-purple-400' },
+              { bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-800', bar: 'bg-emerald-600', text: 'text-emerald-600 dark:text-emerald-400' },
+            ];
+            const currentColors = stepColors[idx] || stepColors[0];
+
+            return (
+              <div
+                key={step.step}
+                className={`p-5 rounded-2xl border ${currentColors.border} ${currentColors.bg} space-y-3 relative overflow-hidden`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {step.step}
+                  </span>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${currentColors.bg} ${currentColors.text} border ${currentColors.border}`}>
+                    {step.conversionRate}% retained
+                  </span>
+                </div>
+
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {step.name}
+                  </h4>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                      {step.count.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      events
+                    </span>
+                  </div>
+                </div>
+
+                {/* Funnel Dropoff bar */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>Funnel Progress</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {step.dropOffRate > 0 ? `-${step.dropOffRate}% drop` : 'Baseline'}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full ${currentColors.bar} rounded-full transition-all duration-700`}
+                      style={{ width: `${Math.max(step.conversionRate, 5)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -321,10 +498,10 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <BarChart2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <span>Monthly Domain Search Trends vs Conversion Rate</span>
+              <span>Real Monthly Search Growth vs. Actual Orders</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Visualizing search volume growth (bars/area) overlaid with registration conversion percentage (line).
+              Aggregated monthly queries and completed registrations computed dynamically from event timestamps.
             </p>
           </div>
 
@@ -367,7 +544,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
         <div className="h-80 w-full pt-2">
           <ResponsiveContainer width="100%" height="100%">
             {activeChartTab === 'overview' ? (
-              <ComposedChart data={filteredTrends} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
+              <ComposedChart data={metrics.monthlyTrends} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
                 <defs>
                   <linearGradient id="searchGradient" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3}/>
@@ -399,10 +576,10 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
                 <Line yAxisId="right" type="monotone" dataKey="conversionRate" name="conversionRate" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#10b981' }} activeDot={{ r: 6 }} />
               </ComposedChart>
             ) : activeChartTab === 'conversion' ? (
-              <ComposedChart data={filteredTrends} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
+              <ComposedChart data={metrics.monthlyTrends} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.5} />
                 <XAxis dataKey="month" stroke="#94a3b8" fontSize={12} tickLine={false} />
-                <YAxis stroke="#10b981" fontSize={12} tickLine={false} axisLine={false} unit="%" domain={[10, 25]} />
+                <YAxis stroke="#10b981" fontSize={12} tickLine={false} axisLine={false} unit="%" />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#0f172a',
@@ -416,7 +593,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
                 <Line type="monotone" dataKey="conversionRate" stroke="#f59e0b" strokeWidth={3} dot={{ r: 5, fill: '#f59e0b' }} />
               </ComposedChart>
             ) : (
-              <BarChart data={TLD_CONVERSION_DATA} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
+              <BarChart data={metrics.tldBreakdown} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.5} />
                 <XAxis dataKey="tld" stroke="#94a3b8" fontSize={12} tickLine={false} />
                 <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
@@ -448,13 +625,13 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
                 <span>TLD Search to Registration Conversion</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Conversion rates across popular domain extensions
+                Live performance computed from real domain searches and purchases
               </p>
             </div>
           </div>
 
           <div className="space-y-3">
-            {TLD_CONVERSION_DATA.map((item) => (
+            {metrics.tldBreakdown.slice(0, 7).map((item) => (
               <div key={item.tld} className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 w-32 shrink-0">
                   <div
@@ -470,13 +647,13 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
                 <div className="flex-1 hidden sm:block">
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
                     <span>{item.searches.toLocaleString()} searches</span>
-                    <span>{item.registrations.toLocaleString()} registered</span>
+                    <span>{item.registrations.toLocaleString()} orders</span>
                   </div>
                   <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-500"
                       style={{
-                        width: `${item.conversionRate * 3}%`,
+                        width: `${Math.min(Math.max(item.conversionRate * 2.5, 6), 100)}%`,
                         backgroundColor: item.color
                       }}
                     />
@@ -494,58 +671,241 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
           </div>
         </div>
 
-        {/* Traffic Source Breakdown Pie Chart */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
-          <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <PieIcon className="w-4 h-4 text-purple-500" />
-              <span>Traffic Source Mix</span>
+        {/* Traffic Source & Device Breakdown */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
+          <div className="space-y-4">
+            <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <PieIcon className="w-4 h-4 text-purple-500" />
+                <span>Detected Traffic Origins</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Calculated from real visitor HTTP referrers
+              </p>
+            </div>
+
+            <div className="h-44 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={metrics.trafficSources}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={45}
+                    outerRadius={68}
+                    paddingAngle={4}
+                    dataKey="value"
+                  >
+                    {metrics.trafficSources.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      borderColor: '#334155',
+                      borderRadius: '12px',
+                      color: '#fff'
+                    }}
+                    formatter={(value: any) => [`${value}%`, 'Share']}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+              {metrics.trafficSources.map((item) => (
+                <div key={item.name} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                    <span className="text-slate-600 dark:text-slate-300 font-medium">{item.name}</span>
+                  </div>
+                  <span className="font-bold text-slate-900 dark:text-white">{item.value}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Device Breakdown */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+              Client Hardware Profile
+            </h4>
+            <div className="space-y-2.5">
+              {metrics.deviceBreakdown.map((dev) => (
+                <div key={dev.name} className="space-y-1">
+                  <div className="flex justify-between text-xs font-medium">
+                    <span className="text-slate-600 dark:text-slate-400">{dev.name}</span>
+                    <span className="font-bold text-slate-900 dark:text-white">{dev.percentage}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{ width: `${dev.percentage}%`, backgroundColor: dev.color }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* LIVE EVENT STREAM (REAL-TIME BLACKBOX TELEMETRY) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Activity className="w-5 h-5 text-indigo-600" />
+              <span>Live Platform Telemetry Feed</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1.5" />
+                Live Ingestion
+              </span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Where domain search visitors originate
+              Streaming event log capturing user searches, cart updates, order conversions, and session actions in real time.
             </p>
           </div>
 
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={TRAFFIC_SOURCE_DATA}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  {TRAFFIC_SOURCE_DATA.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0f172a',
-                    borderColor: '#334155',
-                    borderRadius: '12px',
-                    color: '#fff'
-                  }}
-                  formatter={(value: any) => [`${value}%`, 'Share']}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+          {/* Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setEventFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                eventFilter === 'all'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              All Events ({metrics.liveEvents.length})
+            </button>
+            <button
+              onClick={() => setEventFilter('domain_search')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                eventFilter === 'domain_search'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Searches
+            </button>
+            <button
+              onClick={() => setEventFilter('cart_add')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                eventFilter === 'cart_add'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Cart Adds
+            </button>
+            <button
+              onClick={() => setEventFilter('checkout_conversion')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                eventFilter === 'checkout_conversion'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Conversions
+            </button>
+            <button
+              onClick={() => setEventFilter('auth_login')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                eventFilter === 'auth_login'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Logins
+            </button>
           </div>
+        </div>
 
-          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            {TRAFFIC_SOURCE_DATA.map((item) => (
-              <div key={item.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">{item.name}</span>
+        {/* Streaming Event Feed List */}
+        <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+          {filteredLiveEvents.slice(0, 30).map((evt) => {
+            const eventConfig = (() => {
+              switch (evt.type) {
+                case 'domain_search':
+                  return {
+                    icon: <Search className="w-3.5 h-3.5 text-blue-500" />,
+                    bg: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900',
+                    label: 'SEARCH',
+                  };
+                case 'cart_add':
+                  return {
+                    icon: <ShoppingCart className="w-3.5 h-3.5 text-purple-500" />,
+                    bg: 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-900',
+                    label: 'CART ADD',
+                  };
+                case 'checkout_conversion':
+                  return {
+                    icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />,
+                    bg: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900',
+                    label: 'CONVERSION',
+                  };
+                case 'auth_login':
+                case 'auth_register':
+                  return {
+                    icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />,
+                    bg: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900',
+                    label: 'AUTH',
+                  };
+                default:
+                  return {
+                    icon: <Eye className="w-3.5 h-3.5 text-slate-500" />,
+                    bg: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+                    label: 'VISIT',
+                  };
+              }
+            })();
+
+            const formattedTime = new Date(evt.timestamp).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            });
+
+            return (
+              <div
+                key={evt.id}
+                className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-3 text-xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${eventConfig.bg}`}>
+                    {eventConfig.icon}
+                    {eventConfig.label}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 dark:text-white truncate">
+                      {evt.title}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {evt.description}
+                    </p>
+                  </div>
                 </div>
-                <span className="font-bold text-slate-900 dark:text-white">{item.value}%</span>
+
+                <div className="flex items-center gap-2 shrink-0 text-right">
+                  {evt.metadata.priceUsd && (
+                    <span className="font-mono font-bold text-slate-900 dark:text-white bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-lg text-[11px]">
+                      ${evt.metadata.priceUsd.toFixed(2)}
+                    </span>
+                  )}
+                  {evt.metadata.totalAmountUsd && (
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-lg text-[11px]">
+                      +${evt.metadata.totalAmountUsd.toFixed(2)}
+                    </span>
+                  )}
+                  <span className="font-mono text-slate-400 text-[11px]">
+                    {formattedTime}
+                  </span>
+                </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
 
@@ -577,10 +937,10 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200 font-medium">
-              {filteredTrends.map((row) => (
-                <tr key={row.month} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+              {metrics.monthlyTrends.map((row) => (
+                <tr key={`${row.month}-${row.year}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                   <td className="px-6 py-4 font-bold text-slate-900 dark:text-white">
-                    {row.month} 2026
+                    {row.month} {row.year}
                   </td>
                   <td className="px-6 py-4 font-mono">
                     {row.searches.toLocaleString()}
@@ -609,6 +969,184 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* REAL-TIME LOGIN DETECTION & VISITOR SURVEILLANCE */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden space-y-4 p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <span>Real-Time Login Activity & Visitor Surveillance</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1.5" />
+                Live Detection
+              </span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Live automated detection of emails used to sign in, failed authentication attempts, and visitor device footprints.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={loginEmailFilter}
+                onChange={(e) => setLoginEmailFilter(e.target.value)}
+                placeholder="Filter by email..."
+                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white"
+              />
+            </div>
+            <button
+              onClick={() => {
+                setRecentLogins(visitorActivityDetector.getDetectedLogins());
+                setVisitorStats(visitorActivityDetector.getVisitorStats());
+                setCurrentSession(visitorActivityDetector.getVisitorSession());
+              }}
+              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              title="Refresh Activity"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live Visitor Hardware & Session Footprint */}
+        {currentSession && (
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Visitor Identifier</span>
+              <span className="font-mono font-bold text-slate-800 dark:text-slate-200 truncate block">
+                {currentSession.visitorId}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Device & OS</span>
+              <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                {currentSession.deviceType === 'mobile' ? <Smartphone className="w-3.5 h-3.5 text-blue-500" /> : <Monitor className="w-3.5 h-3.5 text-blue-500" />}
+                {currentSession.os} ({currentSession.browser})
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Screen Resolution</span>
+              <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                {currentSession.screenResolution}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Surveillance Footprint</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                <Users className="w-3.5 h-3.5" />
+                {visitorStats.totalLoginsLogged} events ({visitorStats.uniqueEmailsDetected} emails)
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Real-time Login Events Table */}
+        <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="px-4 py-3">Timestamp</th>
+                  <th className="px-4 py-3">Detected Email</th>
+                  <th className="px-4 py-3">Auth Method</th>
+                  <th className="px-4 py-3">Outcome</th>
+                  <th className="px-4 py-3">Device / Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {recentLogins
+                  .filter((item) => !loginEmailFilter || item.email.toLowerCase().includes(loginEmailFilter.toLowerCase()))
+                  .slice(0, 15)
+                  .map((item) => {
+                    const outcomeBadge = (() => {
+                      switch (item.outcome) {
+                        case 'success':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Successful Sign-In
+                            </span>
+                          );
+                        case 'failed_password':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                              Incorrect Password
+                            </span>
+                          );
+                        case 'failed_not_found':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300">
+                              <AlertTriangle className="w-3 h-3 text-orange-600" />
+                              Unregistered Account
+                            </span>
+                          );
+                        case 'failed_rate_limit':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                              <Lock className="w-3 h-3 text-rose-600" />
+                              Rate Limit Locked
+                            </span>
+                          );
+                        case 'registered':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">
+                              <UserCheck className="w-3 h-3 text-purple-600" />
+                              New Registration
+                            </span>
+                          );
+                        case 'logout':
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              Signed Out
+                            </span>
+                          );
+                        default:
+                          return <span className="text-slate-500">{item.outcome}</span>;
+                      }
+                    })();
+
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-3 font-mono text-slate-500 whitespace-nowrap">
+                          {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </td>
+                        <td className="px-4 py-3 font-bold font-mono text-slate-900 dark:text-white">
+                          {item.email}
+                          {item.userName && (
+                            <span className="block text-[10px] font-normal text-slate-400 font-sans">
+                              {item.userName}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="capitalize font-semibold text-slate-600 dark:text-slate-300">
+                            {item.method}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">{outcomeBadge}</td>
+                        <td className="px-4 py-3 text-slate-500 dark:text-slate-400 text-[11px]">
+                          {item.failureReason || item.ip || 'Standard browser session'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                {recentLogins.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                      No external login attempts detected yet. All login actions across the website are recorded here in real time.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

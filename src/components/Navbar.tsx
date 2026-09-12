@@ -31,12 +31,14 @@ import {
   Terminal,
   Sliders,
   FileText,
-  RefreshCw
+  RefreshCw,
+  ArrowRightLeft
 } from 'lucide-react';
 import { Currency, Language } from '../types';
 import { CURRENCY_RATES } from '../utils/domainSearchEngine';
 import { FeatureAuditMatrixModal } from './FeatureAuditMatrixModal';
 import { SmartDropdown } from './SmartDropdown';
+import { CurrencyConverterModal } from './CurrencyConverterModal';
 import { systemDatabase } from '../services/systemDatabase';
 import { menuManagerService, MenuItem } from '../services/menuManagerService';
 import { brandConfigService } from '../services/brandConfigService';
@@ -125,6 +127,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLockSession,
 }) => {
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
+  const [isCurrencyConverterOpen, setIsCurrencyConverterOpen] = useState(false);
   const [allPagesOpen, setAllPagesOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
@@ -366,6 +369,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: 'Admin Catalog',
       color: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/80',
       action: () => handleNavigate('admin_hosting_packages', true),
+    },
+    {
+      id: 'searsify_hosting',
+      title: 'Searsify Hosting Automation (WHM/cPanel)',
+      subtitle: 'Multi-server cluster, smart allocation, capacity alerts & auto-provisioning',
+      icon: Server,
+      badge: 'Searsify Cluster',
+      color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/80',
+      action: () => handleNavigate('searsify_hosting', true),
     },
     {
       id: 'hosting_provision',
@@ -638,13 +650,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
             
-            {/* Currency Selector - Hidden on mobile screens, accessible inside Mobile Drawer */}
-            <div className="hidden sm:block">
+            {/* Currency Selector & Real-Time Converter - Hidden on mobile screens, accessible inside Mobile Drawer */}
+            <div className="hidden sm:flex items-center gap-1.5">
               <SmartDropdown
                 isOpen={currencyDropdownOpen}
                 onClose={() => setCurrencyDropdownOpen(false)}
                 title="Select Currency"
-                width={200}
+                width={220}
                 align="right"
                 trigger={
                   <button
@@ -675,8 +687,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span className="font-mono text-slate-400">{CURRENCY_RATES[curr].symbol}</span>
                     </button>
                   ))}
+                  <div className="p-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      onClick={() => {
+                        setCurrencyDropdownOpen(false);
+                        setIsCurrencyConverterOpen(true);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-blue-600 dark:text-blue-400 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      <span>Currency Converter</span>
+                    </button>
+                  </div>
                 </div>
               </SmartDropdown>
+
+              <button
+                onClick={() => setIsCurrencyConverterOpen(true)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors shrink-0"
+                title="Open Real-Time Currency Converter"
+                aria-label="Open Currency Converter"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             {/* Cart Drawer Button - Prominent & Compact */}
@@ -819,6 +852,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 );
               })}
             </div>
+
+            {/* Quick Button to Open Live Currency Converter */}
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setIsCurrencyConverterOpen(true);
+              }}
+              className="w-full mt-2 py-2 px-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-bold flex items-center justify-center gap-2 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors shadow-sm"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Open Currency Converter (Live FX Rates)</span>
+            </button>
           </div>
 
           {/* GLOBAL SEARCH TRIGGER */}
@@ -938,6 +983,16 @@ export const Navbar: React.FC<NavbarProps> = ({
       <FeatureAuditMatrixModal
         isOpen={auditModalOpen}
         onClose={() => setAuditModalOpen(false)}
+      />
+
+      {/* REAL-TIME CURRENCY CONVERTER MODAL */}
+      <CurrencyConverterModal
+        isOpen={isCurrencyConverterOpen}
+        onClose={() => setIsCurrencyConverterOpen(false)}
+        activeCurrency={currency}
+        onSelectCurrency={(curr) => {
+          if (setCurrency) setCurrency(curr);
+        }}
       />
     </header>
   );

@@ -130,10 +130,12 @@ export class AccessControlEngine {
       };
     }
 
-    // 6. ADMIN PORTAL VIEWS (Includes Domain Management Hub / Registrar Infrastructure, Backups & DR, Update Center)
+    // 6. ADMIN PORTAL VIEWS (Includes Domain Management Hub / Registrar Infrastructure, Backups & DR, Update Center, Searsify Multi-Server)
     const adminViews = [
       'settings', 
       'hosting_provision', 
+      'searsify_hosting',
+      'searsify',
       'admin_iam', 
       'admin_hosting_packages', 
       'management', 

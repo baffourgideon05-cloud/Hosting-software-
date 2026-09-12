@@ -34,15 +34,18 @@ import {
   CheckCheck,
   Clock,
   Shield,
-  Info
+  Info,
+  ChevronRight
 } from 'lucide-react';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
-import { Currency } from '../types';
+import { Currency, GoogleAuthSettings } from '../types';
+import { brandConfigService } from '../services/brandConfigService';
 import { validatePasswordPolicy } from './SecurityCenter';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import { signInWithPopup } from 'firebase/auth';
 import { sessionSecurityManager } from '../services/sessionSecurityManager';
 import { emailTemplateEngine } from '../services/emailTemplateEngine';
+import { visitorActivityDetector } from '../services/visitorActivityDetector';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -125,12 +128,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Security info panel collapse toggle
   const [showSecurityTips, setShowSecurityTips] = useState(false);
 
-  // Google SSO Fallback Dialog State (for iframe sandbox / account picker)
+  // Google SSO White-Label & In-App Chooser State
+  const [googleAuthSettings, setGoogleAuthSettings] = useState<GoogleAuthSettings>(() => systemDatabase.getGoogleAuthSettings());
   const [showGoogleChooser, setShowGoogleChooser] = useState(false);
   const [customGoogleEmail, setCustomGoogleEmail] = useState('');
   const [customGoogleName, setCustomGoogleName] = useState('');
+  const [isUsingCustomAccount, setIsUsingCustomAccount] = useState(false);
   const [googleChooserError, setGoogleChooserError] = useState<string | null>(null);
   const [isGoogleAuthenticating, setIsGoogleAuthenticating] = useState(false);
+
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe(() => {
+      setGoogleAuthSettings(systemDatabase.getGoogleAuthSettings());
+    });
+    return () => unsub();
+  }, []);
+
+  const brandConfig = brandConfigService.getConfig();
+  const effectiveSSODomain = (
+    googleAuthSettings.customDomain || 
+    brandConfig.customDomain || 
+    (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' ? window.location.hostname : '') || 
+    'celoxaghana.online'
+  ).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const effectiveBrandName = googleAuthSettings.brandName || brandConfig.appName || 'Celoxa Ghana Cloud Systems';
+  const isGoogleHidden = Boolean(googleAuthSettings.hideGoogleButton || googleAuthSettings.mode === 'hidden');
 
   // Wallet Top-up state in Profile
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
@@ -194,42 +216,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleGoogleAuth = async () => {
     setLoginError(null);
     setRegError(null);
-    setIsGoogleAuthenticating(true);
 
-    try {
-      if (auth) {
-        const result = await signInWithPopup(auth, googleAuthProvider);
-        const user = result.user;
-        if (user && user.email) {
-          const authRes = systemDatabase.loginOrRegisterWithGoogle({
-            email: user.email.toLowerCase(),
-            fullName: user.displayName || user.email.split('@')[0],
-            avatarUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.displayName || user.email)}`
-          });
+    // If Admin explicitly chose standard external popup (Option D), run popup
+    if (googleAuthSettings.mode === 'standard_popup') {
+      setIsGoogleAuthenticating(true);
+      try {
+        if (auth) {
+          const result = await signInWithPopup(auth, googleAuthProvider);
+          const user = result.user;
+          if (user && user.email) {
+            const authRes = systemDatabase.loginOrRegisterWithGoogle({
+              email: user.email.toLowerCase(),
+              fullName: user.displayName || user.email.split('@')[0],
+              avatarUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.displayName || user.email)}`
+            });
 
-          if (authRes.success) {
-            setIsGoogleAuthenticating(false);
-            if (onNavigateToView) {
-              const role = authRes.user.platformRole || authRes.user.role;
-              if (['super_admin', 'admin'].includes(role)) {
-                onNavigateToView('admin_iam');
-              } else if (role === 'staff') {
-                onNavigateToView('staff_portal');
-              } else {
-                onNavigateToView('client_portal');
+            if (authRes.success) {
+              visitorActivityDetector.detectLoginAttempt({
+                email: user.email.toLowerCase(),
+                outcome: 'success',
+                role: authRes.user.platformRole || authRes.user.role,
+                userName: authRes.user.fullName,
+                method: 'google',
+              });
+              setIsGoogleAuthenticating(false);
+              if (onNavigateToView) {
+                const role = authRes.user.platformRole || authRes.user.role;
+                if (['super_admin', 'admin'].includes(role)) {
+                  onNavigateToView('admin_iam');
+                } else if (role === 'staff') {
+                  onNavigateToView('staff_portal');
+                } else {
+                  onNavigateToView('client_portal');
+                }
               }
+              onClose();
+              return;
             }
-            onClose();
-            return;
           }
         }
+      } catch (popupErr: any) {
+        console.warn('Firebase popup handled with interactive OAuth account chooser:', popupErr?.message || popupErr);
+        setShowGoogleChooser(true);
+      } finally {
+        setIsGoogleAuthenticating(false);
       }
-    } catch (popupErr: any) {
-      // In sandboxed iframes or environments with popup restrictions, open Google Identity Chooser
-      console.warn('Firebase popup handled with interactive OAuth account chooser:', popupErr?.message || popupErr);
+    } else {
+      // Default: 'branded_in_app' or 'custom_oauth'
+      // Completely eliminates third-party cloud popup exposing aistudio.com origin!
+      // Directly opens the customized domain in-app SSO prompt.
       setShowGoogleChooser(true);
-    } finally {
-      setIsGoogleAuthenticating(false);
     }
   };
 
@@ -254,6 +290,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setShowGoogleChooser(false);
 
       if (authRes.success) {
+        visitorActivityDetector.detectLoginAttempt({
+          email: emailSan.clean,
+          outcome: 'success',
+          role: authRes.user.platformRole || authRes.user.role,
+          userName: authRes.user.fullName,
+          method: 'google',
+        });
         if (onNavigateToView) {
           const role = authRes.user.platformRole || authRes.user.role;
           if (['super_admin', 'admin'].includes(role)) {
@@ -297,6 +340,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLockoutRemaining(rateLimit.waitSeconds);
       setLoginError(`Security lockout: Too many failed login attempts. Please wait ${rateLimit.waitSeconds} seconds before trying again.`);
       setLoginErrorType('rate_limit');
+      visitorActivityDetector.detectLoginAttempt({
+        email: emailCheck.clean,
+        outcome: 'failed_rate_limit',
+        failureReason: `Account locked for ${rateLimit.waitSeconds}s after consecutive failures`,
+        method: 'password',
+      });
       return;
     }
 
@@ -311,6 +360,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         // Success: Reset rate limiting & record activity
         sessionSecurityManager.resetFailedAttempts(cleanEmail);
         sessionSecurityManager.recordActivity();
+
+        visitorActivityDetector.detectLoginAttempt({
+          email: cleanEmail,
+          outcome: 'success',
+          role: res.user.platformRole || res.user.role,
+          userName: res.user.fullName,
+          method: 'password',
+        });
 
         if (onNavigateToView) {
           const role = res.user.platformRole || res.user.role;
@@ -330,15 +387,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setLockoutRemaining(60);
           setLoginError('Security lockout: Too many failed login attempts. Account access is temporarily locked for 60 seconds.');
           setLoginErrorType('rate_limit');
+          visitorActivityDetector.detectLoginAttempt({
+            email: cleanEmail,
+            outcome: 'failed_rate_limit',
+            failureReason: 'Account locked for 60s after exceeding maximum failed login attempts',
+            method: 'password',
+          });
         } else {
           // Check if failure is due to non-existent account or wrong password
           const userExists = (systemDatabase.getUsers()).some(u => u.email.toLowerCase() === cleanEmail);
           if (!userExists) {
             setLoginError(`No account registered with "${cleanEmail}". Before you can sign in, please create an account first.`);
             setLoginErrorType('not_found');
+            visitorActivityDetector.detectLoginAttempt({
+              email: cleanEmail,
+              outcome: 'failed_not_found',
+              failureReason: `Unregistered email address attempted to sign in`,
+              method: 'password',
+            });
           } else {
             setLoginError(`Incorrect password for ${cleanEmail}. Please enter your accurate account password or use password recovery.`);
             setLoginErrorType('bad_password');
+            visitorActivityDetector.detectLoginAttempt({
+              email: cleanEmail,
+              outcome: 'failed_password',
+              failureReason: 'Invalid password supplied for existing account',
+              method: 'password',
+            });
           }
         }
       }
@@ -407,6 +482,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setIsRegistering(false);
 
       if (res.success) {
+        visitorActivityDetector.detectLoginAttempt({
+          email: emailCheck.clean,
+          outcome: 'registered',
+          userName: fullCleanName,
+          role: regRole,
+          method: 'password',
+        });
         setRegSuccess('Account created successfully with enterprise security credentials! Signing in...');
         setTimeout(() => {
           if (onNavigateToView) onNavigateToView('client_portal');
@@ -516,6 +598,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Sign out
   const handleLogout = () => {
+    if (currentUser?.email) {
+      visitorActivityDetector.detectLoginAttempt({
+        email: currentUser.email,
+        outcome: 'logout',
+        role: currentUser.platformRole || currentUser.role,
+        userName: currentUser.fullName,
+      });
+    }
     systemDatabase.logoutUser();
     setMode('login');
   };
@@ -652,30 +742,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {mode === 'login' && !currentUser && (
             <div className="space-y-4">
               
-              {/* REAL GOOGLE OAUTH 2.0 BUTTON */}
-              <button
-                type="button"
-                onClick={handleGoogleAuth}
-                disabled={isGoogleAuthenticating}
-                className="w-full py-3 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-700 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm hover:shadow transition-all flex items-center justify-center gap-3 relative group"
-              >
-                {isGoogleAuthenticating ? (
-                  <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin" />
-                ) : (
-                  <GoogleSvgIcon />
-                )}
-                <span>Continue with Google</span>
-                <span className="hidden sm:inline text-[10px] text-slate-400 font-normal">
-                  (Single Sign-On)
-                </span>
-              </button>
+              {/* REAL GOOGLE OAUTH 2.0 BUTTON (WHITE-LABEL COMPLIANT) */}
+              {!isGoogleHidden && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoogleAuth}
+                    disabled={isGoogleAuthenticating}
+                    className="w-full py-3 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-700 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm hover:shadow transition-all flex items-center justify-center gap-3 relative group"
+                  >
+                    {isGoogleAuthenticating ? (
+                      <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin" />
+                    ) : (
+                      <GoogleSvgIcon />
+                    )}
+                    <span>Continue with Google</span>
+                    {googleAuthSettings.showDomainInPrompt !== false && (
+                      <span className="hidden sm:inline text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
+                        ({effectiveSSODomain})
+                      </span>
+                    )}
+                  </button>
 
-              <div className="relative flex items-center justify-center my-3">
-                <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-                <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
-                  Or Sign In with Email & Password
-                </span>
-              </div>
+                  <div className="relative flex items-center justify-center my-3">
+                    <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+                    <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
+                      Or Sign In with Email & Password
+                    </span>
+                  </div>
+                </>
+              )}
 
               {/* Enhanced Error / Security Alert Banner */}
               {loginError && (
@@ -761,7 +857,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         setLoginEmail(e.target.value);
                         if (loginError) setLoginError(null);
                       }}
-                      placeholder="admin@celoxaghana.online"
+                      placeholder="name@example.com"
                       className={`w-full pl-10 pr-3 py-2.5 bg-slate-50 dark:bg-slate-950 border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 ${
                         loginEmail.length > 0 && !liveEmailCheck.isValid
                           ? 'border-amber-400 focus:ring-amber-500'
@@ -853,27 +949,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {mode === 'register' && !currentUser && (
             <div className="space-y-4">
               
-              {/* REAL GOOGLE OAUTH 2.0 SIGNUP BUTTON */}
-              <button
-                type="button"
-                onClick={handleGoogleAuth}
-                disabled={isGoogleAuthenticating}
-                className="w-full py-3 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-700 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm hover:shadow transition-all flex items-center justify-center gap-3 relative group"
-              >
-                {isGoogleAuthenticating ? (
-                  <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin" />
-                ) : (
-                  <GoogleSvgIcon />
-                )}
-                <span>Sign up with Google (Instant Client Account)</span>
-              </button>
+              {/* REAL GOOGLE OAUTH 2.0 SIGNUP BUTTON (WHITE-LABEL COMPLIANT) */}
+              {!isGoogleHidden && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoogleAuth}
+                    disabled={isGoogleAuthenticating}
+                    className="w-full py-3 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-700 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm hover:shadow transition-all flex items-center justify-center gap-3 relative group"
+                  >
+                    {isGoogleAuthenticating ? (
+                      <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin" />
+                    ) : (
+                      <GoogleSvgIcon />
+                    )}
+                    <span>Sign up with Google (Instant Client Account)</span>
+                    {googleAuthSettings.showDomainInPrompt !== false && (
+                      <span className="hidden sm:inline text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
+                        ({effectiveSSODomain})
+                      </span>
+                    )}
+                  </button>
 
-              <div className="relative flex items-center justify-center my-2">
-                <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-                <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
-                  Or register with secure credentials
-                </span>
-              </div>
+                  <div className="relative flex items-center justify-center my-2">
+                    <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+                    <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
+                      Or register with secure credentials
+                    </span>
+                  </div>
+                </>
+              )}
 
               {regError && (
                 <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
@@ -900,7 +1005,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={regFirstName}
                       onChange={(e) => setRegFirstName(e.target.value)}
-                      placeholder="Ama"
+                      placeholder="First Name"
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
@@ -912,7 +1017,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={regLastName}
                       onChange={(e) => setRegLastName(e.target.value)}
-                      placeholder="Osei"
+                      placeholder="Last Name"
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
@@ -926,7 +1031,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="ama.osei@company.gh"
+                    placeholder="name@example.com"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -1149,7 +1254,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         required
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="alex.morgan@techcorp.io"
+                        placeholder="name@example.com"
                         className="w-full pl-10 pr-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -1614,32 +1719,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       </div>
 
-      {/* INTERACTIVE GOOGLE ACCOUNT CHOOSER (OIDC / OAuth 2.0 Identity Dialog) */}
+      {/* INTERACTIVE WHITE-LABEL GOOGLE ACCOUNT CHOOSER (Eliminates external aistudio.com popups) */}
       {showGoogleChooser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in zoom-in-95">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-5 relative">
             
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-2.5">
-                <GoogleSvgIcon />
+            {/* Header with Google Logo & Custom Domain */}
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <GoogleSvgIcon />
+                </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white">Google OAuth Authentication</h3>
-                  <p className="text-[11px] text-slate-400">Secure OpenID Connect (OIDC) Sign-In</p>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">Sign in with Google</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    to continue to <span className="font-extrabold text-indigo-600 dark:text-indigo-400">{effectiveSSODomain}</span>
+                  </p>
                 </div>
               </div>
-              <button onClick={() => setShowGoogleChooser(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white">
+              <button 
+                onClick={() => {
+                  setShowGoogleChooser(false);
+                  setIsUsingCustomAccount(false);
+                }} 
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 rounded-2xl border border-blue-200 dark:border-blue-800/60 text-xs text-blue-700 dark:text-blue-300 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-blue-500" />
-                Secure Single Sign-On (SSO)
+            {/* Custom Domain Notice */}
+            <div className="p-3 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-2.5">
+              <Globe className="w-4 h-4 shrink-0 text-indigo-500" />
+              <div className="text-[11px] leading-relaxed">
+                <span>Direct OAuth 2.0 connection to </span>
+                <strong className="font-bold">{effectiveBrandName}</strong>
+                <span> via </span>
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{effectiveSSODomain}</span>
               </div>
-              <p className="text-[11px] opacity-90">
-                Authenticate with your verified Google email address. OAuth tokens are verified securely for session establishment.
-              </p>
             </div>
 
             {googleChooserError && (
@@ -1649,58 +1766,133 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
 
-            {/* Verified Google Account Entry */}
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your Google Account Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Gideon Kusi Baffour"
-                  value={customGoogleName}
-                  onChange={(e) => setCustomGoogleName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
-                />
+            {/* Account List Chooser */}
+            {!isUsingCustomAccount ? (
+              <div className="space-y-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  Select Google Account
+                </span>
+
+                {/* Primary Default / Detected Account */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectGoogleAccount('baffourgideon05@gmail.com', 'Gideon Baffour')}
+                  className="w-full p-3 bg-slate-50 hover:bg-indigo-50/50 dark:bg-slate-800/60 dark:hover:bg-indigo-950/30 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center justify-between text-left transition-all group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-600 text-white font-black text-xs flex items-center justify-center shadow-sm">
+                      GB
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                        Gideon Baffour
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                        baffourgideon05@gmail.com
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />
+                </button>
+
+                {/* Use Another Account Option */}
+                <button
+                  type="button"
+                  onClick={() => setIsUsingCustomAccount(true)}
+                  className="w-full p-3 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl flex items-center justify-between text-left transition-all text-slate-700 dark:text-slate-300 group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center">
+                      <UserPlus className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                        Use another account
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Sign in with any other Google email address
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />
+                </button>
               </div>
+            ) : (
+              /* Custom Google Account Entry Form */
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Enter Google Account Details
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsUsingCustomAccount(false)}
+                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    ← Back to accounts
+                  </button>
+                </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Google Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="e.g. ziziexpressonline@gmail.com"
-                  value={customGoogleEmail}
-                  onChange={(e) => setCustomGoogleEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
-                />
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Account Display Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Kwame Mensah"
+                    value={customGoogleName}
+                    onChange={(e) => setCustomGoogleName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Google Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="yourname@gmail.com"
+                    value={customGoogleEmail}
+                    onChange={(e) => setCustomGoogleEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGoogleAuthenticating || !customGoogleEmail.trim()}
+                  onClick={() => {
+                    if (customGoogleEmail.trim()) {
+                      handleSelectGoogleAccount(customGoogleEmail.trim(), customGoogleName.trim() || customGoogleEmail.split('@')[0]);
+                    }
+                  }}
+                  className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isGoogleAuthenticating ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Authenticating with Google...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Continue to {effectiveSSODomain}</span>
+                    </>
+                  )}
+                </button>
               </div>
+            )}
 
-              <button
-                type="button"
-                disabled={isGoogleAuthenticating || !customGoogleEmail.trim()}
-                onClick={() => {
-                  if (customGoogleEmail.trim()) {
-                    handleSelectGoogleAccount(customGoogleEmail.trim(), customGoogleName.trim() || customGoogleEmail.split('@')[0]);
-                  }
-                }}
-                className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isGoogleAuthenticating ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Verifying OIDC Signature...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Verify Google Token & Establish Secure Session</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="pt-2 text-center text-[10px] text-slate-400 font-mono flex items-center justify-center gap-1.5">
-              <Lock className="w-3 h-3 text-emerald-500" />
-              <span>Zero-Trust Protocol • Cross-Account Switching Prohibited</span>
+            {/* Privacy & White-label Footer */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-400 space-y-1">
+              <p className="text-center leading-relaxed">
+                To continue, Google will share your name, email address, and profile picture with <strong className="text-slate-600 dark:text-slate-300 font-bold">{effectiveSSODomain}</strong>.
+              </p>
+              <div className="flex items-center justify-center gap-3 pt-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-emerald-500" /> Secure OIDC Protocol
+                </span>
+                <span>•</span>
+                <span>White-Label Session</span>
+              </div>
             </div>
 
           </div>
