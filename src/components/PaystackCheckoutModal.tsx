@@ -43,6 +43,7 @@ export interface PaystackCheckoutModalProps {
   description?: string;
   nonRefundableNotice?: boolean;
   isOpen?: boolean;
+  autoLaunch?: boolean;
   onSuccess: (reference: string) => void;
   onClose: () => void;
 }
@@ -61,6 +62,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
   description,
   itemDescription,
   nonRefundableNotice = false,
+  autoLaunch = false,
   onSuccess,
   onClose,
 }) => {
@@ -487,22 +489,46 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center gap-1">
-                    <Smartphone className="w-4 h-4 text-amber-500" />
+                  <button
+                    type="button"
+                    onClick={handleLaunchPaystack}
+                    disabled={isProcessing}
+                    className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
+                  >
+                    <Smartphone className="w-4 h-4 text-amber-500 group-hover:scale-110 transition-transform" />
                     <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200">MTN MoMo</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center gap-1">
-                    <Smartphone className="w-4 h-4 text-red-500" />
+                    <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-extrabold">1-Tap Pay</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLaunchPaystack}
+                    disabled={isProcessing}
+                    className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
+                  >
+                    <Smartphone className="w-4 h-4 text-red-500 group-hover:scale-110 transition-transform" />
                     <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200">Telecel Cash</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center gap-1">
-                    <CreditCard className="w-4 h-4 text-blue-500" />
+                    <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-extrabold">1-Tap Pay</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLaunchPaystack}
+                    disabled={isProcessing}
+                    className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
+                  >
+                    <CreditCard className="w-4 h-4 text-blue-500 group-hover:scale-110 transition-transform" />
                     <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200">Cards (Visa/MC)</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col items-center gap-1">
-                    <Landmark className="w-4 h-4 text-purple-500" />
+                    <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-extrabold">Instant</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLaunchPaystack}
+                    disabled={isProcessing}
+                    className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-400 hover:bg-purple-50/50 dark:hover:bg-purple-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
+                  >
+                    <Landmark className="w-4 h-4 text-purple-500 group-hover:scale-110 transition-transform" />
                     <span className="font-bold text-[11px] text-slate-800 dark:text-slate-200">Bank / USSD</span>
-                  </div>
+                    <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-extrabold">Instant</span>
+                  </button>
                 </div>
 
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between">

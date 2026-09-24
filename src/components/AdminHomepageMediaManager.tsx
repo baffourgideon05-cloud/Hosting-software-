@@ -16,7 +16,8 @@ import {
   Server,
   Monitor
 } from 'lucide-react';
-import { homepageMediaService, HomepageVisualConfig } from '../services/homepageMediaService';
+import { homepageMediaService, HomepageVisualConfig, HomepageSlide } from '../services/homepageMediaService';
+import { AddSliderModal } from './AddSliderModal';
 
 interface AdminHomepageMediaManagerProps {
   onNavigateToView?: (view: string) => void;
@@ -26,7 +27,8 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
   onNavigateToView
 }) => {
   const [config, setConfig] = useState<HomepageVisualConfig>(() => homepageMediaService.getConfig());
-  const [activeSubTab, setActiveSubTab] = useState<'gallery' | 'upload' | 'settings'>('gallery');
+  const [activeSubTab, setActiveSubTab] = useState<'sliders' | 'gallery' | 'upload' | 'settings'>('sliders');
+  const [isSliderModalOpen, setIsSliderModalOpen] = useState(false);
   const [uploadName, setUploadName] = useState('');
   const [uploadCategory, setUploadCategory] = useState<'hero' | 'feature' | 'datacenter' | 'custom'>('hero');
   const [customUrlInput, setCustomUrlInput] = useState('');
@@ -177,7 +179,19 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
       )}
 
       {/* Sub Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+      <div className="flex items-center gap-2 border-b border-slate-800 pb-2 flex-wrap">
+        <button
+          onClick={() => setActiveSubTab('sliders')}
+          className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all ${
+            activeSubTab === 'sliders'
+              ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg shadow-blue-600/30'
+              : 'bg-slate-950 text-slate-400 hover:text-white hover:bg-slate-800'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 text-cyan-300" />
+          <span>Image Sliders ({(config.slides || []).length})</span>
+        </button>
+
         <button
           onClick={() => setActiveSubTab('gallery')}
           className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all ${
@@ -214,6 +228,137 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
           <span>Banner Styles & Overlay</span>
         </button>
       </div>
+
+      {/* TAB 0: FRONTEND IMAGE SLIDERS MANAGER */}
+      {activeSubTab === 'sliders' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-950 border border-slate-800">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
+                <h3 className="text-sm font-black text-white">
+                  Frontend Hero Carousel & Promotional Image Sliders
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                Configure multiple rotating banners on the homepage with custom titles, glowing keywords, badges, and action buttons.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  homepageMediaService.setSliderEnabled(!config.sliderEnabled);
+                  showNotification(`Slider ${!config.sliderEnabled ? 'Enabled' : 'Disabled'}`);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  config.sliderEnabled !== false
+                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {config.sliderEnabled !== false ? '● Slider Active' : '○ Static Banner Fallback'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsSliderModalOpen(true)}
+                className="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-black rounded-xl shadow-lg shadow-blue-500/30 flex items-center gap-2 transition-all hover:scale-105"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add / Manage Slides</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Slides Grid Showcase */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(config.slides || []).map((slide, idx) => (
+              <div
+                key={slide.id}
+                className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 relative overflow-hidden group hover:border-slate-700 transition-all"
+              >
+                <div className="h-40 rounded-xl overflow-hidden relative bg-slate-900 border border-slate-800">
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div
+                    className="absolute inset-0 bg-slate-950"
+                    style={{ opacity: slide.overlayOpacity ?? 0.65 }}
+                  />
+                  <div className="absolute inset-0 p-4 flex flex-col justify-between text-white">
+                    <div className="flex items-center justify-between">
+                      {slide.badge && (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 backdrop-blur-sm">
+                          {slide.badge}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-black/60 font-mono text-[10px] text-slate-300">
+                        Slide #{idx + 1}
+                      </span>
+                    </div>
+                    <div>
+                      <h4 className="font-black text-sm text-white line-clamp-1">
+                        {slide.title}
+                      </h4>
+                      <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">
+                        {slide.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2 h-2 rounded-full ${slide.isActive ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                    <span className="text-[11px] text-slate-400">
+                      {slide.isActive ? 'Active on Frontend' : 'Hidden'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        homepageMediaService.toggleSlideActive(slide.id);
+                        showNotification('Slide visibility toggled.');
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300"
+                    >
+                      {slide.isActive ? 'Hide' : 'Activate'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsSliderModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-600 hover:bg-blue-500 text-white"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-blue-950/30 border border-blue-500/30 flex items-center justify-between">
+            <div className="space-y-0.5">
+              <span className="text-xs font-black text-blue-400">Need to reorder slides or change rotation interval?</span>
+              <p className="text-[11px] text-slate-400">Open the full slider manager to configure interval durations, touch gestures, and CTA actions.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsSliderModalOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black shadow-md shrink-0"
+            >
+              Open Full Manager
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: MEDIA GALLERY */}
       {activeSubTab === 'gallery' && (
@@ -593,6 +738,12 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
           </div>
         </div>
       )}
+
+      {/* Full Slider Manager Modal */}
+      <AddSliderModal
+        isOpen={isSliderModalOpen}
+        onClose={() => setIsSliderModalOpen(false)}
+      />
 
     </div>
   );

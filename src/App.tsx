@@ -77,8 +77,8 @@ import { realTimeAnalyticsEngine } from './services/realTimeAnalyticsEngine';
 import { ShieldAlert, LogIn, X as CloseIcon } from 'lucide-react';
 
 export default function App() {
-  // Navigation & View Mode
-  const [currentView, setCurrentView] = useState<string>('search');
+  // Navigation & View Mode - Defaults to 'home' showcasing the frontend image slider & portal
+  const [currentView, setCurrentView] = useState<string>('home');
   const [viewMode, setViewMode] = useState<ViewMode>('card');
 
   // RBAC Access Denied State
@@ -837,6 +837,7 @@ export default function App() {
             onExecuteSearch={(term) => {
               setSearchQuery(term);
               handleExecuteSearch(term);
+              setCurrentView('search');
             }}
             currency={currency}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}

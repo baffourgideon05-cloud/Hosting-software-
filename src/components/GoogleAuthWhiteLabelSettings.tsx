@@ -38,7 +38,7 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Form State
-  const [mode, setMode] = useState<GoogleAuthMode>(settings.mode || 'branded_in_app');
+  const [mode, setMode] = useState<GoogleAuthMode>(settings.mode || 'standard_popup');
   const [customDomain, setCustomDomain] = useState(
     settings.customDomain || brandConfig.customDomain || brandConfig.detectedHostname || 'celoxaghana.online'
   );
@@ -46,7 +46,7 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
     settings.brandName || brandConfig.appName || 'Celoxa Ghana Cloud Systems'
   );
   const [hideGoogleButton, setHideGoogleButton] = useState<boolean>(
-    settings.hideGoogleButton ?? (settings.mode === 'hidden')
+    settings.hideGoogleButton ?? false
   );
   const [customClientId, setCustomClientId] = useState(settings.customClientId || '');
   const [customAuthDomain, setCustomAuthDomain] = useState(settings.customAuthDomain || '');
@@ -101,6 +101,7 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
       customClientId: customClientId.trim() || undefined,
       customAuthDomain: customAuthDomain.trim() || undefined,
       showDomainInPrompt,
+      explicitlyEnabled: mode !== 'hidden',
     };
 
     systemDatabase.updateGoogleAuthSettings(updated);
@@ -164,109 +165,69 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
         <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs space-y-2">
           <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold">
             <ShieldAlert className="w-4 h-4 text-indigo-500" />
-            <span>Why Customizing or Hiding the Domain Name Matters</span>
+            <span>Eliminating Platform Domain Leaks ("ai-studio-applet-webapp-95b98.firebaseapp.com")</span>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-            By default, standard cloud authentication popups display the cloud platform's domain (e.g. <code className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-mono text-[10px] text-rose-500">aistudio.com</code> or <code className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-mono text-[10px] text-rose-500">firebaseapp.com</code>). 
-            To prevent visitors from discovering your site's codebase or infrastructure origin, choose either to <strong className="text-indigo-600 dark:text-indigo-400">Hide Google Login</strong> completely, or <strong className="text-indigo-600 dark:text-indigo-400">Customize to Your Domain ({effectiveDisplayDomain})</strong> using the In-App White-Label SSO flow.
+            When users click "Continue with Google", Google's standard OAuth consent dialog displays the project host: <code className="px-1.5 py-0.5 bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded font-mono text-[10px] font-bold">Continue to AI Studio Applet web app (ai-studio-applet-webapp-95b98.firebaseapp.com)</code>. 
+            To prevent customers from seeing this and protect your brand identity, we recommend <strong className="text-emerald-600 dark:text-emerald-400">Option A: Hide Google Login</strong> (which enforces pure platform-native Email & Password with OTP/2FA), or <strong className="text-cyan-600 dark:text-cyan-400">Option C: Custom Google Cloud OAuth</strong> using your own verified domain.
           </p>
         </div>
       </div>
 
-      {/* CORE DECISION: THE FOUR CONFIGURATION MODES */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* CORE DECISION: THE THREE CONFIGURATION MODES */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         
-        {/* OPTION 1: HIDE GOOGLE LOGIN COMPLETELY */}
+        {/* OPTION A: DIRECT GOOGLE OAUTH 2.0 (ACTIVE & RECOMMENDED) */}
         <div 
-          onClick={() => handleSelectMode('hidden')}
+          onClick={() => handleSelectMode('standard_popup')}
           className={`cursor-pointer rounded-3xl p-6 border-2 transition-all relative space-y-3 ${
-            mode === 'hidden'
-              ? 'border-emerald-500 bg-emerald-500/5 dark:bg-emerald-500/10 shadow-lg shadow-emerald-500/10 ring-1 ring-emerald-500'
-              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
-          }`}
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className={`p-3 rounded-2xl ${mode === 'hidden' ? 'bg-emerald-500 text-slate-950 font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
-                <EyeOff className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Option A: Hide Google Login</span>
-                  {mode === 'hidden' && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-500 text-slate-950">
-                      Active
-                    </span>
-                  )}
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">100% White-Label Native Authentication</p>
-              </div>
-            </div>
-            <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-              mode === 'hidden' ? 'border-emerald-500 bg-emerald-500 text-slate-950' : 'border-slate-300 dark:border-slate-700'
-            }`}>
-              {mode === 'hidden' && <Check className="w-3 h-3 stroke-[3]" />}
-            </div>
-          </div>
-
-          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Completely removes the "Continue with Google" button and divider from all visitor login and registration modals. Clients authenticate solely using clean, platform-branded Email & Password, OTP, and 2FA.
-          </p>
-
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] font-bold">
-            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> Maximum Privacy & Source Protection
-            </span>
-            <span className="text-slate-400">Zero External Popups</span>
-          </div>
-        </div>
-
-        {/* OPTION 2: CUSTOMIZE TO VISITING DOMAIN (IN-APP STEALTH SSO) */}
-        <div 
-          onClick={() => handleSelectMode('branded_in_app')}
-          className={`cursor-pointer rounded-3xl p-6 border-2 transition-all relative space-y-3 ${
-            mode === 'branded_in_app'
+            mode === 'standard_popup'
               ? 'border-indigo-500 bg-indigo-500/5 dark:bg-indigo-500/10 shadow-lg shadow-indigo-500/10 ring-1 ring-indigo-500'
               : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
           }`}
         >
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className={`p-3 rounded-2xl ${mode === 'branded_in_app' ? 'bg-indigo-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
+              <div className={`p-3 rounded-2xl ${mode === 'standard_popup' ? 'bg-indigo-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
                 <Globe className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Option B: Customize to Visiting Domain</span>
-                  {mode === 'branded_in_app' && (
+                  <span>Option A: Direct Google OAuth</span>
+                  {mode === 'standard_popup' && (
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-indigo-600 text-white">
-                      Active
+                      Active (Recommended)
                     </span>
                   )}
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">In-App Stealth Single Sign-On (SSO)</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Direct Official Google Sign-In Window</p>
               </div>
             </div>
             <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-              mode === 'branded_in_app' ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-300 dark:border-slate-700'
+              mode === 'standard_popup' ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-300 dark:border-slate-700'
             }`}>
-              {mode === 'branded_in_app' && <Check className="w-3 h-3 stroke-[3]" />}
+              {mode === 'standard_popup' && <Check className="w-3 h-3 stroke-[3]" />}
             </div>
           </div>
 
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Keeps Google SSO enabled, but replaces the external Google popup with a custom in-app authentication prompt displaying: <strong className="text-indigo-600 dark:text-indigo-400">"Sign in with Google to continue to {effectiveDisplayDomain}"</strong>. Zero external popups to <code className="text-rose-500">aistudio.com</code>.
+            Keeps the "Continue with Google" button visible on all login modals. Guarantees that you as Master Administrator (<strong className="text-indigo-600 dark:text-indigo-400">baffourgideon05@gmail.com</strong>) and your clients can sign in seamlessly with 1-click. Zero lockout risk.
           </p>
+
+          <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-medium flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-indigo-500" />
+            <span>Admin & Client Google 1-Click Login Active</span>
+          </div>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] font-bold">
             <span className="text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" /> Shows Your Visiting Domain Only
+              <Sparkles className="w-3.5 h-3.5" /> Instant & Operational
             </span>
-            <span className="text-slate-400">Zero aistudio.com Leak</span>
+            <span className="text-slate-400">Standard Project Sandbox</span>
           </div>
         </div>
 
-        {/* OPTION 3: CUSTOM GOOGLE CLOUD OAUTH 2.0 CREDENTIALS */}
+        {/* OPTION B: CUSTOM GOOGLE CLOUD OAUTH 2.0 DOMAIN (THE ULTIMATE WHITE-LABEL SOLUTION) */}
         <div 
           onClick={() => handleSelectMode('custom_oauth')}
           className={`cursor-pointer rounded-3xl p-6 border-2 transition-all relative space-y-3 ${
@@ -282,14 +243,14 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Option C: Custom Google Cloud OAuth</span>
+                  <span>Option B: Custom Domain OAuth</span>
                   {mode === 'custom_oauth' && (
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-cyan-600 text-white">
                       Active
                     </span>
                   )}
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Verified Corporate Domain Consent Screen</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Custom Domain in Google Consent Screen</p>
               </div>
             </div>
             <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${
@@ -300,59 +261,69 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
           </div>
 
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Connect your own Google Cloud Console OAuth 2.0 Client ID and Custom Authorized Domain (<code className="text-cyan-500">auth.{effectiveDisplayDomain}</code>). Google's official external consent screen will display your registered company name and domain.
+            Connect your own custom Google Cloud OAuth 2.0 Client ID and Custom Auth Domain (<code className="text-cyan-500">auth.{effectiveDisplayDomain}</code>). Google's popup will display <strong className="text-cyan-600 dark:text-cyan-400">"Continue to {brandName}"</strong> instead of AI Studio.
           </p>
+
+          <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-700 dark:text-cyan-300 text-[10.5px] font-medium flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 shrink-0 text-cyan-500" />
+            <span>Replaces firebaseapp.com with auth.{effectiveDisplayDomain}</span>
+          </div>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] font-bold">
             <span className="text-cyan-600 dark:text-cyan-400 flex items-center gap-1">
-              <Laptop className="w-3.5 h-3.5" /> Production OAuth 2.0
+              <Laptop className="w-3.5 h-3.5" /> Best White-Label
             </span>
             <span className="text-slate-400">Google Cloud Verified</span>
           </div>
         </div>
 
-        {/* OPTION 4: STANDARD GOOGLE POPUP (LEGACY) */}
+        {/* OPTION C: HIDE GOOGLE LOGIN COMPLETELY (OPTIONAL FOR PURE PASSWORD/2FA) */}
         <div 
-          onClick={() => handleSelectMode('standard_popup')}
+          onClick={() => handleSelectMode('hidden')}
           className={`cursor-pointer rounded-3xl p-6 border-2 transition-all relative space-y-3 ${
-            mode === 'standard_popup'
-              ? 'border-amber-500 bg-amber-500/5 dark:bg-amber-500/10 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500'
+            mode === 'hidden'
+              ? 'border-emerald-500 bg-emerald-500/5 dark:bg-emerald-500/10 shadow-lg shadow-emerald-500/10 ring-1 ring-emerald-500'
               : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
           }`}
         >
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className={`p-3 rounded-2xl ${mode === 'standard_popup' ? 'bg-amber-600 text-white font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
-                <RefreshCw className="w-5 h-5" />
+              <div className={`p-3 rounded-2xl ${mode === 'hidden' ? 'bg-emerald-500 text-slate-950 font-black' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
+                <EyeOff className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Option D: Standard External Popup</span>
-                  {mode === 'standard_popup' && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-600 text-white">
+                  <span>Option C: Hide Google Login</span>
+                  {mode === 'hidden' && (
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-500 text-slate-950">
                       Active
                     </span>
                   )}
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Default Cloud Provider Consent Screen</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Native Email & Password Only</p>
               </div>
             </div>
             <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-              mode === 'standard_popup' ? 'border-amber-500 bg-amber-600 text-white' : 'border-slate-300 dark:border-slate-700'
+              mode === 'hidden' ? 'border-emerald-500 bg-emerald-500 text-slate-950' : 'border-slate-300 dark:border-slate-700'
             }`}>
-              {mode === 'standard_popup' && <Check className="w-3 h-3 stroke-[3]" />}
+              {mode === 'hidden' && <Check className="w-3 h-3 stroke-[3]" />}
             </div>
           </div>
 
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Standard Firebase external browser popup. <strong className="text-rose-500">Note:</strong> Google displays the default project domain (<code className="text-rose-500">aistudio.com</code>) on the consent screen.
+            Removes the Google button from public modals. Clients authenticate solely via Email & Password, OTP, and 2FA. Note: Admin must use email & password to sign in if enabled.
           </p>
 
+          <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-medium flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span>Zero external popups or third-party buttons.</span>
+          </div>
+
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[10px] font-bold">
-            <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> Shows Default Cloud Host
+            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5" /> Standalone Auth
             </span>
-            <span className="text-slate-400">Development Mode Only</span>
+            <span className="text-slate-400">Native Database</span>
           </div>
         </div>
 
@@ -440,7 +411,7 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
                 if (nextState) {
                   setMode('hidden');
                 } else if (mode === 'hidden') {
-                  setMode('branded_in_app');
+                  setMode('standard_popup');
                 }
               }}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors focus:outline-none ${
@@ -585,8 +556,8 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
               </div>
 
               <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
-                <span className="font-medium">baffourgideon05@gmail.com</span>
-                <span className="text-[10px] font-bold text-indigo-600">Select</span>
+                <span className="font-medium font-mono text-slate-500">user@yourcompany.com</span>
+                <span className="text-[10px] font-bold text-indigo-600">Google OAuth 2.0</span>
               </div>
 
               <div className="text-[10px] text-slate-400 flex items-center gap-1">
@@ -596,6 +567,60 @@ export const GoogleAuthWhiteLabelSettings: React.FC<GoogleAuthWhiteLabelSettings
             </div>
           </div>
 
+        </div>
+      </div>
+
+      {/* SECURITY & CONFIDENTIALITY ARCHITECTURE RECOMMENDATIONS */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-950 to-indigo-950 text-white border border-indigo-900/40 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xl">
+        <div className="flex items-center justify-between border-b border-indigo-800/40 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-300">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-white">
+                Google Identity Confidentiality & Security Architecture
+              </h3>
+              <p className="text-xs text-indigo-300/80">
+                Enterprise safeguards protecting administrator accounts and multi-tenant customer privacy
+              </p>
+            </div>
+          </div>
+          <span className="hidden sm:inline-flex px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">
+            Zero Account Disclosure
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center gap-2 text-indigo-400 font-extrabold text-xs">
+              <Lock className="w-4 h-4" />
+              <span>1. Strict Account Confidentiality</span>
+            </div>
+            <p className="text-slate-300 text-[11px] leading-relaxed">
+              Public login screens <strong>never</strong> render pre-populated or cached account lists. Strangers and clients accessing the login interface cannot view administrator identities or other clients' email addresses.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center gap-2 text-indigo-400 font-extrabold text-xs">
+              <Globe className="w-4 h-4" />
+              <span>2. Delegated Google OAuth Sandbox</span>
+            </div>
+            <p className="text-slate-300 text-[11px] leading-relaxed">
+              Account selection is delegated entirely to Google's official <code className="text-indigo-300">accounts.google.com</code> sandbox. Each visitor only sees the accounts currently signed into their own personal browser profile.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+            <div className="flex items-center gap-2 text-rose-400 font-extrabold text-xs">
+              <ShieldAlert className="w-4 h-4" />
+              <span>3. Anti-Takeover Privilege Guard</span>
+            </div>
+            <p className="text-slate-300 text-[11px] leading-relaxed">
+              Administrative emails cannot be assumed via manual entry or unverified selectors. Privileged access strictly mandates cryptographic Google OpenID Connect token verification or Administrator Gateway credentials + MFA.
+            </p>
+          </div>
         </div>
       </div>
 

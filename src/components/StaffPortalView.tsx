@@ -447,13 +447,13 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
             onClick={() => setActiveTab('homepage_media')}
             className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 shrink-0 ${
               activeTab === 'homepage_media'
-                ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-600/30'
                 : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <ImageIcon className="w-4 h-4 text-emerald-400" />
-            <span>Homepage Visuals & Media</span>
-            <span className="px-1.5 py-0.2 bg-emerald-500/20 text-emerald-300 text-[10px] font-black rounded">CUSTOM</span>
+            <Sliders className="w-4 h-4 text-cyan-400" />
+            <span>Manage Sliders & Media</span>
+            <span className="px-1.5 py-0.2 bg-cyan-500/20 text-cyan-300 text-[10px] font-black rounded">ADMIN</span>
           </button>
 
           <button
@@ -531,6 +531,36 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
                 <p className="text-xl font-black text-white mt-2">{auditLogs.length} Events Logged</p>
                 <p className="text-[11px] text-slate-400 mt-1">Real-time system events</p>
               </div>
+            </div>
+
+            {/* FRONTEND SLIDER & VISUAL MEDIA CONTROL CENTER (ADMIN AREA EXCLUSIVE) */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950/50 border border-cyan-500/30 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-5 shadow-xl">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-md">
+                  <Sliders className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                      Frontend Image Sliders & Media Systems
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                      ADMIN AREA ONLY
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1 max-w-xl">
+                    Configure customer-facing hero sliders, auto-rotation timing (5s), pause-on-hover logic, badges, and CTAs. Client accounts are strictly prevented from viewing or editing slider systems.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('homepage_media')}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-xs transition-all shadow-lg shadow-cyan-500/25 shrink-0 flex items-center gap-2 hover:scale-105"
+              >
+                <Sliders className="w-4 h-4" />
+                <span>Open Slider Management Hub</span>
+              </button>
             </div>
 
             {/* Shift Activity & Task Queue */}

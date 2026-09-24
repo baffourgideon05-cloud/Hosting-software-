@@ -48,7 +48,7 @@ export interface PaymentSubmission {
   domains: string[];
   amount: number;
   currency: string;
-  paymentMethod: 'paystack' | 'custom_manual';
+  paymentMethod: 'paystack' | 'custom_manual' | 'wallet';
   paystackReference?: string;
   customProofText?: string;
   momoNumberUsed?: string;
@@ -1175,7 +1175,7 @@ export interface SystemSettingsConfig {
   googleAuthSettings?: GoogleAuthSettings;
 }
 
-export type GoogleAuthMode = 'branded_in_app' | 'hidden' | 'custom_oauth' | 'standard_popup';
+export type GoogleAuthMode = 'standard_popup' | 'hidden' | 'custom_oauth';
 
 export interface GoogleAuthSettings {
   mode: GoogleAuthMode;
@@ -1185,6 +1185,7 @@ export interface GoogleAuthSettings {
   customClientId?: string;
   customAuthDomain?: string;
   showDomainInPrompt?: boolean;
+  explicitlyEnabled?: boolean;
 }
 
 // ==========================================

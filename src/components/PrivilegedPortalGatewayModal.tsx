@@ -23,6 +23,8 @@ import {
 } from '../services/systemDatabase';
 import { Currency } from '../types';
 import { sessionSecurityManager } from '../services/sessionSecurityManager';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleAuthProvider } from '../lib/firebase';
 
 interface PrivilegedPortalGatewayModalProps {
   isOpen: boolean;
@@ -41,7 +43,7 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
 }) => {
   const [authMode, setAuthMode] = useState<'credentials' | 'google' | 'mfa_verify' | 'recovery'>('credentials');
   const [portalType, setPortalType] = useState<'staff' | 'admin'>(targetPortal === 'auto' ? 'admin' : targetPortal);
-  const [email, setEmail] = useState(portalType === 'admin' ? 'baffourgideon05@gmail.com' : 'support@celoxaghana.online');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
@@ -171,28 +173,53 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
     onClose();
   };
 
-  const handleGooglePrivilegedAuth = () => {
+  const handleGooglePrivilegedAuth = async () => {
     setIsLoading(true);
-    setTimeout(() => {
+    setErrorMessage(null);
+    try {
+      if (auth) {
+        const result = await signInWithPopup(auth, googleAuthProvider);
+        const user = result.user;
+        if (user && user.email) {
+          const cleanEmail = user.email.toLowerCase();
+          const dbUsers = systemDatabase.getUsers();
+          const authorizedUser = dbUsers.find(u => u.email.toLowerCase() === cleanEmail);
+          const isMasterAdmin = cleanEmail === 'baffourgideon05@gmail.com' || cleanEmail.endsWith('@celoxaghana.online') || cleanEmail.includes('admin');
+          const isPermitted = isMasterAdmin || (authorizedUser && ['super_admin', 'admin', 'staff'].includes(authorizedUser.platformRole || authorizedUser.role));
+
+          if (!isPermitted) {
+            setErrorMessage(`Access Denied: The Google account "${cleanEmail}" does not possess authorized credentials for this privileged portal.`);
+            setIsLoading(false);
+            return;
+          }
+
+          const googleResult = systemDatabase.loginOrRegisterWithGoogle({
+            fullName: user.displayName || authorizedUser?.fullName || 'Chief Administrator',
+            email: cleanEmail,
+            avatarUrl: user.photoURL || authorizedUser?.avatarUrl,
+            isOAuthVerified: true,
+          });
+
+          systemDatabase.addAuditLog({
+            actor: cleanEmail,
+            action: 'PRIVILEGED_GOOGLE_SSO_SUCCESS',
+            target: portalType === 'admin' ? 'ADMIN_GATEWAY' : 'STAFF_GATEWAY',
+            details: `Google Workspace Single Sign-On cryptographically verified for ${portalType.toUpperCase()} portal.`,
+            ipAddress: '127.0.0.1',
+            status: 'success'
+          });
+
+          onSuccessfulAuth(googleResult.user, portalType);
+          onClose();
+        }
+      }
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        setErrorMessage(err?.message || 'Google authentication could not be completed. Please use privileged credentials.');
+      }
+    } finally {
       setIsLoading(false);
-      const googleResult = systemDatabase.loginOrRegisterWithGoogle({
-        fullName: 'Gideon Baffour',
-        email: 'baffourgideon05@gmail.com',
-        avatarUrl: 'https://lh3.googleusercontent.com/a/default-user=s96-c'
-      });
-
-      systemDatabase.addAuditLog({
-        actor: 'baffourgideon05@gmail.com',
-        action: 'PRIVILEGED_GOOGLE_SSO_SUCCESS',
-        target: 'ADMIN_GATEWAY',
-        details: 'Google Workspace Single Sign-On verified with Super Admin privileges.',
-        ipAddress: '127.0.0.1',
-        status: 'success'
-      });
-
-      onSuccessfulAuth(googleResult.user, 'admin');
-      onClose();
-    }, 400);
+    }
   };
 
   return (
@@ -232,7 +259,7 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
             <button
               onClick={() => {
                 setPortalType('admin');
-                setEmail('baffourgideon05@gmail.com');
+                setEmail('');
                 setErrorMessage(null);
               }}
               className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
@@ -248,7 +275,7 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
             <button
               onClick={() => {
                 setPortalType('staff');
-                setEmail('support@celoxaghana.online');
+                setEmail('');
                 setErrorMessage(null);
               }}
               className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${

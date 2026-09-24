@@ -309,4 +309,14 @@ export class AccessControlEngine {
       }
     ];
   }
+
+  /**
+   * Strictly evaluates whether the user has authorization to access Slider & Visual Systems.
+   * Restricts access strictly to Administrator and Staff platform roles.
+   */
+  public static canManageSliders(user: SystemUser | null): boolean {
+    if (!user) return false;
+    const role = user.platformRole || user.role;
+    return ['admin', 'super_admin', 'administrator', 'staff'].includes(role);
+  }
 }

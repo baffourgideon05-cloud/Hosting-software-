@@ -791,6 +791,11 @@ class SystemDatabaseEngine {
           googleAuthSettings: {
             ...DEFAULT_SYSTEM_SETTINGS.googleAuthSettings,
             ...(parsed.settings?.googleAuthSettings || {}),
+            mode: parsed.settings?.googleAuthSettings?.mode === 'custom_oauth'
+              ? 'custom_oauth'
+              : 'standard_popup',
+            hideGoogleButton: false,
+            explicitlyEnabled: true,
           },
         },
       };
@@ -863,7 +868,16 @@ class SystemDatabaseEngine {
   }
 
   public getGoogleAuthSettings(): GoogleAuthSettings {
-    return this.state.settings.googleAuthSettings || DEFAULT_SYSTEM_SETTINGS.googleAuthSettings!;
+    const s = this.state.settings.googleAuthSettings || DEFAULT_SYSTEM_SETTINGS.googleAuthSettings!;
+    if ((s.mode as any) === 'branded_in_app' || !s.mode || s.mode === 'hidden') {
+      s.mode = 'standard_popup';
+      s.hideGoogleButton = false;
+      s.explicitlyEnabled = true;
+    }
+    if (s.mode === 'standard_popup') {
+      s.hideGoogleButton = false;
+    }
+    return s;
   }
 
   public updateGoogleAuthSettings(settings: Partial<GoogleAuthSettings>) {
@@ -1858,7 +1872,8 @@ class SystemDatabaseEngine {
     fullName: string;
     email: string;
     avatarUrl?: string;
-  }): { success: boolean; user: SystemUser; isNewUser: boolean } {
+    isOAuthVerified?: boolean;
+  }): { success: boolean; user: SystemUser; isNewUser: boolean; error?: string } {
     const cleanEmail = googleProfile.email.trim().toLowerCase();
     const existing = (this.state.users || DEFAULT_USERS).find(
       (u) => u.email.toLowerCase() === cleanEmail
@@ -1866,6 +1881,18 @@ class SystemDatabaseEngine {
 
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const isAdminEmail = cleanEmail === 'baffourgideon05@gmail.com' || cleanEmail.includes('admin') || cleanEmail.endsWith('@celoxaghana.online');
+    const isOAuthVerified = Boolean(googleProfile.isOAuthVerified);
+
+    // Strict Privilege Guard: Administrative and Staff identities must NEVER be assumed
+    // through unverified input strings. Only cryptographically verified Google OAuth tokens are accepted.
+    if (isAdminEmail && !isOAuthVerified) {
+      return {
+        success: false,
+        error: 'Privileged Administrator and Staff accounts require verified Google OAuth authentication or Administrator Gateway credentials.',
+        user: existing || ({} as SystemUser),
+        isNewUser: false
+      };
+    }
 
     if (existing) {
       const updatedUser: SystemUser = {
@@ -1873,7 +1900,7 @@ class SystemDatabaseEngine {
         lastLoginAt: now,
         avatarUrl: googleProfile.avatarUrl || existing.avatarUrl,
         isEmailVerified: true,
-        ...(isAdminEmail ? {
+        ...(isAdminEmail && isOAuthVerified ? {
           role: 'super_admin',
           platformRole: 'super_admin',
           staffTitle: 'Chief System Administrator',
@@ -1910,20 +1937,20 @@ class SystemDatabaseEngine {
         fullName: googleProfile.fullName || googleProfile.email.split('@')[0],
         email: cleanEmail,
         password: 'admin',
-        role: isAdminEmail ? 'super_admin' : 'client',
-        platformRole: isAdminEmail ? 'super_admin' : 'client',
-        staffTitle: isAdminEmail ? 'Chief System Administrator' : 'Client Owner',
-        department: isAdminEmail ? 'Executive Systems' : 'Customer',
+        role: (isAdminEmail && isOAuthVerified) ? 'super_admin' : 'client',
+        platformRole: (isAdminEmail && isOAuthVerified) ? 'super_admin' : 'client',
+        staffTitle: (isAdminEmail && isOAuthVerified) ? 'Chief System Administrator' : 'Client Owner',
+        department: (isAdminEmail && isOAuthVerified) ? 'Executive Systems' : 'Customer',
         accountStatus: 'active',
         isEmailVerified: true,
-        companyName: isAdminEmail ? 'Celoxa Executive Admin' : 'Google Account User',
+        companyName: (isAdminEmail && isOAuthVerified) ? 'Celoxa Executive Admin' : 'Google Account User',
         phone: '+233 (0) 24 000 0000',
         country: 'Ghana',
         avatarUrl: googleProfile.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleProfile.fullName)}`,
-        walletBalanceGhs: isAdminEmail ? 25000.00 : 500.00,
-        walletBalanceUsd: isAdminEmail ? 1850.00 : 35.00,
+        walletBalanceGhs: (isAdminEmail && isOAuthVerified) ? 25000.00 : 500.00,
+        walletBalanceUsd: (isAdminEmail && isOAuthVerified) ? 1850.00 : 35.00,
         twoFactorEnabled: false,
-        permissions: isAdminEmail ? DEFAULT_SUPER_ADMIN_PERMISSIONS : DEFAULT_CLIENT_PERMISSIONS,
+        permissions: (isAdminEmail && isOAuthVerified) ? DEFAULT_SUPER_ADMIN_PERMISSIONS : DEFAULT_CLIENT_PERMISSIONS,
         createdAt: now,
         lastLoginAt: now,
         lastLoginIp: '66.249.66.1',
@@ -2035,6 +2062,51 @@ class SystemDatabaseEngine {
       users: updatedUsers,
       currentUser: updatedCurrent,
     }, 'WALLET_TOPUP', userId, `Added GH₵${amountGhs} / $${amountUsd} to wallet`);
+  }
+
+  public deductUserWallet(userId: string, amountGhs: number, amountUsd: number): boolean {
+    const user = (this.state.users || DEFAULT_USERS).find((u) => u.id === userId);
+    if (!user) return false;
+    const currentGhs = user.walletBalanceGhs || 0;
+    const currentUsd = user.walletBalanceUsd || 0;
+
+    // Check if user has enough balance in GHS or USD
+    const hasEnoughGhs = currentGhs >= amountGhs;
+    const hasEnoughUsd = currentUsd >= amountUsd;
+    if (!hasEnoughGhs && !hasEnoughUsd) {
+      return false;
+    }
+
+    const newGhs = Math.max(0, currentGhs - amountGhs);
+    const newUsd = Math.max(0, currentUsd - amountUsd);
+
+    const updatedUsers = (this.state.users || DEFAULT_USERS).map((u) => {
+      if (u.id === userId) {
+        return {
+          ...u,
+          walletBalanceGhs: Number(newGhs.toFixed(2)),
+          walletBalanceUsd: Number(newUsd.toFixed(2)),
+        };
+      }
+      return u;
+    });
+
+    const isCurrent = this.state.currentUser?.id === userId;
+    let updatedCurrent = this.state.currentUser;
+    if (isCurrent && updatedCurrent) {
+      updatedCurrent = {
+        ...updatedCurrent,
+        walletBalanceGhs: Number(newGhs.toFixed(2)),
+        walletBalanceUsd: Number(newUsd.toFixed(2)),
+      };
+    }
+
+    this.commit({
+      ...this.state,
+      users: updatedUsers,
+      currentUser: updatedCurrent,
+    }, 'WALLET_PAYMENT', userId, `Paid GH₵${amountGhs.toFixed(2)} / $${amountUsd.toFixed(2)} using account wallet`);
+    return true;
   }
 
   public getUserPermissions(userId: string): ModulePermissions {

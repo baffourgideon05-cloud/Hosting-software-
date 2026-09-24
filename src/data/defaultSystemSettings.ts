@@ -69,10 +69,12 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsConfig = {
     buttonPosition: 'bottom-right',
   },
   googleAuthSettings: {
-    mode: 'branded_in_app', // Stealth In-App SSO with customized domain, completely eliminates external aistudio.com popup
+    mode: 'standard_popup', // Active Google OAuth 2.0 direct login
     customDomain: 'celoxaghana.online',
     brandName: 'Celoxa Ghana Cloud Systems',
     hideGoogleButton: false,
     showDomainInPrompt: true,
+    customAuthDomain: 'auth.celoxaghana.online',
+    explicitlyEnabled: true,
   },
 };

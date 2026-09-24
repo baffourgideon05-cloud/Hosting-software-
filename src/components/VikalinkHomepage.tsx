@@ -27,6 +27,7 @@ import { Currency, WhmcsHostingPackage, HostingPlan, CartItem } from '../types';
 import { formatPrice } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
 import { homepageMediaService, HomepageVisualConfig } from '../services/homepageMediaService';
+import { FrontendImageSlider } from './FrontendImageSlider';
 
 interface VikalinkHomepageProps {
   onExecuteSearch: (query: string) => void;
@@ -148,88 +149,99 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
     };
   });
 
+  const currentUser = systemDatabase.getCurrentUser();
+  const isAdminOrStaff = Boolean(
+    currentUser && ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser.platformRole || currentUser.role)
+  );
+
   return (
     <div className="space-y-12 pb-20 text-slate-900 dark:text-slate-100">
-      
-      {/* HOMEPAGE MAIN HERO WITH DYNAMIC HIGH-TECH BANNER & CUSTOMIZER */}
-      <section className={`relative overflow-hidden text-white px-4 sm:px-6 lg:px-8 border-b border-slate-800 flex items-center justify-center ${
-        visualConfig.heroBannerHeight === 'compact' ? 'py-12 sm:py-16' :
-        visualConfig.heroBannerHeight === 'cinematic' ? 'py-24 sm:py-32 min-h-[550px]' :
-        'py-16 sm:py-20 min-h-[460px]'
-      }`}>
-        {/* Dynamic Background Image Asset */}
-        <div className="absolute inset-0 z-0 overflow-hidden">
-          <img 
-            src={visualConfig.heroBannerUrl} 
-            alt="High-Tech Cloud Infrastructure" 
-            className="w-full h-full object-cover object-center scale-105 filter brightness-90 animate-in fade-in duration-700"
-            referrerPolicy="no-referrer"
-          />
-          {/* Dynamic Darkness Overlay */}
-          <div 
-            className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-slate-900/80 to-slate-950/95"
-            style={{ opacity: visualConfig.heroBannerOverlay }}
-          />
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.3),rgba(0,0,0,0))]" />
-        </div>
-        
-        <div className="max-w-4xl mx-auto text-center space-y-5 sm:space-y-6 relative z-10 px-2 sm:px-0">
-          <h1 className="text-2xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight drop-shadow-md">
-            Find the Perfect <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-300">Domain Name</span> in Ghana & Globally
-          </h1>
 
-          <p className="text-xs sm:text-base text-slate-200 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed">
-            Instant automated domain registration, full WHOIS privacy protection, real WHM/cPanel server automation, Ghana Mobile Money checkout, and ultra-fast NVMe cloud clusters.
-          </p>
-
-          {/* Quick Search Bar - Responsive for all mobile screens */}
-          <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full">
-            <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
-              <div className="flex items-center flex-1 min-w-0">
-                <div className="pl-3 pr-2 text-slate-400 shrink-0">
-                  <Search className="w-5 h-5 text-blue-500" />
-                </div>
-                <input
-                  type="text"
-                  value={heroSearchInput}
-                  onChange={(e) => setHeroSearchInput(e.target.value)}
-                  placeholder="Type your desired domain (e.g. mybrand, startup.ai)..."
-                  className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-xs sm:text-sm font-bold outline-none py-2 px-1 min-h-[44px]"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full sm:w-auto px-6 sm:px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/40 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
-              >
-                <span>Search Domains</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </form>
-
-          {/* Popular TLD quick chips */}
-          <div className="flex items-center justify-center gap-2 flex-wrap text-xs pt-1">
-            <span className="text-slate-300 font-bold uppercase text-[10px] tracking-wider mr-1">Trending:</span>
-            {[
-              { tld: '.com', price: '$10.99' },
-              { tld: '.com.gh', price: '$12.00' },
-              { tld: '.ai', price: '$69.99' },
-              { tld: '.io', price: '$32.99' },
-              { tld: '.gh', price: '$22.00' },
-              { tld: '.org', price: '$11.99' },
-            ].map((chip) => (
-              <button
-                key={chip.tld}
-                onClick={() => handleTldQuickSearch(chip.tld)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 hover:text-white font-bold flex items-center gap-1.5 transition-all shadow-sm backdrop-blur-sm"
-              >
-                <span className="text-cyan-300 font-black">{chip.tld}</span>
-                <span className="text-[10px] text-slate-400 font-mono">{chip.price}</span>
-              </button>
-            ))}
+      {/* DISCREET ADMIN SLIDER NOTIFICATION (Visible strictly to authenticated staff/admins) */}
+      {isAdminOrStaff && (
+        <div className="bg-slate-900/90 border-b border-cyan-500/30 px-4 py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-black text-cyan-300 uppercase tracking-wider text-[11px]">Staff Session Active:</span>
+            <span className="text-slate-300">Public visitors see clean slides. To add, edit or reorder slides, use the Admin Area.</span>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigateView?.('staff_portal')}
+            className="px-3 py-1 rounded-lg bg-cyan-600/90 hover:bg-cyan-500 text-white font-black text-xs transition-all shadow-sm shrink-0"
+          >
+            Go to Admin Slider Hub →
+          </button>
         </div>
-      </section>
+      )}
+      
+      {/* HOMEPAGE MAIN HERO WITH DYNAMIC HIGH-TECH IMAGE SLIDER SYSTEM */}
+      {visualConfig.sliderEnabled !== false ? (
+        <FrontendImageSlider
+          onExecuteSearch={onExecuteSearch}
+          currency={currency}
+          onOpenHostingModal={onOpenHostingModal}
+          onOpenCart={onOpenCart}
+          onNavigateView={onNavigateView}
+        />
+      ) : (
+        <section className={`relative overflow-hidden text-white px-4 sm:px-6 lg:px-8 border-b border-slate-800 flex items-center justify-center ${
+          visualConfig.heroBannerHeight === 'compact' ? 'py-12 sm:py-16' :
+          visualConfig.heroBannerHeight === 'cinematic' ? 'py-24 sm:py-32 min-h-[550px]' :
+          'py-16 sm:py-20 min-h-[460px]'
+        }`}>
+          {/* Dynamic Background Image Asset */}
+          <div className="absolute inset-0 z-0 overflow-hidden">
+            <img 
+              src={visualConfig.heroBannerUrl} 
+              alt="High-Tech Cloud Infrastructure" 
+              className="w-full h-full object-cover object-center scale-105 filter brightness-90 animate-in fade-in duration-700"
+              referrerPolicy="no-referrer"
+            />
+            {/* Dynamic Darkness Overlay */}
+            <div 
+              className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-slate-900/80 to-slate-950/95"
+              style={{ opacity: visualConfig.heroBannerOverlay }}
+            />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.3),rgba(0,0,0,0))]" />
+          </div>
+          
+          <div className="max-w-4xl mx-auto text-center space-y-5 sm:space-y-6 relative z-10 px-2 sm:px-0">
+            <h1 className="text-2xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight drop-shadow-md">
+              Find the Perfect <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-300">Domain Name</span> in Ghana & Globally
+            </h1>
+
+            <p className="text-xs sm:text-base text-slate-200 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed">
+              Instant automated domain registration, full WHOIS privacy protection, real WHM/cPanel server automation, Ghana Mobile Money checkout, and ultra-fast NVMe cloud clusters.
+            </p>
+
+            {/* Quick Search Bar */}
+            <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full">
+              <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
+                <div className="flex items-center flex-1 min-w-0">
+                  <div className="pl-3 pr-2 text-slate-400 shrink-0">
+                    <Search className="w-5 h-5 text-blue-500" />
+                  </div>
+                  <input
+                    type="text"
+                    value={heroSearchInput}
+                    onChange={(e) => setHeroSearchInput(e.target.value)}
+                    placeholder="Type your desired domain (e.g. mybrand, startup.ai)..."
+                    className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-xs sm:text-sm font-bold outline-none py-2 px-1 min-h-[44px]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-6 sm:px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/40 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
+                >
+                  <span>Search Domains</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      )}
       
       {/* GHANA LOCAL .GH DOMAIN EXTENSIONS SHOWCASE */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

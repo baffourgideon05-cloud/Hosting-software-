@@ -34,10 +34,18 @@ try {
 
 export const db = firestoreInstance;
 export const auth = getAuth(app);
-export const googleAuthProvider = new GoogleAuthProvider();
 
-// Add Gmail scopes to GoogleAuthProvider for client-side authorization if needed
-googleAuthProvider.addScope('https://mail.google.com/');
+// Standard Google Auth Provider for frictionless Login & Sign Up (Clean profile & email only)
+export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.addScope('email');
+googleAuthProvider.addScope('profile');
+googleAuthProvider.setCustomParameters({
+  prompt: 'select_account',
+});
+
+// Dedicated Google Workspace Provider for optional Gmail / Docs integration
+export const googleWorkspaceProvider = new GoogleAuthProvider();
+googleWorkspaceProvider.addScope('https://mail.google.com/');
 
 export enum OperationType {
   CREATE = 'create',
