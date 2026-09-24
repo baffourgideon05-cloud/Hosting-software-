@@ -150,31 +150,10 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
   });
 
   const currentUser = systemDatabase.getCurrentUser();
-  const isAdminOrStaff = Boolean(
-    currentUser && ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser.platformRole || currentUser.role)
-  );
 
   return (
     <div className="space-y-12 pb-20 text-slate-900 dark:text-slate-100">
 
-      {/* DISCREET ADMIN SLIDER NOTIFICATION (Visible strictly to authenticated staff/admins) */}
-      {isAdminOrStaff && (
-        <div className="bg-slate-900/90 border-b border-cyan-500/30 px-4 py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-black text-cyan-300 uppercase tracking-wider text-[11px]">Staff Session Active:</span>
-            <span className="text-slate-300">Public visitors see clean slides. To add, edit or reorder slides, use the Admin Area.</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateView?.('staff_portal')}
-            className="px-3 py-1 rounded-lg bg-cyan-600/90 hover:bg-cyan-500 text-white font-black text-xs transition-all shadow-sm shrink-0"
-          >
-            Go to Admin Slider Hub →
-          </button>
-        </div>
-      )}
-      
       {/* HOMEPAGE MAIN HERO WITH DYNAMIC HIGH-TECH IMAGE SLIDER SYSTEM */}
       {visualConfig.sliderEnabled !== false ? (
         <FrontendImageSlider

@@ -153,6 +153,13 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
 
     if (editingSlideId) {
       // Update existing slide
+      const cleanPrimaryPayload = formPrimaryCtaAction === 'hosting'
+        ? 'hosting_packages'
+        : (formPrimaryCtaPayload.trim() || undefined);
+      const cleanSecondaryPayload = formSecondaryCtaAction === 'hosting'
+        ? 'hosting_packages'
+        : (formSecondaryCtaPayload.trim() || undefined);
+
       homepageMediaService.updateSlide(editingSlideId, {
         title: formTitle.trim(),
         highlightText: formHighlight.trim() || undefined,
@@ -164,14 +171,21 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
         textAlign: formTextAlign,
         primaryCtaText: formPrimaryCtaText.trim() || undefined,
         primaryCtaAction: formPrimaryCtaAction,
-        primaryCtaPayload: formPrimaryCtaPayload.trim() || undefined,
+        primaryCtaPayload: cleanPrimaryPayload,
         secondaryCtaText: formSecondaryCtaText.trim() || undefined,
         secondaryCtaAction: formSecondaryCtaAction,
-        secondaryCtaPayload: formSecondaryCtaPayload.trim() || undefined,
+        secondaryCtaPayload: cleanSecondaryPayload,
       });
       setSuccessNotice('Slide updated successfully!');
     } else {
       // Create new slide
+      const cleanPrimaryPayload = formPrimaryCtaAction === 'hosting'
+        ? 'hosting_packages'
+        : (formPrimaryCtaPayload.trim() || undefined);
+      const cleanSecondaryPayload = formSecondaryCtaAction === 'hosting'
+        ? 'hosting_packages'
+        : (formSecondaryCtaPayload.trim() || undefined);
+
       homepageMediaService.addSlide({
         title: formTitle.trim(),
         highlightText: formHighlight.trim() || undefined,
@@ -183,10 +197,10 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
         textAlign: formTextAlign,
         primaryCtaText: formPrimaryCtaText.trim() || undefined,
         primaryCtaAction: formPrimaryCtaAction,
-        primaryCtaPayload: formPrimaryCtaPayload.trim() || undefined,
+        primaryCtaPayload: cleanPrimaryPayload,
         secondaryCtaText: formSecondaryCtaText.trim() || undefined,
         secondaryCtaAction: formSecondaryCtaAction,
-        secondaryCtaPayload: formSecondaryCtaPayload.trim() || undefined,
+        secondaryCtaPayload: cleanSecondaryPayload,
         isActive: true,
       });
       setSuccessNotice('New slide added to frontend slider!');
@@ -796,13 +810,33 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
                       >
                         <option value="search">Trigger Domain Search</option>
-                        <option value="hosting">Open Web Hosting Modal</option>
+                        <option value="hosting">View Client Hosting Plans (hosting_packages)</option>
                         <option value="tld_filter">Filter by TLD Extension (.com.gh, .gh)</option>
-                        <option value="custom_view">Navigate to Internal View</option>
+                        <option value="custom_view">Client Area Destination</option>
                         <option value="cart">Open Shopping Cart</option>
                         <option value="custom_url">External Link (New Tab)</option>
                       </select>
                     </div>
+
+                    {formPrimaryCtaAction === 'custom_view' && (
+                      <div className="pt-1">
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Select Client Page:</label>
+                        <select
+                          value={formPrimaryCtaPayload || 'hosting_packages'}
+                          onChange={(e) => setFormPrimaryCtaPayload(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
+                        >
+                          <option value="hosting_packages">Web Hosting & Cloud VPS Storefront</option>
+                          <option value="client_portal">Client Account Dashboard</option>
+                          <option value="transfer">Domain Transfer Portal</option>
+                          <option value="tlds">TLD Directory Catalog</option>
+                          <option value="bulk">Bulk Domain Lookup</option>
+                          <option value="blog">Blog & Technical Articles</option>
+                          <option value="faq">Frequently Asked Questions</option>
+                          <option value="academy">Registrar Academy</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {/* Secondary CTA */}
@@ -825,14 +859,34 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                         onChange={(e) => setFormSecondaryCtaAction(e.target.value as any)}
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
                       >
-                        <option value="hosting">Open Web Hosting Modal</option>
+                        <option value="hosting">View Client Hosting Plans (hosting_packages)</option>
                         <option value="search">Trigger Domain Search</option>
                         <option value="tld_filter">Filter by TLD Extension</option>
-                        <option value="custom_view">Navigate to Internal View</option>
+                        <option value="custom_view">Client Area Destination</option>
                         <option value="cart">Open Shopping Cart</option>
                         <option value="custom_url">External Link (New Tab)</option>
                       </select>
                     </div>
+
+                    {formSecondaryCtaAction === 'custom_view' && (
+                      <div className="pt-1">
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Select Client Page:</label>
+                        <select
+                          value={formSecondaryCtaPayload || 'client_portal'}
+                          onChange={(e) => setFormSecondaryCtaPayload(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold"
+                        >
+                          <option value="hosting_packages">Web Hosting & Cloud VPS Storefront</option>
+                          <option value="client_portal">Client Account Dashboard</option>
+                          <option value="transfer">Domain Transfer Portal</option>
+                          <option value="tlds">TLD Directory Catalog</option>
+                          <option value="bulk">Bulk Domain Lookup</option>
+                          <option value="blog">Blog & Technical Articles</option>
+                          <option value="faq">Frequently Asked Questions</option>
+                          <option value="academy">Registrar Academy</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

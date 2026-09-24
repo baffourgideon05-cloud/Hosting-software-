@@ -133,7 +133,33 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
   };
 
   // CTA Click Dispatcher
-  const handleCtaClick = (action?: string, payload?: string) => {
+  const handleCtaClick = (action?: string, payload?: string, buttonText?: string) => {
+    const textLower = (buttonText || '').toLowerCase();
+    const actionLower = (action || '').toLowerCase();
+    const payloadLower = (payload || '').toLowerCase();
+
+    // 1. STRICT CLIENT ROUTING: Any hosting button on the front-end slider MUST go to the customer hosting packages storefront
+    if (
+      textLower.includes('hosting') ||
+      actionLower === 'hosting' ||
+      actionLower === 'hosting_provision' ||
+      actionLower === 'admin_hosting_packages' ||
+      payloadLower === 'hosting' ||
+      payloadLower === 'hosting_provision' ||
+      payloadLower === 'hosting_packages' ||
+      payloadLower === 'hosting-packages' ||
+      payloadLower === 'hosting_store' ||
+      payloadLower === 'admin_hosting_packages' ||
+      payloadLower === 'cpanel'
+    ) {
+      if (onNavigateView) {
+        onNavigateView('hosting_packages');
+      } else if (onOpenHostingModal) {
+        onOpenHostingModal();
+      }
+      return;
+    }
+
     if (!action) return;
     switch (action) {
       case 'search':
@@ -153,20 +179,75 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
         onExecuteSearch(term);
         break;
       case 'hosting':
-        onOpenHostingModal?.();
+        // Crucial: "View Hosting Plans" must strictly lead to client hosting packages
+        if (onNavigateView) {
+          onNavigateView('hosting_packages');
+        } else if (onOpenHostingModal) {
+          onOpenHostingModal();
+        }
         break;
       case 'cart':
         onOpenCart?.();
         break;
       case 'custom_view':
-        if (payload) onNavigateView?.(payload);
+        if (payload) {
+          let target = payload.trim();
+          // Normalize client views
+          if (target === 'client-portal' || target === 'dashboard' || target === 'client_portal') {
+            target = 'client_portal';
+          } else if (target === 'domain-transfer' || target === 'domain_transfer' || target === 'transfers') {
+            target = 'transfer';
+          } else if (
+            target === 'hosting' || 
+            target === 'hosting-packages' || 
+            target === 'hosting_packages' || 
+            target === 'hosting_provision' || 
+            target === 'hosting_store' ||
+            target === 'admin_hosting_packages'
+          ) {
+            target = 'hosting_packages';
+          }
+
+          // Strict Security Filter: Block any admin or staff views from ever being reached by front-end slider clicks
+          const forbiddenAdminViews = [
+            'staff_portal', 'hosting_provision', 'admin_iam', 'admin_hosting_packages',
+            'admin_backups', 'website_backups', 'backups', 'admin_faq', 'admin_blog',
+            'admin_tld_pricing', 'admin_tlds', 'system_updates', 'admin_updates',
+            'update_center', 'settings', 'searsify_hosting', 'searsify', 'feature_audit'
+          ];
+          if (forbiddenAdminViews.includes(target)) {
+            // Re-route safely to the client hosting packages
+            target = 'hosting_packages';
+          }
+
+          if (target === 'hosting_packages') {
+            if (onNavigateView) {
+              onNavigateView('hosting_packages');
+            } else if (onOpenHostingModal) {
+              onOpenHostingModal();
+            }
+          } else {
+            onNavigateView?.(target);
+          }
+        }
         break;
       case 'custom_url':
         if (payload) {
-          window.open(payload, '_blank', 'noopener,noreferrer');
+          if (payload.includes('/admin') || payload.includes('#admin') || payload.includes('staff') || payload.includes('provision')) {
+            if (onNavigateView) {
+              onNavigateView('hosting_packages');
+            } else if (onOpenHostingModal) {
+              onOpenHostingModal();
+            }
+          } else {
+            window.open(payload, '_blank', 'noopener,noreferrer');
+          }
         }
         break;
       default:
+        if (textLower.includes('hosting')) {
+          onNavigateView ? onNavigateView('hosting_packages') : onOpenHostingModal?.();
+        }
         break;
     }
   };
@@ -308,7 +389,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
             {currentSlide.primaryCtaText && (
               <button
                 type="button"
-                onClick={() => handleCtaClick(currentSlide.primaryCtaAction, currentSlide.primaryCtaPayload)}
+                onClick={() => handleCtaClick(currentSlide.primaryCtaAction, currentSlide.primaryCtaPayload, currentSlide.primaryCtaText)}
                 className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Zap className="w-4 h-4 text-amber-300" />
@@ -320,7 +401,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
             {currentSlide.secondaryCtaText && (
               <button
                 type="button"
-                onClick={() => handleCtaClick(currentSlide.secondaryCtaAction, currentSlide.secondaryCtaPayload)}
+                onClick={() => handleCtaClick(currentSlide.secondaryCtaAction, currentSlide.secondaryCtaPayload, currentSlide.secondaryCtaText)}
                 className="px-5 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/90 text-slate-200 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md transition-all shadow-sm hover:border-slate-500"
               >
                 <span>{currentSlide.secondaryCtaText}</span>

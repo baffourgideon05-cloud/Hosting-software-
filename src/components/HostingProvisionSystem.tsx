@@ -399,11 +399,13 @@ export const INITIAL_PROVISION_TASKS: ProvisionTask[] = [
 interface HostingProvisionSystemProps {
   currency?: Currency;
   onNavigateToSettings?: () => void;
+  onNavigateToClientStore?: () => void;
 }
 
 export const HostingProvisionSystem: React.FC<HostingProvisionSystemProps> = ({
   currency = 'USD',
   onNavigateToSettings,
+  onNavigateToClientStore,
 }) => {
   const [activeTab, setActiveTab] = useState<'provision_tool' | 'connections' | 'blueprints' | 'server_cluster' | 'accounts' | 'queue'>('provision_tool');
   const [tasks, setTasks] = useState<ProvisionTask[]>(() => systemDatabase.getProvisionedAccounts());
@@ -793,6 +795,17 @@ export const HostingProvisionSystem: React.FC<HostingProvisionSystemProps> = ({
               <span className="text-emerald-400 font-mono font-black">{tasks.length} Provisioned</span>
             </div>
           </div>
+
+          {onNavigateToClientStore && (
+            <button
+              type="button"
+              onClick={onNavigateToClientStore}
+              className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg transition-all hover:scale-105"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>Customer Hosting Storefront</span>
+            </button>
+          )}
         </div>
       </div>
 

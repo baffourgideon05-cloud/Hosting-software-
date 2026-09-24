@@ -50,7 +50,7 @@ export interface HomepageVisualConfig {
   }[];
 }
 
-const STORAGE_KEY = 'celoxa_homepage_visuals_config_v2';
+const STORAGE_KEY = 'celoxa_homepage_visuals_config_v5';
 
 export const DEFAULT_SLIDER_SETTINGS: SliderSettings = {
   autoPlay: true,
@@ -94,7 +94,7 @@ export const DEFAULT_HOMEPAGE_SLIDES: HomepageSlide[] = [
     textAlign: 'center',
     primaryCtaText: 'View Hosting Plans',
     primaryCtaAction: 'hosting',
-    primaryCtaPayload: '',
+    primaryCtaPayload: 'hosting_packages',
     secondaryCtaText: 'Check Domain Names',
     secondaryCtaAction: 'search',
     secondaryCtaPayload: '',
@@ -116,7 +116,7 @@ export const DEFAULT_HOMEPAGE_SLIDES: HomepageSlide[] = [
     primaryCtaPayload: '',
     secondaryCtaText: 'Prepaid Wallet (GH₵ 500 Bonus)',
     secondaryCtaAction: 'custom_view',
-    secondaryCtaPayload: 'client-portal',
+    secondaryCtaPayload: 'client_portal',
     isActive: true,
     order: 3,
   },
@@ -135,7 +135,7 @@ export const DEFAULT_HOMEPAGE_SLIDES: HomepageSlide[] = [
     primaryCtaPayload: '',
     secondaryCtaText: 'Transfer Existing Domain',
     secondaryCtaAction: 'custom_view',
-    secondaryCtaPayload: 'domain-transfer',
+    secondaryCtaPayload: 'transfer',
     isActive: true,
     order: 4,
   }
@@ -187,10 +187,69 @@ class HomepageMediaService {
 
   private loadConfig(): HomepageVisualConfig {
     try {
-      const data = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('celoxa_homepage_visuals_config_v1');
+      const data = localStorage.getItem(STORAGE_KEY) || 
+                   localStorage.getItem('celoxa_homepage_visuals_config_v4') ||
+                   localStorage.getItem('celoxa_homepage_visuals_config_v3') ||
+                   localStorage.getItem('celoxa_homepage_visuals_config_v2') || 
+                   localStorage.getItem('celoxa_homepage_visuals_config_v1');
       if (data) {
         const parsed = JSON.parse(data);
-        return {
+        const rawSlides = Array.isArray(parsed.slides) && parsed.slides.length > 0 ? parsed.slides : DEFAULT_HOMEPAGE_SLIDES;
+        
+        // Sanitize all slides so buttons strictly lead to client areas
+        const sanitizedSlides = rawSlides.map((slide: HomepageSlide) => {
+          const s = { ...slide };
+          const pText = (s.primaryCtaText || '').toLowerCase();
+          const sText = (s.secondaryCtaText || '').toLowerCase();
+
+          // ANY hosting button must route strictly to customer storefront 'hosting_packages'
+          if (
+            pText.includes('hosting') || 
+            s.primaryCtaAction === 'hosting' || 
+            (s.primaryCtaAction as string) === 'hosting_provision' ||
+            s.primaryCtaPayload === 'hosting_provision' ||
+            s.primaryCtaPayload === 'hosting-packages' ||
+            s.primaryCtaPayload === 'hosting' ||
+            s.primaryCtaPayload === 'hosting_store' ||
+            s.primaryCtaPayload === 'admin_hosting_packages'
+          ) {
+            s.primaryCtaAction = 'hosting';
+            s.primaryCtaPayload = 'hosting_packages';
+          }
+
+          if (
+            sText.includes('hosting') || 
+            s.secondaryCtaAction === 'hosting' || 
+            (s.secondaryCtaAction as string) === 'hosting_provision' ||
+            s.secondaryCtaPayload === 'hosting_provision' ||
+            s.secondaryCtaPayload === 'hosting-packages' ||
+            s.secondaryCtaPayload === 'hosting' ||
+            s.secondaryCtaPayload === 'hosting_store' ||
+            s.secondaryCtaPayload === 'admin_hosting_packages'
+          ) {
+            s.secondaryCtaAction = 'hosting';
+            s.secondaryCtaPayload = 'hosting_packages';
+          }
+
+          if (s.primaryCtaPayload === 'client-portal') s.primaryCtaPayload = 'client_portal';
+          if (s.secondaryCtaPayload === 'client-portal') s.secondaryCtaPayload = 'client_portal';
+          if (s.primaryCtaPayload === 'domain-transfer') s.primaryCtaPayload = 'transfer';
+          if (s.secondaryCtaPayload === 'domain-transfer') s.secondaryCtaPayload = 'transfer';
+          
+          // Never allow admin views in frontend slides
+          const adminForbidden = ['staff_portal', 'hosting_provision', 'admin_iam', 'admin_hosting_packages', 'admin_backups', 'admin_tld_pricing', 'admin_updates', 'settings', 'searsify_hosting', 'searsify'];
+          if (adminForbidden.includes(s.primaryCtaPayload || '')) {
+            s.primaryCtaAction = 'hosting';
+            s.primaryCtaPayload = 'hosting_packages';
+          }
+          if (adminForbidden.includes(s.secondaryCtaPayload || '')) {
+            s.secondaryCtaAction = 'hosting';
+            s.secondaryCtaPayload = 'hosting_packages';
+          }
+          return s;
+        });
+
+        const finalConfig: HomepageVisualConfig = {
           ...DEFAULT_HOMEPAGE_VISUALS,
           ...parsed,
           sliderSettings: {
@@ -200,10 +259,15 @@ class HomepageMediaService {
             pauseOnHover: parsed.sliderSettings?.pauseOnHover !== undefined ? parsed.sliderSettings.pauseOnHover : true,
             autoPlay: parsed.sliderSettings?.autoPlay !== undefined ? parsed.sliderSettings.autoPlay : true,
           },
-          slides: Array.isArray(parsed.slides) && parsed.slides.length > 0 
-            ? parsed.slides 
-            : DEFAULT_HOMEPAGE_SLIDES,
+          slides: sanitizedSlides,
         };
+
+        // Immediately update storage with sanitized config
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(finalConfig));
+        } catch {}
+
+        return finalConfig;
       }
     } catch (e) {
       console.warn('Failed to load homepage media config:', e);

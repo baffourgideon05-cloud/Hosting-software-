@@ -164,28 +164,40 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const handleNavigate = (view: string, isAdminOnly = false) => {
-    if (isAdminOnly && !isAdminOrStaff) {
-      alert(
-        `ACCESS DENIED: The module "${view}" is restricted to authorized Administrator and Staff accounts only.\n\nPlease sign in with your authorized Administrator or Staff credentials.`
-      );
-      if (onOpenAuthModal) onOpenAuthModal();
-      return;
+    let target = view;
+    if (view === 'directory') target = 'tlds';
+    if (view === 'guides') target = 'academy';
+    if (view === 'hosting' || view === 'hosting-packages') target = 'hosting_packages';
+
+    const adminViews = [
+      'staff_portal', 'hosting_provision', 'admin_iam', 'admin_hosting_packages',
+      'admin_backups', 'website_backups', 'backups', 'admin_faq', 'admin_blog',
+      'admin_tld_pricing', 'admin_tlds', 'system_updates', 'admin_updates',
+      'update_center', 'settings', 'searsify_hosting', 'searsify', 'feature_audit'
+    ];
+
+    if ((isAdminOnly || adminViews.includes(target)) && !isAdminOrStaff) {
+      if (target === 'hosting_provision' || target === 'admin_hosting_packages') {
+        target = 'hosting_packages';
+      } else {
+        alert(
+          `ACCESS DENIED: The module "${view}" is restricted to authorized Administrator and Staff accounts only.\n\nPlease sign in with your authorized Administrator or Staff credentials.`
+        );
+        if (onOpenAuthModal) onOpenAuthModal();
+        return;
+      }
     }
 
     const clientProtectedViews = ['client_portal', 'dashboard', 'management'];
-    if (clientProtectedViews.includes(view) && !currentUser) {
+    if (clientProtectedViews.includes(target) && !currentUser) {
       if (onOpenAuthModal) onOpenAuthModal();
       setAllPagesOpen(false);
       setMobileMenuOpen(false);
       return;
     }
 
-    let target = view;
-    if (view === 'directory') target = 'tlds';
-    if (view === 'guides') target = 'academy';
-
     if (setCurrentView) setCurrentView(target);
-    if (setActiveTab) setActiveTab(view);
+    if (setActiveTab) setActiveTab(target);
     setAllPagesOpen(false);
     setMobileMenuOpen(false);
   };

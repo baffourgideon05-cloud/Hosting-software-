@@ -96,22 +96,43 @@ export default function App() {
 
   // Central Router Handler with RBAC Guard
   const handleNavigateView = (targetViewKey: string) => {
-    const currentUser = systemDatabase.getCurrentUser();
-    const result = AccessControlEngine.canAccessView(currentUser, targetViewKey);
+    let normalized = targetViewKey;
+    if (normalized === 'client-portal' || normalized === 'dashboard') normalized = 'client_portal';
+    if (normalized === 'domain-transfer' || normalized === 'domain_transfer' || normalized === 'transfers') normalized = 'transfer';
+    if (normalized === 'hosting' || normalized === 'hosting-packages') normalized = 'hosting_packages';
+
+    const user = systemDatabase.getCurrentUser();
+    const isStaffOrAdmin = Boolean(
+      user && (
+        ['admin', 'super_admin', 'administrator', 'staff'].includes(user.role) ||
+        ['admin', 'super_admin', 'administrator', 'staff'].includes(user.platformRole || '')
+      )
+    );
+
+    // If an unauthorized client attempts to navigate to hosting_provision, redirect seamlessly to client hosting packages
+    if (normalized === 'hosting_provision' && !isStaffOrAdmin) {
+      normalized = 'hosting_packages';
+    }
+
+    const result = AccessControlEngine.canAccessView(user, normalized);
 
     if (!result.allowed) {
+      if (normalized === 'hosting_provision' || normalized === 'admin_hosting_packages') {
+        setCurrentView('hosting_packages');
+        return;
+      }
       setAccessDeniedState({
         isOpen: true,
         reason: result.reason || 'Access to this portal view is restricted.',
         attemptedView: targetViewKey,
-        redirectView: result.redirectView,
+        redirectView: result.redirectView || 'client_portal',
       });
       return;
     }
 
-    setCurrentView(targetViewKey);
+    setCurrentView(normalized);
     try {
-      realTimeAnalyticsEngine.trackPageView(targetViewKey);
+      realTimeAnalyticsEngine.trackPageView(normalized);
     } catch {}
   };
 
@@ -318,6 +339,13 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  const isUserAdminOrStaff = Boolean(
+    currentUser && (
+      ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser.role) ||
+      ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser.platformRole || '')
+    )
+  );
 
   // Wishlist & Compare State
   const [wishlist, setWishlist] = useState<DomainResult[]>([]);
@@ -841,7 +869,7 @@ export default function App() {
             }}
             currency={currency}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onOpenHostingModal={() => setCurrentView('hosting_provision')}
+            onOpenHostingModal={() => setCurrentView('hosting_packages')}
             onAddToCart={handleAddToCart}
             onOpenCart={() => {
               if (!currentUser) {
@@ -852,7 +880,20 @@ export default function App() {
             }}
             hostingPackages={hostingPackages}
             cartItems={currentUser ? cart : []}
-            onNavigateView={(v) => setCurrentView(v)}
+            onNavigateView={(v) => {
+              if (
+                v === 'hosting' || 
+                v === 'hosting-packages' || 
+                v === 'hosting_packages' || 
+                v === 'hosting_provision' || 
+                v === 'hosting_store' ||
+                v === 'admin_hosting_packages'
+              ) {
+                setCurrentView('hosting_packages');
+              } else {
+                handleNavigateView(v);
+              }
+            }}
           />
         )}
 
@@ -896,7 +937,7 @@ export default function App() {
             onToggleCompare={handleToggleCompare}
             onOpenWhois={(dName) => setWhoisDomain(dName)}
             onOpenCart={() => setIsWizardOpen(true)}
-            onNavigateView={(v) => setCurrentView(v)}
+            onNavigateView={(v) => handleNavigateView(v)}
           />
         )}
 
@@ -975,54 +1016,116 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 8: HOSTING PROVISION SYSTEM */}
+        {/* VIEW 8: HOSTING PROVISION SYSTEM (ADMIN & STAFF INFRASTRUCTURE ONLY) */}
         {currentView === 'hosting_provision' && (
-          <HostingProvisionSystem
-            currency={currency}
-            onNavigateToSettings={() => setCurrentView('settings')}
-          />
+          isUserAdminOrStaff ? (
+            <HostingProvisionSystem
+              currency={currency}
+              onNavigateToSettings={() => handleNavigateView('settings')}
+              onNavigateToClientStore={() => setCurrentView('hosting_packages')}
+            />
+          ) : (
+            // Client automatically redirected to the client hosting packages page
+            <HostingPackagesFrontendPage
+              hostingPackages={hostingPackages}
+              cartItems={currentUser ? cart : []}
+              onAddToCart={handleHostingAddToCart}
+              onOpenCart={() => {
+                if (!currentUser) {
+                  setIsAuthModalOpen(true);
+                } else {
+                  setIsCartOpen(true);
+                }
+              }}
+              userDomains={userDomains.map((d) => d.domain)}
+              currency={currency}
+              onNavigateView={(v) => handleNavigateView(v)}
+              initialCategorySlug={hostingStoreCategory}
+            />
+          )
         )}
 
         {/* VIEW 9: STAFF INTERNAL OPERATIONS PORTAL */}
         {currentView === 'staff_portal' && (
-          <StaffPortalView
-            currentUser={systemDatabase.getCurrentUser() || {
-              id: 'staff-demo-1',
-              email: 'support@celoxaghana.online',
-              fullName: 'Kofi Mensah',
-              role: 'staff',
-              platformRole: 'staff',
-              department: 'Technical Support',
-              staffTitle: 'Senior Infrastructure Engineer',
-              permissions: systemDatabase.getUserPermissions('staff-demo-1')
-            }}
-            onTriggerImpersonation={(custName, custEmail) => {
-              handleTriggerImpersonation(custName, custEmail);
-              setCurrentView('management');
-            }}
-            paymentSettings={paymentSettings}
-            onUpdatePaymentSettings={setPaymentSettings}
-            paymentSubmissions={paymentSubmissions}
-            onApproveSubmission={handleApproveSubmission}
-            onRejectSubmission={handleRejectSubmission}
-            currency={currency}
-          />
+          isUserAdminOrStaff ? (
+            <StaffPortalView
+              currentUser={currentUser || {
+                id: 'staff-demo-1',
+                email: 'support@celoxaghana.online',
+                fullName: 'Kofi Mensah',
+                role: 'staff',
+                platformRole: 'staff',
+                department: 'Technical Support',
+                staffTitle: 'Senior Infrastructure Engineer',
+                permissions: systemDatabase.getUserPermissions('staff-demo-1')
+              }}
+              onTriggerImpersonation={(custName, custEmail) => {
+                handleTriggerImpersonation(custName, custEmail);
+                setCurrentView('management');
+              }}
+              paymentSettings={paymentSettings}
+              onUpdatePaymentSettings={setPaymentSettings}
+              paymentSubmissions={paymentSubmissions}
+              onApproveSubmission={handleApproveSubmission}
+              onRejectSubmission={handleRejectSubmission}
+              currency={currency}
+            />
+          ) : (
+            // Non-staff redirected to client portal
+            <ClientDashboard
+              registeredDomains={userDomains}
+              currency={currency}
+              onOpenDomainHub={(domainName) => setCurrentView('management')}
+              onNavigateToHostingStore={(catSlug) => {
+                if (catSlug) setHostingStoreCategory(catSlug);
+                setCurrentView('hosting_packages');
+              }}
+              onNavigateView={(v) => handleNavigateView(v)}
+              onExecuteSearch={(query) => {
+                setSearchQuery(query);
+                handleExecuteSearch(query);
+              }}
+              isAdmin={false}
+              onTriggerImpersonation={handleTriggerImpersonation}
+              onOpenSearch={() => setIsGlobalSearchOpen(true)}
+              initialTab="overview"
+            />
+          )
         )}
 
         {/* VIEW 10: ADMIN IDENTITY & ACCESS MANAGEMENT (IAM) */}
         {currentView === 'admin_iam' && (
-          <AdminIamManagement
-            currentUser={systemDatabase.getCurrentUser() || {
-              id: 'usr-admin-1',
-              email: 'admin@celoxaghana.online',
-              fullName: 'Chief Super Admin',
-              role: 'super_admin',
-              platformRole: 'super_admin',
-              department: 'Executive Leadership',
-              staffTitle: 'Head of Infrastructure & Security',
-              permissions: systemDatabase.getUserPermissions('usr-admin-1')
-            }}
-          />
+          isUserAdminOrStaff ? (
+            <AdminIamManagement
+              currentUser={currentUser || {
+                id: 'usr-admin-1',
+                email: 'admin@celoxaghana.online',
+                fullName: 'Chief Super Admin',
+                role: 'super_admin',
+                platformRole: 'super_admin',
+                department: 'Executive Leadership',
+                staffTitle: 'Head of Infrastructure & Security',
+                permissions: systemDatabase.getUserPermissions('usr-admin-1')
+              }}
+            />
+          ) : (
+            <HostingPackagesFrontendPage
+              hostingPackages={hostingPackages}
+              cartItems={currentUser ? cart : []}
+              onAddToCart={handleHostingAddToCart}
+              onOpenCart={() => {
+                if (!currentUser) {
+                  setIsAuthModalOpen(true);
+                } else {
+                  setIsCartOpen(true);
+                }
+              }}
+              userDomains={userDomains.map((d) => d.domain)}
+              currency={currency}
+              onNavigateView={(v) => handleNavigateView(v)}
+              initialCategorySlug={hostingStoreCategory}
+            />
+          )
         )}
 
         {/* VIEW 11: FRONTEND HOSTING PACKAGES STOREFRONT */}
@@ -1040,7 +1143,7 @@ export default function App() {
             }}
             userDomains={userDomains.map((d) => d.domain)}
             currency={currency}
-            onNavigateView={(v) => setCurrentView(v)}
+            onNavigateView={(v) => handleNavigateView(v)}
             initialCategorySlug={hostingStoreCategory}
           />
         )}
