@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
+  ShieldAlert,
   User, 
   Users, 
   Server, 
@@ -36,7 +37,10 @@ import {
   Database,
   FolderArchive,
   Image as ImageIcon,
-  Coins
+  Coins,
+  Sparkles,
+  Copy,
+  Download
 } from 'lucide-react';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
 import { ModulePermissions, PlatformRole, PaymentMethodSettings, PaymentSubmission, Currency, SupportTicket } from '../types';
@@ -51,9 +55,12 @@ import { AdminDomainInfrastructureHub } from './AdminDomainInfrastructureHub';
 import { AdminTldPricingManager } from './AdminTldPricingManager';
 import { AdminMenuManagerHub } from './AdminMenuManagerHub';
 import { AdminWhmCpanelApiHub } from './AdminWhmCpanelApiHub';
+import { AdminSecurityCommandCenter } from './AdminSecurityCommandCenter';
 import { AdminHomepageMediaManager } from './AdminHomepageMediaManager';
 import { HomepageImageCustomizerModal } from './HomepageImageCustomizerModal';
 import { AdminSystemUpdateCenter } from './AdminSystemUpdateCenter';
+import { StaffSecurityProfileView } from './StaffSecurityProfileView';
+import { SeoSystemDashboard } from './SeoSystemDashboard';
 import { homepageMediaService } from '../services/homepageMediaService';
 import { DEFAULT_PAYMENT_SETTINGS } from '../data/paymentSettings';
 import { MOCK_SUPPORT_TICKETS, CANNED_RESPONSE_TEMPLATES } from '../data/mockCustomerServices';
@@ -81,7 +88,7 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
   onRejectSubmission = () => {},
   currency = 'GHS',
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'domain_infrastructure' | 'domain_tlds' | 'customers' | 'services' | 'billing' | 'tickets' | 'nameservers' | 'emails' | 'audit' | 'database' | 'website_backups' | 'menus' | 'whm_cpanel_api' | 'homepage_media' | 'system_updates' | 'profile'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'domain_infrastructure' | 'domain_tlds' | 'customers' | 'services' | 'billing' | 'tickets' | 'nameservers' | 'emails' | 'audit' | 'database' | 'website_backups' | 'menus' | 'whm_cpanel_api' | 'homepage_media' | 'system_updates' | 'profile' | 'security_center' | 'seo_system'>('overview');
   const [isMediaModalOpen, setIsMediaModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -151,8 +158,22 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
     auditLogs: { view: true, export: false },
   };
 
-  const allUsers = systemDatabase.getUsers();
-  const clientUsers = allUsers.filter(u => u.role === 'client' || u.role === 'customer');
+  const [users, setUsers] = useState<SystemUser[]>(() => systemDatabase.getUsers());
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe((state) => {
+      setUsers(state.users || []);
+    });
+    return () => unsub();
+  }, []);
+
+  const clientUsers = users.filter(u => 
+    u.role === 'client' || 
+    u.role === 'customer' || 
+    u.role === 'reseller' || 
+    u.platformRole === 'client' || 
+    (!['super_admin', 'admin', 'administrator', 'staff'].includes(u.role) && 
+     u.platformRole !== 'super_admin' && u.platformRole !== 'administrator' && u.platformRole !== 'staff')
+  );
   const auditLogs = systemDatabase.getAuditLogs();
   const provisionAccounts = systemDatabase.getProvisionedAccounts();
   const activeSessions = systemDatabase.getUserSessions(currentUser.id);
@@ -167,6 +188,37 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
   const handleLogout = () => {
     systemDatabase.logoutUser();
     if (onNavigateToView) onNavigateToView('home');
+  };
+
+  const handleCopyAllEmails = () => {
+    const emails = clientUsers.map(u => u.email).filter(Boolean).join(', ');
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(emails);
+      setStatusMessage({ type: 'success', text: `Successfully copied ${clientUsers.length} customer emails to clipboard!` });
+    }
+  };
+
+  const handleCopySingleEmail = (email: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(email);
+      setStatusMessage({ type: 'success', text: `Copied ${email} to clipboard!` });
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = 'ID,Full Name,Email,Auth Provider,Role,Account Status,Created At,Wallet Balance GHS,Wallet Balance USD\n';
+    const rows = clientUsers.map(u => 
+      `"${u.id}","${(u.fullName || '').replace(/"/g, '""')}","${u.email}","${u.authProvider || 'email'}","${u.role}","${u.accountStatus || 'active'}","${u.createdAt || ''}","${u.walletBalanceGhs || 0}","${u.walletBalanceUsd || 0}"`
+    ).join('\n');
+    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `celoxa_customers_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setStatusMessage({ type: 'success', text: `Exported ${clientUsers.length} customer records to CSV!` });
   };
 
   return (
@@ -263,6 +315,21 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
           >
             <Activity className="w-4 h-4" />
             Shift Overview
+          </button>
+
+          <button
+            onClick={() => onNavigateToView ? onNavigateToView('security_center') : setActiveTab('security_center')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+              activeTab === 'security_center'
+                ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30'
+                : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 text-rose-400" />
+            <span>Security Command Center (SOC)</span>
+            <span className="px-1.5 py-0.5 bg-rose-500/20 text-rose-300 text-[10px] font-black rounded border border-rose-500/30">
+              WAF
+            </span>
           </button>
 
           {permissions.customers.view && (
@@ -470,6 +537,19 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('seo_system')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+              activeTab === 'seo_system'
+                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-cyan-400" />
+            <span>SEO &amp; Sitemaps Suite</span>
+            <span className="px-1.5 py-0.2 bg-cyan-500/20 text-cyan-300 text-[10px] font-black rounded">Admin Only</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('profile')}
             className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 shrink-0 ${
               activeTab === 'profile'
@@ -622,28 +702,104 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
         {/* TAB 2: CUSTOMERS */}
         {activeTab === 'customers' && permissions.customers.view && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="relative w-full sm:w-96">
+            
+            {/* Live Customer Metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
+                  <span>Total Registered Clients</span>
+                  <Users className="w-4 h-4 text-indigo-400" />
+                </div>
+                <p className="text-2xl font-black text-white mt-1.5">{clientUsers.length}</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">All customer accounts</p>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
+                  <span>Google SSO Sign-Ins</span>
+                  <div className="w-4 h-4 flex items-center justify-center">
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                    </svg>
+                  </div>
+                </div>
+                <p className="text-2xl font-black text-blue-400 mt-1.5">
+                  {clientUsers.filter(u => u.authProvider === 'google').length}
+                </p>
+                <p className="text-[11px] text-blue-300/80 mt-0.5">Authenticated via Google</p>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
+                  <span>Email & Password Sign-Ups</span>
+                  <Mail className="w-4 h-4 text-emerald-400" />
+                </div>
+                <p className="text-2xl font-black text-emerald-400 mt-1.5">
+                  {clientUsers.filter(u => u.authProvider !== 'google').length}
+                </p>
+                <p className="text-[11px] text-emerald-300/80 mt-0.5">Direct registered emails</p>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
+                  <span>Active Accounts</span>
+                  <CheckCircle2 className="w-4 h-4 text-amber-400" />
+                </div>
+                <p className="text-2xl font-black text-amber-400 mt-1.5">
+                  {clientUsers.filter(u => (u.accountStatus || 'active') === 'active').length}
+                </p>
+                <p className="text-[11px] text-amber-300/80 mt-0.5">In good standing</p>
+              </div>
+            </div>
+
+            {/* Action & Filter Toolbar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
+              <div className="relative flex-1 max-w-md">
                 <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
                 <input
                   type="text"
                   placeholder="Search client by name, email, or company..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
-              <span className="text-xs text-slate-400 font-bold">
-                Showing {filteredClients.length} client accounts
-              </span>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleCopyAllEmails}
+                  className="px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow transition-all flex items-center gap-2"
+                  title="Copy all customer emails separated by commas"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy All Emails ({clientUsers.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-extrabold text-xs rounded-xl border border-slate-700 transition-all flex items-center gap-2"
+                  title="Export full customer ledger to CSV file"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
             </div>
 
+            {/* Clients Table */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-950/80 text-slate-400 border-b border-slate-800">
-                      <th className="p-4 font-extrabold uppercase">Client Name</th>
+                      <th className="p-4 font-extrabold uppercase">Client Profile</th>
+                      <th className="p-4 font-extrabold uppercase">Email Address</th>
+                      <th className="p-4 font-extrabold uppercase">Auth Method</th>
                       <th className="p-4 font-extrabold uppercase">Company / Phone</th>
                       <th className="p-4 font-extrabold uppercase">Status</th>
                       <th className="p-4 font-extrabold uppercase">Wallet Balances</th>
@@ -658,13 +814,44 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
                             <img 
                               src={client.avatarUrl || "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop"} 
                               alt="" 
-                              className="w-9 h-9 rounded-xl object-cover"
+                              className="w-9 h-9 rounded-xl object-cover shrink-0"
                             />
                             <div>
                               <p className="font-extrabold text-white">{client.fullName}</p>
-                              <p className="text-[11px] text-slate-400">{client.email}</p>
+                              <p className="text-[10px] text-slate-500">Registered: {client.createdAt ? client.createdAt.slice(0, 10) : 'Recent'}</p>
                             </div>
                           </div>
+                        </td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-slate-300 font-bold">{client.email}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopySingleEmail(client.email)}
+                              className="p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded transition-colors"
+                              title="Copy email"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          {client.authProvider === 'google' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black bg-blue-500/10 text-blue-400 border border-blue-500/30">
+                              <svg className="w-3 h-3" viewBox="0 0 24 24">
+                                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                              </svg>
+                              <span>Google SSO</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                              <Mail className="w-3 h-3" />
+                              <span>Email & Pass</span>
+                            </span>
+                          )}
                         </td>
                         <td className="p-4">
                           <p className="font-bold text-slate-200">{client.companyName || 'Individual'}</p>
@@ -684,15 +871,28 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
                           <p className="text-slate-400 text-[11px]">$ {(client.walletBalanceUsd || 0).toFixed(2)} USD</p>
                         </td>
                         <td className="p-4 text-right">
-                          <button 
-                            onClick={() => {
-                              systemDatabase.topUpUserWallet(client.id, 100, 7);
-                              setStatusMessage({ type: 'success', text: `Credited GH₵100 wallet adjustment to ${client.fullName}` });
-                            }}
-                            className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[11px] rounded-lg border border-indigo-500/30 transition-all"
-                          >
-                            + GH₵100 Adjustment
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            {onTriggerImpersonation && (
+                              <button
+                                type="button"
+                                onClick={() => onTriggerImpersonation(client.fullName, client.email)}
+                                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 hover:text-white font-bold text-[11px] rounded-lg border border-slate-700 transition-all flex items-center gap-1"
+                                title="Sign in as customer"
+                              >
+                                <Eye className="w-3 h-3 text-indigo-400" />
+                                <span>Login As</span>
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => {
+                                systemDatabase.topUpUserWallet(client.id, 100, 7);
+                                setStatusMessage({ type: 'success', text: `Credited GH₵100 wallet adjustment to ${client.fullName}` });
+                              }}
+                              className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[11px] rounded-lg border border-indigo-500/30 transition-all"
+                            >
+                              + GH₵100
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -754,8 +954,8 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
         {activeTab === 'tickets' && (
           <div className="animate-in fade-in">
             <AdminSupportDeskHub
-              currentStaffName={currentUser.fullName || 'Sarah Konadu (Technical Lead)'}
-              currentStaffEmail={currentUser.email || 'sarah.support@celoxaghana.online'}
+              currentStaffName={currentUser.fullName || 'Gideon Baffour (Administrator)'}
+              currentStaffEmail={currentUser.email || 'baffourgideon05@gmail.com'}
             />
           </div>
         )}
@@ -846,51 +1046,8 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
 
         {/* TAB 8: SECURITY PROFILE */}
         {activeTab === 'profile' && (
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
-            <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <Key className="w-4 h-4 text-indigo-400" />
-              Staff Security & Session Management
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="p-4 bg-slate-950 border border-slate-800 rounded-2xl space-y-3">
-                <h3 className="font-extrabold text-xs text-slate-200 uppercase">Multi-Factor Authentication</h3>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Status:</span>
-                  <span className="font-bold text-emerald-400">ENABLED (TOTP Authenticator)</span>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Staff accounts require 2FA enforcement for all sensitive administrative operations.
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-950 border border-slate-800 rounded-2xl space-y-3">
-                <h3 className="font-extrabold text-xs text-slate-200 uppercase">Active Web Sessions ({activeSessions.length})</h3>
-                <div className="space-y-2">
-                  {activeSessions.map(sess => (
-                    <div key={sess.id} className="p-2 bg-slate-900 rounded-lg text-[11px] flex items-center justify-between">
-                      <div>
-                        <p className="font-bold text-slate-200">{sess.device}</p>
-                        <p className="text-[10px] text-slate-500">{sess.ip} • {sess.location}</p>
-                      </div>
-                      {sess.isCurrent ? (
-                        <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 font-bold text-[10px] rounded">Current</span>
-                      ) : (
-                        <button 
-                          onClick={() => {
-                            systemDatabase.revokeSession(sess.id);
-                            setStatusMessage({ type: 'success', text: 'Revoked staff web session' });
-                          }}
-                          className="text-rose-400 hover:underline font-bold text-[10px]"
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          <div className="animate-in fade-in duration-200">
+            <StaffSecurityProfileView userId={currentUser.id} />
           </div>
         )}
 
@@ -912,6 +1069,27 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
         {activeTab === 'homepage_media' && (
           <div className="animate-in fade-in duration-200">
             <AdminHomepageMediaManager onNavigateToView={onNavigateToView} />
+          </div>
+        )}
+
+        {/* Central Security Command Center (SOC) Tab Panel */}
+        {activeTab === 'security_center' && (
+          <div className="animate-in fade-in duration-200">
+            <AdminSecurityCommandCenter
+              currentUser={currentUser}
+              onNavigateView={onNavigateToView}
+              onBack={() => setActiveTab('overview')}
+            />
+          </div>
+        )}
+
+        {/* SEO, XML Sitemaps, Keyword Ranking & AI Optimizer Suite (Admin Only) */}
+        {activeTab === 'seo_system' && (
+          <div className="animate-in fade-in duration-200">
+            <SeoSystemDashboard
+              onClose={() => setActiveTab('overview')}
+              onNavigateView={onNavigateToView}
+            />
           </div>
         )}
 

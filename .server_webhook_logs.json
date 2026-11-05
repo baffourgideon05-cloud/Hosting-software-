@@ -1,0 +1,35 @@
+[
+  {
+    "id": "whlog-1791282780117-317",
+    "timestamp": "2026-10-06T10:33:00.117Z",
+    "event": "charge.success",
+    "reference": "TEST_REF",
+    "amount": 18.5,
+    "signatureValid": false,
+    "status": "signature_mismatch",
+    "processingTimeMs": 151,
+    "error": "Invalid x-paystack-signature HMAC SHA512 header"
+  },
+  {
+    "id": "whlog-1791282748542-648",
+    "timestamp": "2026-10-06T10:32:28.542Z",
+    "event": "charge.success",
+    "reference": "TEST_REF",
+    "amount": 18.5,
+    "signatureValid": false,
+    "status": "signature_mismatch",
+    "processingTimeMs": 129,
+    "error": "Invalid x-paystack-signature HMAC SHA512 header"
+  },
+  {
+    "id": "whlog-1791282674992-124",
+    "timestamp": "2026-10-06T10:31:14.992Z",
+    "event": "charge.success",
+    "reference": "FAKE_REF",
+    "amount": 18.5,
+    "signatureValid": false,
+    "status": "signature_mismatch",
+    "processingTimeMs": 61,
+    "error": "Invalid x-paystack-signature HMAC SHA512 header"
+  }
+]

@@ -1,6 +1,7 @@
 import dns from 'dns';
 import https from 'https';
 import http from 'http';
+import { domainNameApiService } from './domainNameApiService.js';
 
 export interface AuthoritativeWhoisResult {
   domainName: string;
@@ -27,7 +28,8 @@ export interface AuthoritativeWhoisResult {
     ipAddress?: string;
     protocol?: string;
   };
-  authoritativeSource: 'IN_HOUSE_BRAND_DATABASE' | 'LIVE_RDAP_DNS' | 'AUTHORITATIVE_DNS';
+  authoritativeSource: 'IN_HOUSE_BRAND_DATABASE' | 'LIVE_RDAP_DNS' | 'AUTHORITATIVE_DNS' | 'DOMAINNAMEAPI_RESELLER';
+  domainNameApiStatus?: string;
 }
 
 export interface BrandDomainRecord {
@@ -90,70 +92,6 @@ const IN_HOUSE_BRAND_DOMAINS: Map<string, BrandDomainRecord> = new Map([
       dnsRecords: [
         { id: 'dns-cc-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
         { id: 'dns-cc-2', type: 'CNAME', name: 'www', value: 'celoxaghana.online', ttl: 3600 },
-      ],
-    },
-  ],
-  [
-    'apexcloud.io',
-    {
-      id: 'reg-brand-apexcloud',
-      domain: 'apexcloud.io',
-      registeredDate: '2025-01-15T08:30:00Z',
-      expiryDate: '2027-01-15T08:30:00Z',
-      ownerEmail: 'contact@apexcloud.io',
-      ownerName: 'Apex Cloud Solutions',
-      registrar: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-      autoRenew: true,
-      locked: true,
-      whoisPrivacy: true,
-      authCode: 'EPP-APEX-992384-IO',
-      nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-      dnsRecords: [
-        { id: 'dns-a-1', type: 'A', name: '@', value: '76.76.21.21', ttl: 3600 },
-        { id: 'dns-a-2', type: 'CNAME', name: 'www', value: 'cname.vercel-dns.com', ttl: 3600 },
-        { id: 'dns-a-3', type: 'MX', name: '@', value: 'ASPMX.L.GOOGLE.COM', ttl: 3600, priority: 1 },
-      ],
-    },
-  ],
-  [
-    'nexusapp.com',
-    {
-      id: 'reg-brand-nexus',
-      domain: 'nexusapp.com',
-      registeredDate: '2024-09-10T12:00:00Z',
-      expiryDate: '2026-09-10T12:00:00Z',
-      ownerEmail: 'kwame@enterpriseghana.com',
-      ownerName: 'Akwaaba Digital Hub',
-      registrar: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-      autoRenew: true,
-      locked: true,
-      whoisPrivacy: true,
-      authCode: 'EPP-NEXUS-881923-COM',
-      nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-      dnsRecords: [
-        { id: 'dns-n-1', type: 'A', name: '@', value: '185.199.108.153', ttl: 300 },
-        { id: 'dns-n-2', type: 'A', name: '@', value: '185.199.109.153', ttl: 300 },
-      ],
-    },
-  ],
-  [
-    'venturelabs.ai',
-    {
-      id: 'reg-brand-venture',
-      domain: 'venturelabs.ai',
-      registeredDate: '2025-05-20T14:15:00Z',
-      expiryDate: '2027-05-20T14:15:00Z',
-      ownerEmail: 'founder@venturelabs.ai',
-      ownerName: 'VentureLabs AI Ltd',
-      registrar: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-      autoRenew: false,
-      locked: false,
-      whoisPrivacy: true,
-      authCode: 'EPP-VENTURE-331002-AI',
-      nameservers: ['ns1.cloudflare.com', 'ns2.cloudflare.com'],
-      dnsRecords: [
-        { id: 'dns-v-1', type: 'NS', name: '@', value: 'ns1.cloudflare.com', ttl: 86400 },
-        { id: 'dns-v-2', type: 'NS', name: '@', value: 'ns2.cloudflare.com', ttl: 86400 },
       ],
     },
   ],
@@ -358,10 +296,11 @@ Authoritative DNS Zone: Host Cluster Anycast (Tier-3 Cloud DC Accra)`;
     };
   }
 
-  // 2. Parallel Live DNS & RDAP querying
-  const [dnsResult, rdapResult] = await Promise.all([
+  // 2. Parallel Live DNS, RDAP, and DomainNameAPI querying
+  const [dnsResult, rdapResult, dnaResult] = await Promise.all([
     queryLiveDns(domain),
     queryLiveRdap(domain),
+    domainNameApiService.checkSingleDomain(domain),
   ]);
 
   // Construct structured DNS records
@@ -376,6 +315,37 @@ Authoritative DNS Zone: Host Cluster Anycast (Tier-3 Cloud DC Accra)`;
   let httpStatusResult: any = { isOnline: false };
   if (dnsResult.ipv4.length > 0 || dnsResult.hasDns) {
     httpStatusResult = await probeLiveWebServer(domain, dnsResult.ipv4[0]);
+  }
+
+  // Check DomainNameAPI explicit rejection first if configured
+  if (dnaResult && !dnaResult.isAvailable) {
+    const rawWhois = `Domain Name: ${domain.toUpperCase()}
+Registry Status: REGISTERED (Reported Unavailable by DomainNameAPI Gateway)
+Reseller Gateway: DomainNameAPI (https://www.domainnameapi.com)
+Status: ${dnaResult.status}
+Nameservers:
+${dnsResult.nameservers.length > 0 ? dnsResult.nameservers.map((ns) => `  - ${ns}`).join('\n') : '  - External Registrar Nameservers'}
+Note: DomainNameAPI reseller verification confirms this domain is active and already taken.`;
+
+    return {
+      domainName: domain.toUpperCase(),
+      status: 'REGISTERED (DomainNameAPI Gateway Confirmed)',
+      isAvailable: false,
+      isBrandRegistered: false,
+      registrar: 'DomainNameAPI Registry / External Registrar',
+      creationDate: 'Active Registration',
+      updatedDate: new Date().toISOString().split('T')[0],
+      expirationDate: 'Active Registration',
+      registrantOrganization: 'Protected by Registrar Privacy',
+      registrantCountry: 'Unknown',
+      nameServers: dnsResult.nameservers.length > 0 ? dnsResult.nameservers : ['ns1.external-registrar.com', 'ns2.external-registrar.com'],
+      dnssec: 'unsigned',
+      rawWhoisText: rawWhois,
+      dnsRecords: dnsRecordsList,
+      httpStatus: httpStatusResult,
+      authoritativeSource: 'DOMAINNAMEAPI_RESELLER',
+      domainNameApiStatus: dnaResult.status,
+    };
   }
 
   // Extract metadata from RDAP
@@ -542,8 +512,20 @@ export async function batchCheckAvailability(domains: string[]): Promise<
     status: string;
   }[]
 > {
+  const targetList = Array.isArray(domains) ? domains.slice(0, 80) : [];
+
+  // Pre-query DomainNameAPI batch if configured
+  let dnaBatchMap: Record<string, any> = {};
+  if (domainNameApiService.isConfigured()) {
+    try {
+      dnaBatchMap = await domainNameApiService.batchCheck(targetList);
+    } catch (e) {
+      console.warn('DomainNameAPI batch check skipped:', e);
+    }
+  }
+
   const results = await Promise.all(
-    domains.slice(0, 20).map(async (dom) => {
+    targetList.map(async (dom) => {
       const clean = dom.toLowerCase().trim();
       
       // Fast check in-house first
@@ -560,7 +542,18 @@ export async function batchCheckAvailability(domains: string[]): Promise<
         };
       }
 
-      // Live check
+      // Check DomainNameAPI batch result
+      if (dnaBatchMap[clean] && !dnaBatchMap[clean].isAvailable) {
+        return {
+          domain: clean,
+          isAvailable: false,
+          isBrandRegistered: false,
+          registrar: 'DomainNameAPI Registry / External Registrar',
+          status: 'REGISTERED (DomainNameAPI Confirmed)',
+        };
+      }
+
+      // Live Authoritative Lookup
       try {
         const whois = await lookupDomainAuthoritative(clean);
         return {
@@ -572,13 +565,27 @@ export async function batchCheckAvailability(domains: string[]): Promise<
           registrar: whois.registrar,
           status: whois.status,
         };
-      } catch {
-        return {
-          domain: clean,
-          isAvailable: true,
-          isBrandRegistered: false,
-          status: 'AVAILABLE',
-        };
+      } catch (err: any) {
+        // Fallback: direct authoritative DNS query
+        try {
+          const dnsInfo = await queryLiveDns(clean);
+          const isRegistered = dnsInfo.hasDns || dnsInfo.nameservers.length > 0 || dnsInfo.ipv4.length > 0 || !!dnsInfo.soaRecord;
+          return {
+            domain: clean,
+            isAvailable: !isRegistered,
+            isBrandRegistered: false,
+            registrar: isRegistered ? 'External Registrar' : 'ApexDomain Enterprise',
+            status: isRegistered ? 'REGISTERED (DNS Delegated)' : 'AVAILABLE',
+          };
+        } catch {
+          // If unable to query DNS, report unable to verify instead of false available
+          return {
+            domain: clean,
+            isAvailable: false,
+            isBrandRegistered: false,
+            status: 'UNABLE_TO_VERIFY',
+          };
+        }
       }
     })
   );

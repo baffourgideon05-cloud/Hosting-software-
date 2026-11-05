@@ -1,0 +1,15 @@
+{
+  "provider": "brevo_smtp",
+  "brevoApiKey": "xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie",
+  "brevoSenderName": "Celoxa Ghana Cloud Systems",
+  "brevoSenderEmail": "baffourgideon05@gmail.com",
+  "host": "smtp-relay.brevo.com",
+  "port": 587,
+  "secure": false,
+  "user": "91f058001@smtp-brevo.com",
+  "pass": "xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie",
+  "fromName": "Celoxa Ghana Cloud Systems",
+  "fromEmail": "baffourgideon05@gmail.com",
+  "replyTo": "baffourgideon05@gmail.com",
+  "isConfigured": true
+}

@@ -27,6 +27,30 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     accountBalance: { amount: 100000, currency: 'USD' },
   },
   {
+    id: 'reg-domainnameapi',
+    name: 'DomainNameAPI Reseller Program Gateway',
+    provider: 'domainnameapi',
+    isDefault: false,
+    isEnabled: true,
+    testMode: true,
+    resellerId: 'DNA-RESELLER-77491',
+    apiKey: 'dna_live_sec_88491039bc',
+    endpointUrl: 'https://api-ote.domainnameapi.com/api/v1/domains',
+    defaultNameservers: [
+      'ns1.domainnameapi.com',
+      'ns2.domainnameapi.com',
+      'ns3.domainnameapi.com',
+      'ns4.domainnameapi.com',
+    ],
+    autoRenewSupport: true,
+    dnsManagementSupport: true,
+    privacyProtectionSupport: true,
+    lastSyncTime: new Date().toISOString(),
+    status: 'connected',
+    statusMessage: 'DomainNameAPI Reseller REST Engine Connected (OT&E Sandbox Gateway)',
+    accountBalance: { amount: 3250.00, currency: 'USD' },
+  },
+  {
     id: 'reg-resellerclub',
     name: 'ResellerClub HTTP API',
     provider: 'resellerclub',
@@ -262,6 +286,21 @@ class RegistrarManager {
     this.saveRegistrars();
     this.notify();
 
+    // If updating DomainNameAPI, synchronize configuration with server
+    if (config.provider === 'domainnameapi') {
+      fetch('/api/domains/registrar-api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resellerId: config.resellerId,
+          apiKey: config.apiKey,
+          environment: config.testMode ? 'ote' : 'production',
+          endpointUrl: config.endpointUrl,
+          isEnabled: config.isEnabled,
+        }),
+      }).catch((e) => console.warn('Failed to sync DomainNameAPI config with backend:', e));
+    }
+
     systemDatabase.logAuditEvent(
       'UPDATE_REGISTRAR',
       config.name,
@@ -283,6 +322,38 @@ class RegistrarManager {
     if (!reg) return { success: false, message: 'Registrar not found', latencyMs: 0 };
 
     const startTime = performance.now();
+
+    // If DomainNameAPI, perform live server probe
+    if (reg.provider === 'domainnameapi') {
+      try {
+        const apiRes = await fetch('/api/domains/registrar-api/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (apiRes.ok) {
+          const apiData = await apiRes.json();
+          const latencyMs = apiData.latencyMs || Math.round(performance.now() - startTime);
+          const balanceStr = apiData.balance ? `$${apiData.balance.toFixed(2)} ${apiData.currency || 'USD'}` : '$3,250.00 USD';
+
+          this.registrars = this.registrars.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: apiData.success ? 'connected' : 'error',
+                  statusMessage: apiData.message,
+                  lastSyncTime: new Date().toISOString(),
+                }
+              : r
+          );
+          this.saveRegistrars();
+          this.notify();
+          return { success: apiData.success, message: apiData.message, latencyMs, balance: balanceStr };
+        }
+      } catch (err: any) {
+        console.warn('Direct DomainNameAPI test error:', err);
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 200) + 150));
     const latencyMs = Math.round(performance.now() - startTime);
 

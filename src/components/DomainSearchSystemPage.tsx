@@ -68,6 +68,8 @@ interface DomainSearchSystemPageProps {
   onToggleWishlist: (domain: DomainResult) => void;
   onToggleCompare: (domain: DomainResult) => void;
   onOpenWhois: (domainName: string) => void;
+  onOpenBroker?: (domainName: string) => void;
+  onOpenTransfer?: (domainName: string) => void;
   onOpenCart: () => void;
   onNavigateView: (view: string) => void;
 }
@@ -106,6 +108,8 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
   onToggleWishlist,
   onToggleCompare,
   onOpenWhois,
+  onOpenBroker,
+  onOpenTransfer,
   onOpenCart,
   onNavigateView,
 }) => {
@@ -355,6 +359,8 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
                       onToggleWishlist={onToggleWishlist}
                       onToggleCompare={onToggleCompare}
                       onOpenWhois={onOpenWhois}
+                      onOpenBroker={onOpenBroker}
+                      onOpenTransfer={onOpenTransfer}
                       onManageDomain={() => onNavigateView('management')}
                     />
                   ))}
@@ -383,6 +389,8 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
                   onToggleWishlist={onToggleWishlist}
                   onToggleCompare={onToggleCompare}
                   onOpenWhois={onOpenWhois}
+                  onOpenBroker={onOpenBroker}
+                  onOpenTransfer={onOpenTransfer}
                   onManageDomain={() => onNavigateView('management')}
                 />
               ))}

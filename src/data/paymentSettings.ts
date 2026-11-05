@@ -35,32 +35,4 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentMethodSettings = {
   },
 };
 
-export const INITIAL_PAYMENT_SUBMISSIONS: PaymentSubmission[] = [
-  {
-    id: 'sub-1001',
-    orderId: 'APX-882190',
-    domains: ['ghana-techhub.ai'],
-    amount: 542.50,
-    currency: 'GHS',
-    paymentMethod: 'paystack',
-    paystackReference: 'PSTK_GHS_99182371928',
-    status: 'completed',
-    createdAt: '2026-08-07 14:22',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@ghana-techhub.ai',
-  },
-  {
-    id: 'sub-1002',
-    orderId: 'APX-882191',
-    domains: ['accraventures.co'],
-    amount: 217.00,
-    currency: 'GHS',
-    paymentMethod: 'custom_manual',
-    customProofText: 'MTN MoMo Trans ID: 19827364512 - Transferred GH₵ 217.00 from 0244112233',
-    momoNumberUsed: '0244112233',
-    status: 'pending_approval',
-    createdAt: '2026-08-08 09:15',
-    customerName: 'Abena Osei',
-    customerEmail: 'abena.osei@gmail.com',
-  },
-];
+export const INITIAL_PAYMENT_SUBMISSIONS: PaymentSubmission[] = [];

@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { databaseSecurity } from "./security/databaseSecurity.js";
+import { requireRoles, requireAdminSudo, getRequestAuthUser } from "./security/apiSecurity.js";
 
 export const databaseRouter = Router();
 
@@ -37,7 +39,7 @@ databaseRouter.get("/status", (req, res) => {
 });
 
 // GET /api/database/backup - Generate server-side database backup
-databaseRouter.get("/backup", (req, res) => {
+databaseRouter.get("/backup", requireRoles(['super_admin', 'administrator']), (req, res) => {
   const format = req.query.format === "sql" ? "sql" : "json";
   const now = new Date().toISOString();
 
@@ -70,8 +72,8 @@ COMMIT;
   });
 });
 
-// POST /api/database/restore - Validate and restore payload
-databaseRouter.post("/restore", (req, res) => {
+// POST /api/database/restore - Validate and restore payload (Super Admin + Sudo required)
+databaseRouter.post("/restore", requireRoles(['super_admin']), requireAdminSudo, (req, res) => {
   try {
     const { payload, mode = "full_replace", createSafetySnapshot = true } = req.body;
 
@@ -105,7 +107,7 @@ databaseRouter.post("/restore", (req, res) => {
 });
 
 // GET /api/database/snapshots - List server-side snapshots
-databaseRouter.get("/snapshots", (req, res) => {
+databaseRouter.get("/snapshots", requireRoles(['super_admin', 'administrator']), (req, res) => {
   res.json({
     success: true,
     snapshots: serverSnapshots,
@@ -113,7 +115,7 @@ databaseRouter.get("/snapshots", (req, res) => {
 });
 
 // POST /api/database/snapshots/create - Create named snapshot
-databaseRouter.post("/snapshots/create", (req, res) => {
+databaseRouter.post("/snapshots/create", requireRoles(['super_admin', 'administrator']), (req, res) => {
   const { name = "Manual Snapshot", description = "Manual server snapshot" } = req.body;
   const newSnap = {
     id: `snap-srv-${Date.now()}`,
@@ -136,7 +138,7 @@ databaseRouter.post("/snapshots/create", (req, res) => {
 });
 
 // POST /api/database/vacuum - Compact storage and purge transient records
-databaseRouter.post("/vacuum", (req, res) => {
+databaseRouter.post("/vacuum", requireRoles(['super_admin', 'administrator']), (req, res) => {
   res.json({
     success: true,
     message: "Server database vacuum and storage compaction completed. Indexes rebuilt.",
@@ -146,9 +148,26 @@ databaseRouter.post("/vacuum", (req, res) => {
   });
 });
 
-// POST /api/database/query - Execute diagnostic query
-databaseRouter.post("/query", (req, res) => {
-  const { query = "" } = req.body;
+// POST /api/database/query - Execute diagnostic query (Protected by Parameterized Query Shield & Super Admin)
+databaseRouter.post("/query", requireRoles(['super_admin']), (req, res) => {
+  const { query = "", params } = req.body;
+  const auth = getRequestAuthUser(req);
+
+  // Inspect query against SQLi and unparameterized attacks
+  const check = databaseSecurity.inspectQuery(query, params, {
+    role: auth?.user.platformRole,
+    hasSudo: auth?.hasSudo,
+    email: auth?.user.email,
+  });
+
+  if (!check.safe) {
+    return res.status(403).json({
+      success: false,
+      error: check.blockedReason || 'Query rejected by Database Security Shield.',
+      riskScore: check.riskScore,
+    });
+  }
+
   res.json({
     success: true,
     query,
@@ -159,6 +178,14 @@ databaseRouter.post("/query", (req, res) => {
       { id: "sys-01", status: "online", version: "2.5.0-enterprise" },
       { id: "sys-02", status: "online", version: "2.5.0-enterprise" }
     ]
+  });
+});
+
+// GET /api/database/security-stats - Database Security Shield Metrics for SOC
+databaseRouter.get("/security-stats", requireRoles(['super_admin', 'administrator', 'security']), (req, res) => {
+  res.json({
+    success: true,
+    ...databaseSecurity.getStats(),
   });
 });
 

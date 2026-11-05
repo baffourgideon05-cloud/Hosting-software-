@@ -558,33 +558,6 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
     lastUpdated: new Date().toISOString(),
   },
   {
-    id: 'INVOICE_CREATED',
-    name: 'New Invoice Issued & Payment Required',
-    category: 'billing',
-    description: 'Sent when an invoice is generated for domain/hosting orders or renewal cycles.',
-    variables: ['customerName', 'invoiceNumber', 'orderId', 'amount', 'currency', 'dueDate', 'viewInvoiceUrl'],
-    subjectTemplate: 'Invoice #{invoiceNumber} Issued ({currency} {amount}) - {companyName}',
-    bodyTemplate: `
-      <div style="padding: 24px; background: #ffffff; border-radius: 12px;">
-        <h2 style="color: #1e293b; margin-top: 0; font-size: 20px;">New Invoice Generated</h2>
-        <p style="color: #475569; font-size: 15px; line-height: 1.6;">
-          Hello <strong>{customerName}</strong>, a new invoice has been generated for your account.
-        </p>
-        <div style="margin: 20px 0; padding: 16px; background: #f8fafc; border-left: 4px solid #4f46e5; border-radius: 6px;">
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Invoice Number:</strong> #{invoiceNumber}</p>
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Total Amount:</strong> {currency} {amount}</p>
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Due Date:</strong> {dueDate}</p>
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Status:</strong> <span style="color: #eab308; font-weight: bold;">UNPAID</span></p>
-        </div>
-        <div style="margin-top: 24px;">
-          <a href="{viewInvoiceUrl}" style="background: #4f46e5; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Pay Invoice Online</a>
-        </div>
-      </div>
-    `,
-    enabled: true,
-    lastUpdated: new Date().toISOString(),
-  },
-  {
     id: 'ORDER_CONFIRMATION',
     name: 'Order Confirmation & Receipt of Order',
     category: 'billing',
@@ -686,19 +659,25 @@ class EmailTemplateEngine {
       }
 
       const rawTemplates = localStorage.getItem(STORAGE_TEMPLATES_KEY);
+      const templateMap = new Map<EmailTemplateId, EmailTemplate>();
+      // Initialize with pristine defaults
+      DEFAULT_TEMPLATES.forEach(dt => templateMap.set(dt.id, dt));
       if (rawTemplates) {
-        const parsed: EmailTemplate[] = JSON.parse(rawTemplates);
-        // Ensure all DEFAULT_TEMPLATES exist
-        const existingIds = new Set(parsed.map(t => t.id));
-        const missing = DEFAULT_TEMPLATES.filter(dt => !existingIds.has(dt.id));
-        this.templates = [...parsed, ...missing];
-        if (missing.length > 0) {
-          this.saveTemplates();
+        try {
+          const parsed: EmailTemplate[] = JSON.parse(rawTemplates);
+          if (Array.isArray(parsed)) {
+            parsed.forEach(t => {
+              if (t && t.id) {
+                templateMap.set(t.id, t);
+              }
+            });
+          }
+        } catch (err) {
+          console.warn('[EmailTemplateEngine] Failed parsing stored templates:', err);
         }
-      } else {
-        this.templates = DEFAULT_TEMPLATES;
-        this.saveTemplates();
       }
+      this.templates = Array.from(templateMap.values());
+      this.saveTemplates();
 
       const rawOutbox = localStorage.getItem(STORAGE_OUTBOX_KEY);
       if (rawOutbox) {
@@ -953,19 +932,93 @@ class EmailTemplateEngine {
     this.outbox = [record, ...this.outbox.slice(0, 299)];
     this.saveOutbox();
 
-    // Trigger Real Server-Side Email Dispatch via SMTP Gateway
+    // Determine downloadable document metadata for in-website vault & PDF download
+    let downloadableDocType: 'invoice' | 'receipt' | 'order_summary' | 'cpanel_credentials' | undefined = undefined;
+    let downloadableDocData: Record<string, any> | undefined = undefined;
+
+    if (params.templateId === 'ORDER_CONFIRMATION') {
+      downloadableDocType = 'order_summary';
+      downloadableDocData = {
+        orderNumber: params.variables?.orderId || params.relatedOrderId || `ORD-${Date.now().toString().slice(-6)}`,
+        customerName: params.recipientName,
+        customerEmail: params.recipientEmail,
+        total: parseFloat(params.variables?.amount) || 0,
+        currency: params.variables?.currency || 'GH₵',
+        date: params.variables?.date || new Date().toISOString().split('T')[0],
+        status: 'Confirmed & Provisioned',
+        items: [
+          {
+            name: params.variables?.packageName || params.variables?.domain || 'Cloud Hosting & Domain Services',
+            period: '1 Year',
+            price: parseFloat(params.variables?.amount) || 0
+          }
+        ]
+      };
+    } else if (params.templateId === 'INVOICE_CREATED' || params.templateId === 'INVOICE_MARKED_PAID') {
+      downloadableDocType = params.templateId === 'INVOICE_MARKED_PAID' ? 'receipt' : 'invoice';
+      downloadableDocData = {
+        invoiceNumber: params.variables?.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`,
+        orderId: params.variables?.orderId || params.relatedOrderId,
+        amount: parseFloat(params.variables?.amount) || 0,
+        currency: params.variables?.currency || 'GH₵',
+        customerName: params.recipientName,
+        customerEmail: params.recipientEmail,
+        date: params.variables?.date || new Date().toISOString().split('T')[0],
+        dueDate: params.variables?.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+        status: params.templateId === 'INVOICE_MARKED_PAID' ? 'Paid' : 'Unpaid',
+        items: [
+          {
+            description: params.variables?.packageName || params.variables?.domain || 'Cloud Subscription Invoice',
+            amount: parseFloat(params.variables?.amount) || 0
+          }
+        ]
+      };
+    } else if (params.templateId === 'PAYMENT_RECEIVED') {
+      downloadableDocType = 'receipt';
+      downloadableDocData = {
+        receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+        invoiceNumber: params.variables?.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`,
+        orderId: params.variables?.orderId || params.relatedOrderId,
+        amount: parseFloat(params.variables?.amount) || 0,
+        currency: params.variables?.currency || 'GH₵',
+        customerName: params.recipientName,
+        customerEmail: params.recipientEmail,
+        paymentMethod: params.variables?.paymentMethod || 'Mobile Money / Bank Card',
+        transactionRef: params.variables?.transactionRef || `TXN-${Date.now().toString().slice(-8)}`,
+        paidDate: params.variables?.date || new Date().toISOString().split('T')[0]
+      };
+    } else if (params.templateId === 'HOSTING_ACCOUNT_CREATED') {
+      downloadableDocType = 'cpanel_credentials';
+      downloadableDocData = {
+        domain: params.variables?.domain || 'celoxaghana.online',
+        packageName: params.variables?.packageName || 'NVMe Cloud Hosting',
+        cpanelUser: params.variables?.cpanelUser || 'cpanel_user',
+        cpanelPassword: params.variables?.cpanelPassword || '••••••••',
+        cpanelUrl: params.variables?.cpanelUrl || 'https://celoxaghana.online:2083',
+        serverIp: params.variables?.serverIp || '154.160.10.45',
+        nameservers: [
+          params.variables?.nameserver1 || 'ns1.celoxaghana.online',
+          params.variables?.nameserver2 || 'ns2.celoxaghana.online'
+        ]
+      };
+    }
+
+    // Trigger Real Server-Side Email Dispatch via Brevo API / SMTP Gateway
     try {
       fetch('/api/email/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: params.recipientEmail,
+          recipientName: params.recipientName,
           subject: subject,
           html: html,
           fromName: this.branding.senderName,
           fromEmail: this.branding.senderEmail,
           replyTo: this.branding.supportEmail,
           category: record.category,
+          downloadableDocType,
+          downloadableDocData
         }),
       })
         .then((res) => res.json())

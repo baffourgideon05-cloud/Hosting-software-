@@ -1,5 +1,7 @@
 import express, { Request, Response } from 'express';
-import { paystackService } from './paymentService';
+import { paystackService } from './paymentService.js';
+import { paymentSecurityService } from './security/paymentSecurityService.js';
+import { requireRoles } from './security/apiSecurity.js';
 
 export const paymentRouter = express.Router();
 
@@ -30,7 +32,7 @@ paymentRouter.get('/paystack/config', (req: Request, res: Response) => {
 });
 
 // 2. POST /api/payments/paystack/config
-paymentRouter.post('/paystack/config', async (req: Request, res: Response) => {
+paymentRouter.post('/paystack/config', requireRoles(['super_admin', 'administrator', 'finance']), async (req: Request, res: Response) => {
   try {
     const { enabled, environment, publicKey, secretKey, merchantName, currencyPreference, allowedChannels, callbackUrl, webhookUrl, updatedBy } = req.body;
     const ipAddress = getClientIp(req);
@@ -268,7 +270,7 @@ paymentRouter.post('/paystack/webhook', express.raw({ type: 'application/json' }
 });
 
 // 8. GET /api/payments/paystack/audit-logs
-paymentRouter.get('/paystack/audit-logs', (req: Request, res: Response) => {
+paymentRouter.get('/paystack/audit-logs', requireRoles(['super_admin', 'administrator', 'finance']), (req: Request, res: Response) => {
   try {
     const logs = paystackService.getAuditLogs();
     res.json({
@@ -284,7 +286,7 @@ paymentRouter.get('/paystack/audit-logs', (req: Request, res: Response) => {
 });
 
 // 9. GET /api/payments/paystack/webhook-logs
-paymentRouter.get('/paystack/webhook-logs', (req: Request, res: Response) => {
+paymentRouter.get('/paystack/webhook-logs', requireRoles(['super_admin', 'administrator', 'finance']), (req: Request, res: Response) => {
   try {
     const logs = paystackService.getWebhookLogs();
     res.json({
@@ -300,7 +302,7 @@ paymentRouter.get('/paystack/webhook-logs', (req: Request, res: Response) => {
 });
 
 // 10. POST /api/payments/paystack/reconcile
-paymentRouter.post('/paystack/reconcile', async (req: Request, res: Response) => {
+paymentRouter.post('/paystack/reconcile', requireRoles(['super_admin', 'administrator', 'finance']), async (req: Request, res: Response) => {
   try {
     const { reference } = req.body;
     if (!reference) {
@@ -325,3 +327,64 @@ paymentRouter.post('/paystack/reconcile', async (req: Request, res: Response) =>
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
+// 11. POST /api/payments/verify-and-fulfill - Authoritative Server Payment Verification & Order Fulfillment
+paymentRouter.post('/verify-and-fulfill', async (req: Request, res: Response) => {
+  try {
+    const { reference, orderId, expectedAmount, currency = 'GHS', customerEmail, items } = req.body;
+
+    if (!reference || expectedAmount === undefined || !customerEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'Reference, expectedAmount, and customerEmail are required for payment verification.',
+      });
+    }
+
+    const result = await paymentSecurityService.verifyAndFulfill({
+      reference,
+      orderId,
+      expectedAmount: Number(expectedAmount),
+      currency,
+      customerEmail,
+      items,
+      verificationSource: 'api_verify',
+    });
+
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err.message || 'Payment fulfillment error',
+    });
+  }
+});
+
+// 12. GET /api/payments/idempotency/ledger - View Payment Idempotency Ledger for SOC
+paymentRouter.get('/idempotency/ledger', requireRoles(['super_admin', 'administrator', 'finance', 'security']), (req: Request, res: Response) => {
+  try {
+    res.json({
+      success: true,
+      records: paymentSecurityService.getLedgerRecords(),
+      stats: paymentSecurityService.getStats(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 13. GET /api/payments/idempotency/stats - Metrics for Security Command Center
+paymentRouter.get('/idempotency/stats', requireRoles(['super_admin', 'administrator', 'finance', 'security']), (req: Request, res: Response) => {
+  try {
+    res.json({
+      success: true,
+      stats: paymentSecurityService.getStats(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+

@@ -15,6 +15,7 @@ import {
 import { Invoice, Currency } from '../types';
 import { PaystackCheckoutModal } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
+import { generatePrintablePdfDocument } from '../services/clientDocumentGenerator';
 
 interface MyInvoicesViewProps {
   invoices: Invoice[];
@@ -71,6 +72,25 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
   const handlePaySuccess = () => {
     if (selectedInvoice) {
       setInvoices(prev => prev.map(inv => inv.id === selectedInvoice.id ? { ...inv, status: 'paid', paidDate: new Date().toISOString().split('T')[0] } : inv));
+      
+      // Dispatch real invoice paid receipt directly to customer's email inbox within seconds
+      import('../services/emailTemplateEngine').then(({ emailTemplateEngine }) => {
+        emailTemplateEngine.dispatchEmail({
+          templateId: 'INVOICE_MARKED_PAID',
+          recipientEmail: customerEmail,
+          recipientName: customerName,
+          variables: {
+            customerName,
+            customerEmail,
+            invoiceNumber: selectedInvoice.invoiceNumber,
+            amount: selectedInvoice.total.toFixed(2),
+            currency: currency === 'GHS' ? 'GH₵' : '$',
+            paymentMethod: 'Paystack Mobile Money / Card',
+            date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+          }
+        });
+      }).catch(() => {});
+
       setIsPayModalOpen(false);
       setSelectedInvoice(null);
     }
@@ -260,6 +280,31 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
                             </button>
                           )}
                           <button
+                            onClick={() => {
+                              generatePrintablePdfDocument({
+                                id: inv.id,
+                                type: inv.status === 'paid' ? 'receipt' : 'invoice',
+                                title: `Invoice #${inv.invoiceNumber}`,
+                                docNumber: inv.invoiceNumber,
+                                date: inv.issueDate || 'Today',
+                                customerName,
+                                customerEmail,
+                                amount: inv.total,
+                                currency: currency === 'USD' ? 'USD' : currency === 'EUR' ? 'EUR' : currency === 'GBP' ? 'GBP' : 'GHS',
+                                status: inv.status === 'paid' ? 'paid' : 'unpaid',
+                                paymentMethod: inv.status === 'paid' ? 'Paystack / Mobile Money' : 'Pending Payment',
+                                items: inv.items.map(it => ({ description: it.description, quantity: 1, amount: it.amount })),
+                                subtotal: inv.total,
+                                tax: 0,
+                                total: inv.total
+                              });
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                            title="Download PDF Invoice / Receipt"
+                          >
+                            <Download className="w-4 h-4" />
+                          </button>
+                          <button
                             onClick={() => setViewInvoiceModal(inv)}
                             className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                             title="View Invoice"
@@ -316,12 +361,28 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
             <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 onClick={() => {
-                  alert(`Downloading PDF copy of Invoice #${viewInvoiceModal.invoiceNumber}...`);
+                  generatePrintablePdfDocument({
+                    id: viewInvoiceModal.id,
+                    type: viewInvoiceModal.status === 'paid' ? 'receipt' : 'invoice',
+                    title: `Invoice #${viewInvoiceModal.invoiceNumber}`,
+                    docNumber: viewInvoiceModal.invoiceNumber,
+                    date: viewInvoiceModal.issueDate || 'Today',
+                    customerName,
+                    customerEmail,
+                    amount: viewInvoiceModal.total,
+                    currency: currency === 'USD' ? 'USD' : currency === 'EUR' ? 'EUR' : currency === 'GBP' ? 'GBP' : 'GHS',
+                    status: viewInvoiceModal.status === 'paid' ? 'paid' : 'unpaid',
+                    paymentMethod: viewInvoiceModal.status === 'paid' ? 'Paystack / Mobile Money' : 'Pending Payment',
+                    items: viewInvoiceModal.items.map(it => ({ description: it.description, quantity: 1, amount: it.amount })),
+                    subtotal: viewInvoiceModal.total,
+                    tax: 0,
+                    total: viewInvoiceModal.total
+                  });
                 }}
                 className="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 flex items-center gap-1.5"
               >
-                <Download className="w-4 h-4" />
-                <span>Download PDF</span>
+                <Download className="w-4 h-4 text-emerald-500" />
+                <span>Download Official PDF</span>
               </button>
 
               {viewInvoiceModal.status === 'unpaid' && (

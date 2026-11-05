@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
   UserPlus, 
@@ -32,17 +32,28 @@ import {
 } from '../services/systemDatabase';
 import { ModulePermissions, PlatformRole, UserAccountStatus, StaffInvitation } from '../types';
 import { emailTemplateEngine } from '../services/emailTemplateEngine';
+import { StaffSecurityProfileView } from './StaffSecurityProfileView';
 
 interface AdminIamManagementProps {
   currentUser: SystemUser;
 }
 
 export const AdminIamManagement: React.FC<AdminIamManagementProps> = ({ currentUser }) => {
-  const users = systemDatabase.getUsers();
-  const staffInvitations = systemDatabase.getStaffInvitations();
-  const auditLogs = systemDatabase.getAuditLogs();
+  const [users, setUsers] = useState<SystemUser[]>(() => systemDatabase.getUsers());
+  const [staffInvitations, setStaffInvitations] = useState<StaffInvitation[]>(() => systemDatabase.getStaffInvitations());
+  const [auditLogs, setAuditLogs] = useState(() => systemDatabase.getAuditLogs());
 
-  const [activeTab, setActiveTab] = useState<'users' | 'invite' | 'invitations' | 'audit'>('users');
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe((state) => {
+      setUsers(state.users || []);
+      setStaffInvitations(state.staffInvitations || []);
+      setAuditLogs(state.auditLogs || []);
+    });
+    return () => unsub();
+  }, []);
+
+  const [activeTab, setActiveTab] = useState<'users' | 'invite' | 'invitations' | 'audit' | 'staff_profiles'>('users');
+  const [selectedStaffProfileId, setSelectedStaffProfileId] = useState<string>(currentUser.id);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [selectedUserForEdit, setSelectedUserForEdit] = useState<SystemUser | null>(null);
@@ -219,6 +230,16 @@ export const AdminIamManagement: React.FC<AdminIamManagementProps> = ({ currentU
         >
           <Mail className="w-4 h-4" />
           Pending Invitations ({staffInvitations.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('staff_profiles')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+            activeTab === 'staff_profiles' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-slate-950 text-slate-400 hover:text-white'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          Staff Security Profiles
         </button>
 
         <button
@@ -616,6 +637,40 @@ export const AdminIamManagement: React.FC<AdminIamManagementProps> = ({ currentU
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB: STAFF SECURITY PROFILES */}
+      {activeTab === 'staff_profiles' && (
+        <div className="space-y-4">
+          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-extrabold text-xs text-white uppercase tracking-wider flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-indigo-400" />
+                Staff Member Security Profile Inspector
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Inspect security compliance, MFA status, permissions matrix, and active web sessions for staff and operations users.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-slate-400 font-bold">Select Staff:</label>
+              <select
+                value={selectedStaffProfileId}
+                onChange={(e) => setSelectedStaffProfileId(e.target.value)}
+                className="px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs font-bold"
+              >
+                {users.filter(u => u.role !== 'client').map(u => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} ({u.role.replace(/_/g, ' ')})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <StaffSecurityProfileView userId={selectedStaffProfileId} />
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { requireRoles } from "./security/apiSecurity.js";
 
 export const whmCpanelRouter = Router();
 
@@ -37,17 +38,20 @@ let configuredServers: WhmServerConfig[] = [
   },
 ];
 
-// GET /api/whm/servers - Get configured server nodes (safe masked tokens)
+// GET /api/whm/servers - Get configured server nodes (safe masked tokens, never leak plaintext)
 whmCpanelRouter.get("/servers", (req, res) => {
-  const safeServers = configuredServers.map(s => ({
-    ...s,
-    apiTokenMasked: s.apiToken ? `${s.apiToken.slice(0, 4)}...${s.apiToken.slice(-4)}` : '',
-  }));
+  const safeServers = configuredServers.map(s => {
+    const { apiToken, ...rest } = s;
+    return {
+      ...rest,
+      apiTokenMasked: apiToken ? `${apiToken.slice(0, 4)}••••••••${apiToken.slice(-4)}` : '',
+    };
+  });
   res.json({ success: true, servers: safeServers });
 });
 
-// POST /api/whm/save-server - Add or update a WHM/cPanel server configuration
-whmCpanelRouter.post("/save-server", (req, res) => {
+// POST /api/whm/save-server - Add or update a WHM/cPanel server configuration (restricted to admin/hosting)
+whmCpanelRouter.post("/save-server", requireRoles(['super_admin', 'administrator', 'hosting']), (req, res) => {
   const { id, name, host, port = 2087, username, apiToken, useSsl = true, isDefault = false } = req.body;
 
   if (!host || !username || !apiToken) {

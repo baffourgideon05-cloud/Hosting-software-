@@ -87,6 +87,7 @@ export interface DomainOwnershipRecord {
   registrarName?: string;
   dnsRecords?: DNSRecord[];
   orderId?: string;
+  paymentVerified?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -279,7 +280,7 @@ export interface RegisteredDomain {
   nameserverUpdatedDate?: string;
   nameserverUpdatedBy?: 'System' | 'Customer' | 'Staff';
   emailForwarding?: EmailForwardRule[];
-  status: 'active' | 'expiring_soon' | 'pending_transfer' | 'expired';
+  status: 'active' | 'expiring_soon' | 'pending_transfer' | 'expired' | 'suspended' | 'pending_registration';
   // Financial, Pricing & Billing metadata
   registrationPrice?: number;
   renewalPrice?: number;
@@ -1409,7 +1410,36 @@ export interface HostingUpgradeCalculation {
 // REGISTRAR & CONTROL PANEL ADAPTERS & QUEUE
 // ==========================================
 
-export type RegistrarProviderType = 'internal' | 'resellerclub' | 'godaddy' | 'enom' | 'namecheap' | 'custom_api';
+export type RegistrarProviderType = 'internal' | 'domainnameapi' | 'resellerclub' | 'godaddy' | 'enom' | 'namecheap' | 'custom_api';
+
+export interface DomainBrokerInquiry {
+  id: string;
+  domain: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone?: string;
+  budgetAmount: number;
+  budgetCurrency: 'USD' | 'GHS';
+  estimatedValuationUsd: number;
+  urgency: 'urgent' | 'standard' | 'flexible';
+  intendedUse?: string;
+  currentRegistrar?: string;
+  notes?: string;
+  status: 
+    | 'received' 
+    | 'evaluating' 
+    | 'owner_contacted' 
+    | 'in_negotiation' 
+    | 'escrow_funded' 
+    | 'transfer_ready' 
+    | 'completed' 
+    | 'unavailable';
+  statusNotes?: string;
+  assignedBroker?: string;
+  counterOfferUsd?: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface NameserverConfig {
   mode: 'system_default' | 'custom';

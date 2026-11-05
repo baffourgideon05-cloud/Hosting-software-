@@ -127,31 +127,43 @@ class CommerceEngine {
       const rawOrders = localStorage.getItem(STORAGE_ORDERS_KEY);
       if (rawOrders) {
         const parsed = JSON.parse(rawOrders);
-        this.orders = Array.isArray(parsed) ? parsed.map(o => this.sanitizeOrder(o)) : [];
+        this.orders = Array.isArray(parsed) 
+          ? parsed.filter((o: any) => o.id !== 'ord-100239' && o.customerEmail !== 'kwame@enterpriseghana.com').map(o => this.sanitizeOrder(o)) 
+          : [];
+        this.saveOrders();
       } else {
-        this.orders = this.getInitialOrders();
+        this.orders = [];
         this.saveOrders();
       }
 
       const rawInvoices = localStorage.getItem(STORAGE_INVOICES_KEY);
       if (rawInvoices) {
         const parsed = JSON.parse(rawInvoices);
-        this.invoices = Array.isArray(parsed) ? parsed.map(i => this.sanitizeInvoice(i)) : [];
+        this.invoices = Array.isArray(parsed) 
+          ? parsed.filter((i: any) => i.id !== 'inv-100239' && i.customerEmail !== 'kwame@enterpriseghana.com').map(i => this.sanitizeInvoice(i)) 
+          : [];
+        this.saveInvoices();
       } else {
-        this.invoices = this.getInitialInvoices();
+        this.invoices = [];
         this.saveInvoices();
       }
 
       const rawTx = localStorage.getItem(STORAGE_TRANSACTIONS_KEY);
       if (rawTx) {
         const parsed = JSON.parse(rawTx);
-        this.transactions = Array.isArray(parsed) ? parsed.map(t => this.sanitizeTransaction(t)) : [];
+        this.transactions = Array.isArray(parsed) 
+          ? parsed.filter((t: any) => t.id !== 'tx-100239' && t.customerEmail !== 'kwame@enterpriseghana.com').map(t => this.sanitizeTransaction(t)) 
+          : [];
+        this.saveTransactions();
       } else {
-        this.transactions = this.getInitialTransactions();
+        this.transactions = [];
         this.saveTransactions();
       }
     } catch (e) {
       console.error('[CommerceEngine] Failed to load data:', e);
+      this.orders = [];
+      this.invoices = [];
+      this.transactions = [];
     }
   }
 
@@ -376,121 +388,15 @@ class CommerceEngine {
   }
 
   private getInitialOrders(): CommerceOrder[] {
-    return [
-      {
-        id: 'ord-100239',
-        orderNumber: 'ORD-100239',
-        invoiceId: 'inv-100239',
-        customerId: 'user-cust-102',
-        customerName: 'Kwame Mensah',
-        customerEmail: 'kwame@enterpriseghana.com',
-        customerPhone: '+233 24 123 4567',
-        items: [
-          {
-            id: 'item-1',
-            type: 'domain',
-            name: 'enterpriseghana.com Domain Registration',
-            domain: 'enterpriseghana.com',
-            durationYears: 1,
-            unitPrice: 14.99,
-            totalPrice: 14.99
-          },
-          {
-            id: 'item-2',
-            type: 'hosting',
-            name: 'Pro Cloud SSD Hosting',
-            domain: 'enterpriseghana.com',
-            billingCycle: 'annually',
-            unitPrice: 49.90,
-            totalPrice: 49.90,
-            diskLimitMb: 25000,
-            bandwidthLimitGb: 500
-          }
-        ],
-        subtotal: 64.89,
-        tax: 5.19,
-        discount: 0,
-        total: 70.08,
-        currency: 'USD',
-        status: 'COMPLETED',
-        paymentReference: 'PSTK-ORD-100239',
-        paystackReference: 'PSTK-ORD-100239',
-        paymentChannel: 'mobile_money',
-        paymentStatus: 'SUCCESS',
-        provisioningStatus: 'COMPLETED',
-        createdAt: '2026-08-08T10:30:00Z',
-        updatedAt: '2026-08-08T10:32:00Z',
-        completedAt: '2026-08-08T10:32:00Z'
-      }
-    ];
+    return [];
   }
 
   private getInitialInvoices(): CommerceInvoice[] {
-    return [
-      {
-        id: 'inv-100239',
-        invoiceNumber: 'INV-100239',
-        orderId: 'ord-100239',
-        customerId: 'user-cust-102',
-        customerName: 'Kwame Mensah',
-        customerEmail: 'kwame@enterpriseghana.com',
-        customerAddress: 'Accra Digital Centre, Ring Road, Ghana',
-        items: [
-          {
-            id: 'item-1',
-            type: 'domain',
-            name: 'enterpriseghana.com Domain Registration (1 Year)',
-            domain: 'enterpriseghana.com',
-            durationYears: 1,
-            unitPrice: 14.99,
-            totalPrice: 14.99
-          },
-          {
-            id: 'item-2',
-            type: 'hosting',
-            name: 'Pro Cloud SSD Hosting (1 Year)',
-            domain: 'enterpriseghana.com',
-            billingCycle: 'annually',
-            unitPrice: 49.90,
-            totalPrice: 49.90
-          }
-        ],
-        subtotal: 64.89,
-        tax: 5.19,
-        discount: 0,
-        total: 70.08,
-        currency: 'USD',
-        status: 'PAID',
-        issueDate: '2026-08-08',
-        dueDate: '2026-08-08',
-        paidAt: '2026-08-08 10:32:00',
-        paymentMethod: 'Paystack Mobile Money',
-        transactionReference: 'PSTK-ORD-100239'
-      }
-    ];
+    return [];
   }
 
   private getInitialTransactions(): PaymentTransactionRecord[] {
-    return [
-      {
-        id: 'tx-100239',
-        paymentNumber: 'PAY-100239',
-        orderId: 'ord-100239',
-        invoiceId: 'inv-100239',
-        reference: 'PSTK-ORD-100239',
-        paystackReference: 'PSTK-ORD-100239',
-        amount: 70.08,
-        currency: 'USD',
-        channel: 'mobile_money (MTN)',
-        status: 'SUCCESS',
-        customerEmail: 'kwame@enterpriseghana.com',
-        customerName: 'Kwame Mensah',
-        gatewayResponse: 'Successful',
-        paidAt: '2026-08-08 10:32:00',
-        createdAt: '2026-08-08 10:30:00',
-        reconciled: true
-      }
-    ];
+    return [];
   }
 
   // --- Create Order and Invoice Pipeline ---
@@ -806,6 +712,42 @@ class CommerceEngine {
       actionLabel: 'Download Receipt',
       metadata: { orderId: order.id, invoiceId: order.invoiceId, paystackRef: paymentReference, amount: actualPaidAmount }
     });
+
+    // Send Real Live Payment Receipt & Order Confirmation directly to Customer's Inbox
+    import('./emailTemplateEngine').then(({ emailTemplateEngine }) => {
+      emailTemplateEngine.dispatchEmail({
+        templateId: 'PAYMENT_RECEIVED',
+        recipientEmail: order.customerEmail,
+        recipientName: order.customerName,
+        relatedOrderId: order.orderNumber || order.id,
+        variables: {
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          orderId: order.orderNumber || order.id,
+          amount: actualPaidAmount.toFixed(2),
+          currency: order.currency === 'GHS' ? 'GH₵' : '$',
+          paymentMethod: paymentChannel,
+          transactionRef: paymentReference,
+          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        }
+      });
+      emailTemplateEngine.dispatchEmail({
+        templateId: 'ORDER_CONFIRMATION',
+        recipientEmail: order.customerEmail,
+        recipientName: order.customerName,
+        relatedOrderId: order.orderNumber || order.id,
+        variables: {
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          orderId: order.orderNumber || order.id,
+          amount: actualPaidAmount.toFixed(2),
+          currency: order.currency === 'GHS' ? 'GH₵' : '$',
+          packageName: order.items.map(i => i.name || i.domain).join(', '),
+          domain: order.items[0]?.domain || 'Active Service',
+          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        }
+      });
+    }).catch((e) => console.warn('[CommerceEngine] Email dispatch deferred:', e));
 
     if (order.provisioningStatus === 'COMPLETED') {
       notificationEngine.dispatchEvent({

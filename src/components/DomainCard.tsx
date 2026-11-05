@@ -22,7 +22,8 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
-  Settings
+  Settings,
+  Briefcase
 } from 'lucide-react';
 import { DomainResult, ViewMode, Currency, DomainDetailedStatus } from '../types';
 import { formatPrice } from '../utils/domainSearchEngine';
@@ -42,6 +43,8 @@ interface DomainCardProps {
   onOpenWhois: (domainName: string) => void;
   onOpenAppraise?: (domainName: string) => void;
   onManageDomain?: (domainName: string) => void;
+  onOpenBroker?: (domainName: string) => void;
+  onOpenTransfer?: (domainName: string) => void;
 }
 
 export const DomainCard: React.FC<DomainCardProps> = ({
@@ -58,6 +61,8 @@ export const DomainCard: React.FC<DomainCardProps> = ({
   onOpenWhois,
   onOpenAppraise,
   onManageDomain,
+  onOpenBroker,
+  onOpenTransfer,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
@@ -256,12 +261,33 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                   Retry Probe
                 </button>
               ) : (
-                <button
-                  onClick={() => onOpenWhois(domain.domain)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                >
-                  Backorder
-                </button>
+                <div className="flex items-center justify-end gap-1.5">
+                  {onOpenBroker && (
+                    <button
+                      onClick={() => onOpenBroker(domain.domain)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1 shadow-sm transition-all"
+                      title="Acquire taken domain via broker"
+                    >
+                      <Briefcase className="w-3 h-3" />
+                      <span>Acquire</span>
+                    </button>
+                  )}
+                  {onOpenTransfer && (
+                    <button
+                      onClick={() => onOpenTransfer(domain.domain)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                      title="Transfer domain to us"
+                    >
+                      Transfer
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onOpenWhois(domain.domain)}
+                    className="px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  >
+                    WHOIS
+                  </button>
+                </div>
               )}
             </div>
           </td>
@@ -338,12 +364,24 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                 )}
               </div>
             ) : (
-              <button
-                onClick={() => onOpenWhois(domain.domain)}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-              >
-                Info
-              </button>
+              <div className="flex items-center gap-1">
+                {onOpenBroker && (
+                  <button
+                    onClick={() => onOpenBroker(domain.domain)}
+                    className="px-2 py-1 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1 shadow-sm transition-all"
+                    title="Acquire taken domain"
+                  >
+                    <Briefcase className="w-3 h-3" />
+                    <span>Acquire</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => onOpenWhois(domain.domain)}
+                  className="px-2 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                >
+                  Info
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -461,12 +499,31 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                   Probe Status
                 </button>
               ) : (
-                <button
-                  onClick={() => onOpenWhois(domain.domain)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
-                >
-                  Backorder
-                </button>
+                <div className="flex items-center gap-2">
+                  {onOpenBroker && (
+                    <button
+                      onClick={() => onOpenBroker(domain.domain)}
+                      className="px-4 py-2 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20 flex items-center gap-1.5 transition-all hover:scale-105"
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      <span>Acquire via Broker</span>
+                    </button>
+                  )}
+                  {onOpenTransfer && (
+                    <button
+                      onClick={() => onOpenTransfer(domain.domain)}
+                      className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+                    >
+                      Transfer
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onOpenWhois(domain.domain)}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    WHOIS
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -654,12 +711,34 @@ export const DomainCard: React.FC<DomainCardProps> = ({
               Probe Status
             </button>
           ) : (
-            <button
-              onClick={() => onOpenWhois(domain.domain)}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
-            >
-              Backorder
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onOpenBroker && (
+                <button
+                  onClick={() => onOpenBroker(domain.domain)}
+                  className="px-3 py-2 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20 flex items-center gap-1 transition-all hover:scale-105"
+                  title="Acquire taken domain from third-party owner via broker"
+                >
+                  <Briefcase className="w-3.5 h-3.5" />
+                  <span>Acquire</span>
+                </button>
+              )}
+              {onOpenTransfer && (
+                <button
+                  onClick={() => onOpenTransfer(domain.domain)}
+                  className="px-2.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  title="Transfer domain to us"
+                >
+                  Transfer
+                </button>
+              )}
+              <button
+                onClick={() => onOpenWhois(domain.domain)}
+                className="px-2.5 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                title="WHOIS registry details"
+              >
+                WHOIS
+              </button>
+            </div>
           )}
         </div>
       </div>

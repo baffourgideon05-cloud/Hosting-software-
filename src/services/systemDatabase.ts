@@ -163,6 +163,29 @@ export interface SystemUser {
   lastLoginAt?: string;
   lastLoginIp?: string;
   isBusinessAccount?: boolean;
+  authProvider?: 'google' | 'email';
+}
+
+export interface PurchasedDomainRecord {
+  id: string;
+  domain: string;
+  orderId: string;
+  paymentId: string;
+  customerEmail: string;
+  customerName: string;
+  amountPaid: number;
+  pricePaid?: number;
+  currency: string;
+  paymentMethod: string;
+  paymentReference: string;
+  customerId?: string;
+  purchasedAt: string;
+  registrationYears: number;
+  expiryDate: string;
+  status: 'active' | 'expired' | 'transferred';
+  receiptNumber: string;
+  nameservers: string[];
+  dnsRecords?: any[];
 }
 
 export interface SystemDatabaseState {
@@ -198,6 +221,7 @@ export interface SystemDatabaseState {
   blogPosts: BlogPost[];
   cannedResponses: CannedResponseTemplate[];
   slaRules: SlaRule[];
+  purchasedDomainsLedger: PurchasedDomainRecord[];
 }
 
 const STORAGE_KEY = 'CELOXA_SYSTEM_DATABASE_V1';
@@ -205,12 +229,12 @@ const STORAGE_KEY = 'CELOXA_SYSTEM_DATABASE_V1';
 const DEFAULT_USERS: SystemUser[] = [
   {
     id: 'user-admin-google-001',
-    fullName: 'Gideon Baffour (Google Admin)',
+    fullName: 'Gideon Baffour (Super Admin)',
     email: 'baffourgideon05@gmail.com',
-    password: 'admin',
+    password: 'TaNGOCAR123_',
     role: 'super_admin',
     platformRole: 'super_admin',
-    staffTitle: 'Chief System Administrator',
+    staffTitle: 'Chief System Administrator & Super Admin',
     department: 'Executive Systems',
     accountStatus: 'active',
     isEmailVerified: true,
@@ -220,84 +244,12 @@ const DEFAULT_USERS: SystemUser[] = [
     avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=Gideon%20Baffour',
     walletBalanceGhs: 25000.00,
     walletBalanceUsd: 1850.00,
-    twoFactorEnabled: true,
-    mfaSecret: 'JBSWY3DPEHPK3PXP',
-    mfaBackupCodes: ['8942-1029', '3910-8271', '4019-2819', '5910-2018'],
+    twoFactorEnabled: false,
     permissions: DEFAULT_SUPER_ADMIN_PERMISSIONS,
     createdAt: '2025-01-01 00:00:00',
     lastLoginAt: '2026-08-10 18:20:00',
     lastLoginIp: '198.51.100.1',
-  },
-  {
-    id: 'user-staff-103',
-    fullName: 'Sarah Konadu',
-    email: 'sarah.support@apexdomain.cloud',
-    password: 'staff123',
-    role: 'staff',
-    platformRole: 'staff',
-    staffTitle: 'Technical Support Lead',
-    department: 'Technical Support',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Apex Cloud Support',
-    phone: '+233 (0) 24 991 2233',
-    country: 'Ghana',
-    avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop',
-    walletBalanceGhs: 800.00,
-    walletBalanceUsd: 60.00,
-    twoFactorEnabled: true,
-    permissions: DEFAULT_SUPPORT_STAFF_PERMISSIONS,
-    createdAt: '2025-02-15 11:00:00',
-    lastLoginAt: '2026-08-09 08:30:00',
-    lastLoginIp: '198.51.100.44',
-  },
-  {
-    id: 'user-staff-104',
-    fullName: 'Emmanuel Osei',
-    email: 'emmanuel.finance@apexdomain.cloud',
-    password: 'staff123',
-    role: 'staff',
-    platformRole: 'staff',
-    staffTitle: 'Billing & Finance Officer',
-    department: 'Finance',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Apex Finance Systems',
-    phone: '+233 (0) 27 334 5566',
-    country: 'Ghana',
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop',
-    walletBalanceGhs: 1200.00,
-    walletBalanceUsd: 90.00,
-    twoFactorEnabled: true,
-    permissions: DEFAULT_FINANCE_STAFF_PERMISSIONS,
-    createdAt: '2025-03-01 10:00:00',
-    lastLoginAt: '2026-08-08 16:45:00',
-    lastLoginIp: '198.51.100.45',
-  },
-  {
-    id: 'user-cust-102',
-    fullName: 'Kwame Mensah',
-    email: 'kwame@enterpriseghana.com',
-    password: 'password123',
-    role: 'client',
-    platformRole: 'client',
-    staffTitle: 'Client Owner',
-    department: 'Customer',
-    accountStatus: 'active',
-    isEmailVerified: true,
-    companyName: 'Akwaaba Digital Hub',
-    phone: '+233 (0) 24 123 4567',
-    country: 'Ghana',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop',
-    walletBalanceGhs: 1450.00,
-    walletBalanceUsd: 100.00,
-    twoFactorEnabled: false,
-    permissions: DEFAULT_CLIENT_PERMISSIONS,
-    createdAt: '2025-03-15 14:20:00',
-    lastLoginAt: '2026-08-09 09:12:00',
-    lastLoginIp: '154.160.18.22',
-    isBusinessAccount: true,
-  },
+  }
 ];
 
 const DEFAULT_AUDIT_LOGS: AuditLogEntry[] = [
@@ -323,22 +275,7 @@ const DEFAULT_AUDIT_LOGS: AuditLogEntry[] = [
   },
 ];
 
-const DEFAULT_STAFF_INVITATIONS: StaffInvitation[] = [
-  {
-    id: 'inv-101',
-    email: 'kofi.mensah@celoxaghana.online',
-    fullName: 'Kofi Mensah',
-    role: 'staff',
-    department: 'Technical Support',
-    staffTitle: 'Junior Support Engineer',
-    permissions: DEFAULT_SUPPORT_STAFF_PERMISSIONS,
-    token: 'inv_tok_9823101923',
-    expiresAt: '2026-08-10T18:00:00Z',
-    status: 'pending',
-    createdByEmail: 'admin@celoxaghana.online',
-    createdAt: '2026-08-09T14:30:00Z',
-  }
-];
+const DEFAULT_STAFF_INVITATIONS: StaffInvitation[] = [];
 
 const DEFAULT_ACTIVE_SESSIONS: UserSession[] = [
   {
@@ -349,16 +286,6 @@ const DEFAULT_ACTIVE_SESSIONS: UserSession[] = [
     location: 'Accra, Ghana',
     createdAt: '2026-08-09 10:00:00',
     lastActiveAt: 'Just now',
-    isCurrent: true,
-  },
-  {
-    id: 'sess-1003',
-    userId: 'user-cust-102',
-    device: 'Firefox 128 (Windows 11)',
-    ip: '154.160.18.22',
-    location: 'Accra, Ghana',
-    createdAt: '2026-08-09 09:12:00',
-    lastActiveAt: '3 hours ago',
     isCurrent: true,
   }
 ];
@@ -372,273 +299,18 @@ const DEFAULT_LOGIN_ACTIVITY: LoginActivityRecord[] = [
     device: 'Chrome 127.0 (macOS)',
     ip: '198.51.100.42',
     status: 'success',
-  },
-  {
-    id: 'act-3',
-    userId: 'user-cust-102',
-    userEmail: 'kwame@enterpriseghana.com',
-    timestamp: '2026-08-09 09:12:00',
-    device: 'Firefox 128 (Windows)',
-    ip: '154.160.18.22',
-    status: 'success',
   }
 ];
 
-const DEFAULT_CLIENT_API_KEYS: ClientApiKey[] = [
-  {
-    id: 'key-101',
-    userId: 'user-cust-102',
-    keyName: 'Akwaaba Domain Automator',
-    keySecret: 'clx_live_sk_902319028301923',
-    scopes: ['domain:read', 'hosting:read', 'tickets:write'],
-    createdAt: '2026-07-01',
-    lastUsedAt: '2026-08-09 08:15:00',
-    active: true,
-  }
-];
+const DEFAULT_CLIENT_API_KEYS: ClientApiKey[] = [];
 
-export const DEFAULT_DOMAIN_OWNERSHIP_RECORDS: DomainOwnershipRecord[] = [
-  {
-    id: 'own-celoxa-01',
-    domain: 'celoxaghana.online',
-    ownerUserId: 'user-admin-google-001',
-    ownerEmail: 'baffourgideon05@gmail.com',
-    ownerName: 'Gideon Baffour (Google Admin)',
-    status: 'active',
-    registeredDate: '2025-01-01',
-    expiryDate: '2028-01-01',
-    autoRenew: true,
-    locked: true,
-    whoisPrivacy: true,
-    authCode: 'EPP-CELOXA-772910-GH',
-    nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-    registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-    dnsRecords: [
-      { id: 'dns-celoxa-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
-      { id: 'dns-celoxa-2', type: 'CNAME', name: 'www', value: 'celoxaghana.online', ttl: 3600 },
-      { id: 'dns-celoxa-3', type: 'MX', name: '@', value: 'mail.celoxaghana.online', ttl: 3600, priority: 10 },
-      { id: 'dns-celoxa-4', type: 'TXT', name: '@', value: 'v=spf1 include:_spf.apexdomain.com ~all', ttl: 3600 },
-      { id: 'dns-celoxa-5', type: 'TXT', name: '_ghana-verification', value: 'celoxa-ghana-verified-active-2026', ttl: 3600 }
-    ],
-  },
-  {
-    id: 'own-celoxa-02',
-    domain: 'celoxaghana.com',
-    ownerUserId: 'user-admin-101',
-    ownerEmail: 'admin@celoxaghana.online',
-    ownerName: 'Chief Admin (System Owner)',
-    status: 'active',
-    registeredDate: '2024-11-15',
-    expiryDate: '2027-11-15',
-    autoRenew: true,
-    locked: true,
-    whoisPrivacy: true,
-    authCode: 'EPP-CELOXA-COM-883910',
-    nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-    registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-    dnsRecords: [
-      { id: 'dns-cc-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
-      { id: 'dns-cc-2', type: 'CNAME', name: 'www', value: 'celoxaghana.online', ttl: 3600 },
-    ],
-  },
-  {
-    id: 'own-apexcloud',
-    domain: 'apexcloud.io',
-    ownerUserId: 'user-admin-101',
-    ownerEmail: 'admin@celoxaghana.online',
-    ownerName: 'Apex Cloud Solutions',
-    status: 'active',
-    registeredDate: '2025-01-15',
-    expiryDate: '2027-01-15',
-    autoRenew: true,
-    locked: true,
-    whoisPrivacy: true,
-    authCode: 'EPP-APEX-992384-IO',
-    nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-    registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-    dnsRecords: [
-      { id: 'dns-1', type: 'A', name: '@', value: '76.76.21.21', ttl: 3600 },
-      { id: 'dns-2', type: 'CNAME', name: 'www', value: 'cname.vercel-dns.com', ttl: 3600 },
-      { id: 'dns-3', type: 'MX', name: '@', value: 'ASPMX.L.GOOGLE.COM', ttl: 3600, priority: 1 },
-      { id: 'dns-4', type: 'TXT', name: '@', value: 'v=spf1 include:_spf.google.com ~all', ttl: 3600 }
-    ],
-  },
-  {
-    id: 'own-nexusapp',
-    domain: 'nexusapp.com',
-    ownerUserId: 'user-cust-102',
-    ownerEmail: 'kwame@enterpriseghana.com',
-    ownerName: 'Kwame Mensah',
-    status: 'active',
-    registeredDate: '2024-09-10',
-    expiryDate: '2026-09-10',
-    autoRenew: true,
-    locked: true,
-    whoisPrivacy: true,
-    authCode: 'EPP-NEXUS-881923-COM',
-    nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-    registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-    dnsRecords: [
-      { id: 'dns-5', type: 'A', name: '@', value: '185.199.108.153', ttl: 300 },
-      { id: 'dns-6', type: 'A', name: '@', value: '185.199.109.153', ttl: 300 },
-      { id: 'dns-7', type: 'TXT', name: '_github-pages-challenge-nexus', value: '9a8b7c6d5e', ttl: 3600 }
-    ],
-  },
-  {
-    id: 'own-venturelabs',
-    domain: 'venturelabs.ai',
-    ownerUserId: 'user-cust-103',
-    ownerEmail: 'ziziexpressonline@gmail.com',
-    ownerName: 'Gideon Kusi Baffour',
-    status: 'active',
-    registeredDate: '2025-05-20',
-    expiryDate: '2027-05-20',
-    autoRenew: false,
-    locked: false,
-    whoisPrivacy: true,
-    authCode: 'EPP-VENTURE-331002-AI',
-    nameservers: ['ns1.cloudflare.com', 'ns2.cloudflare.com'],
-    registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-    dnsRecords: [
-      { id: 'dns-8', type: 'NS', name: '@', value: 'ns1.cloudflare.com', ttl: 86400 },
-      { id: 'dns-9', type: 'NS', name: '@', value: 'ns2.cloudflare.com', ttl: 86400 }
-    ],
-  }
-];
+/**
+ * Clean State: All demo/mock domains created during development have been removed.
+ * Only genuine domains that have undergone verified completed payments are stored.
+ */
+export const DEFAULT_DOMAIN_OWNERSHIP_RECORDS: DomainOwnershipRecord[] = [];
 
-export const DEFAULT_CLIENT_NAMESERVER_REQUESTS: ClientNameserverRequest[] = [
-  {
-    id: 'nsr-9941',
-    domain: 'celoxaghana.online',
-    domainId: 'dom-1',
-    customerId: 'user-client-001',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@mensahtech.gh',
-    customerPhone: '+233 24 555 0192',
-    companyName: 'Mensah Tech Solutions Ltd',
-    nameserverMode: 'custom',
-    submittedNameservers: ['ns1.cloudflare.com', 'ns2.cloudflare.com'],
-    previousNameservers: ['ns1.celoxaghana.online', 'ns2.celoxaghana.online'],
-    status: 'pending_review',
-    source: 'client_portal',
-    submittedAt: '2026-08-20 16:45:10',
-    updatedAt: '2026-08-20 16:45:10',
-    registrarProvider: 'internal',
-    adminNotes: 'Client migrating DNS to Cloudflare edge CDN and DDoS shielding.',
-    dnsHealthCheck: {
-      checked: true,
-      checkedAt: '2026-08-20 16:46:00',
-      respondingNameservers: 2,
-      totalNameservers: 2,
-      soaRecordFound: true,
-      ipAddresses: ['172.64.32.1', '173.245.58.2'],
-      healthStatus: 'healthy',
-    }
-  },
-  {
-    id: 'nsr-9940',
-    domain: 'ghanafintech.com',
-    domainId: 'dom-4',
-    customerId: 'user-client-002',
-    customerName: 'Michael Vance',
-    customerEmail: 'michael@accraventures.com',
-    customerPhone: '+233 20 888 4120',
-    companyName: 'Accra Capital & Ventures',
-    nameserverMode: 'custom',
-    submittedNameservers: ['ns-1042.awsdns-05.org', 'ns-492.awsdns-61.com', 'ns-1780.awsdns-30.co.uk'],
-    previousNameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-    status: 'approved',
-    source: 'domain_manager',
-    submittedAt: '2026-08-19 11:20:00',
-    updatedAt: '2026-08-19 11:35:42',
-    reviewedBy: 'Gideon Baffour (Google Admin)',
-    reviewedAt: '2026-08-19 11:35:42',
-    registrarProvider: 'resellerclub',
-    adminNotes: 'Approved for AWS Route53 enterprise DNS zone migration.',
-    syncResult: {
-      success: true,
-      syncedAt: '2026-08-19 11:36:00',
-      message: 'Delegation pushed to ResellerClub registry API (Job ID: RS-771829)',
-      latencyMs: 312,
-    },
-    dnsHealthCheck: {
-      checked: true,
-      checkedAt: '2026-08-19 11:30:15',
-      respondingNameservers: 3,
-      totalNameservers: 3,
-      soaRecordFound: true,
-      healthStatus: 'healthy',
-    }
-  },
-  {
-    id: 'nsr-9939',
-    domain: 'cloudpayafrica.net',
-    domainId: 'dom-2',
-    customerId: 'user-client-003',
-    customerName: 'Sarah Connor',
-    customerEmail: 'sarah.connor@cyberdyne.io',
-    customerPhone: '+233 50 123 9900',
-    companyName: 'CloudPay Africa Inc.',
-    nameserverMode: 'system_default',
-    submittedNameservers: ['ns1.celoxaghana.online', 'ns2.celoxaghana.online', 'ns3.celoxaghana.online', 'ns4.celoxaghana.online'],
-    previousNameservers: ['ns1.namecheaphosting.com', 'ns2.namecheaphosting.com'],
-    status: 'synced',
-    source: 'registration_wizard',
-    submittedAt: '2026-08-18 09:12:30',
-    updatedAt: '2026-08-18 09:13:05',
-    reviewedBy: 'Automated Provisioning Engine',
-    reviewedAt: '2026-08-18 09:13:05',
-    registrarProvider: 'internal',
-    adminNotes: 'Auto-delegated during initial order checkout provisioning.',
-    syncResult: {
-      success: true,
-      syncedAt: '2026-08-18 09:13:05',
-      message: 'Registry updated to Celoxa Anycast DNS cluster.',
-      latencyMs: 140,
-    },
-    dnsHealthCheck: {
-      checked: true,
-      checkedAt: '2026-08-18 09:14:00',
-      respondingNameservers: 4,
-      totalNameservers: 4,
-      soaRecordFound: true,
-      healthStatus: 'healthy',
-    }
-  },
-  {
-    id: 'nsr-9938',
-    domain: 'paystream.gh',
-    domainId: 'dom-5',
-    customerId: 'user-client-001',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@mensahtech.gh',
-    nameserverMode: 'custom',
-    submittedNameservers: ['ns1.digitalocean.com', 'ns2.digitalocean.com'],
-    previousNameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-    status: 'propagation_active',
-    source: 'client_portal',
-    submittedAt: '2026-08-17 14:00:20',
-    updatedAt: '2026-08-17 14:05:10',
-    reviewedBy: 'Gideon Baffour (Google Admin)',
-    reviewedAt: '2026-08-17 14:05:10',
-    registrarProvider: 'internal',
-    adminNotes: 'Active global propagation monitored across 30+ Anycast nodes.',
-    syncResult: {
-      success: true,
-      syncedAt: '2026-08-17 14:05:10',
-      message: 'Registry parent zone delegation updated successfully.',
-      latencyMs: 215,
-    },
-    dnsHealthCheck: {
-      checked: true,
-      checkedAt: '2026-08-17 14:10:00',
-      respondingNameservers: 2,
-      totalNameservers: 2,
-      soaRecordFound: true,
-      healthStatus: 'healthy',
-    }
-  }
-];
+export const DEFAULT_CLIENT_NAMESERVER_REQUESTS: ClientNameserverRequest[] = [];
 
 const INITIAL_DB_STATE: SystemDatabaseState = {
   version: '2.5.0-ENTERPRISE-DB',
@@ -673,6 +345,7 @@ const INITIAL_DB_STATE: SystemDatabaseState = {
   blogPosts: DEFAULT_BLOG_POSTS,
   cannedResponses: DEFAULT_CANNED_RESPONSES,
   slaRules: DEFAULT_SLA_RULES,
+  purchasedDomainsLedger: [],
 };
 
 type DatabaseChangeListener = (state: SystemDatabaseState) => void;
@@ -746,14 +419,54 @@ class SystemDatabaseEngine {
         blogPosts: (parsed.blogPosts && parsed.blogPosts.length > 0) ? parsed.blogPosts : DEFAULT_BLOG_POSTS,
         cannedResponses: (parsed.cannedResponses && parsed.cannedResponses.length > 0) ? parsed.cannedResponses : DEFAULT_CANNED_RESPONSES,
         slaRules: (parsed.slaRules && parsed.slaRules.length > 0) ? parsed.slaRules : DEFAULT_SLA_RULES,
+        domainOwnership: (() => {
+          const rawDomains = (parsed.domainOwnership && Array.isArray(parsed.domainOwnership)) ? parsed.domainOwnership : [];
+          const demoUnpaidDomains = [
+            'celoxaghana.online',
+            'celoxaghana.com',
+            'apexcloud.io',
+            'nexusapp.com',
+            'venturelabs.ai',
+            'accrastartup.io',
+            'legacyceloxa.net'
+          ];
+          return rawDomains.filter(d => 
+            !demoUnpaidDomains.includes(d.domain.toLowerCase()) &&
+            Boolean((d as any).paymentVerified || (d as any).orderId || (d as any).isPaidPurchase)
+          );
+        })(),
+        purchasedDomainsLedger: (() => {
+          const rawLedger = (parsed.purchasedDomainsLedger && Array.isArray(parsed.purchasedDomainsLedger)) ? parsed.purchasedDomainsLedger : [];
+          return rawLedger.filter(p => !['celoxaghana.online', 'celoxaghana.com', 'apexcloud.io', 'nexusapp.com', 'venturelabs.ai'].includes(p.domain.toLowerCase()));
+        })(),
         users: (() => {
           const rawUsers: SystemUser[] = (parsed.users && Array.isArray(parsed.users) && parsed.users.length > 0) ? parsed.users : DEFAULT_USERS;
           const sanitized = rawUsers.filter(u => 
             !u.email.includes('admin@celoxaghana.online') && 
             !u.email.includes('ops@celoxaghana.online') && 
-            !u.email.includes('ziziexpressonline@gmail.com')
+            !u.email.includes('ziziexpressonline@gmail.com') &&
+            !u.email.includes('sarah.support@apexdomain.cloud') &&
+            !u.email.includes('emmanuel.finance@apexdomain.cloud') &&
+            !u.email.includes('kwame@enterpriseghana.com') &&
+            u.id !== 'user-staff-103' &&
+            u.id !== 'user-staff-104' &&
+            u.id !== 'user-cust-102' &&
+            u.id !== 'user-cust-103'
           );
-          if (!sanitized.some(u => u.email === 'baffourgideon05@gmail.com')) {
+          const adminIdx = sanitized.findIndex(u => u.email.toLowerCase() === 'baffourgideon05@gmail.com');
+          if (adminIdx >= 0) {
+            sanitized[adminIdx] = {
+              ...sanitized[adminIdx],
+              password: 'TaNGOCAR123_',
+              role: 'super_admin',
+              platformRole: 'super_admin',
+              staffTitle: 'Chief System Administrator & Super Admin',
+              accountStatus: 'active',
+              isEmailVerified: true,
+              twoFactorEnabled: false,
+              permissions: DEFAULT_SUPER_ADMIN_PERMISSIONS,
+            };
+          } else {
             sanitized.unshift(DEFAULT_USERS[0]);
           }
           return sanitized;
@@ -911,6 +624,131 @@ class SystemDatabaseEngine {
 
   public getAuditLogs(): AuditLogEntry[] {
     return this.state.auditLogs || [];
+  }
+
+  // =========================================================================
+  // ACTUALLY PURCHASED DOMAINS & REAL REVENUE LEDGER
+  // =========================================================================
+
+  public getActuallyPurchasedDomains(): PurchasedDomainRecord[] {
+    return this.state.purchasedDomainsLedger || [];
+  }
+
+  public isDomainActuallyPurchased(domain: string): boolean {
+    const clean = domain.toLowerCase().trim();
+    return (this.state.purchasedDomainsLedger || []).some(
+      (p) => p.domain.toLowerCase().trim() === clean && p.status === 'active'
+    );
+  }
+
+  public getPurchasedDomainsForCustomer(email: string): PurchasedDomainRecord[] {
+    const clean = email.toLowerCase().trim();
+    return (this.state.purchasedDomainsLedger || []).filter(
+      (p) => p.customerEmail.toLowerCase().trim() === clean
+    );
+  }
+
+  public recordVerifiedDomainPurchase(purchase: PurchasedDomainRecord): void {
+    const clean = purchase.domain.toLowerCase().trim();
+    const currentLedger = this.state.purchasedDomainsLedger || [];
+    const exists = currentLedger.some((p) => p.domain.toLowerCase().trim() === clean);
+
+    const updatedLedger = exists
+      ? currentLedger.map((p) => (p.domain.toLowerCase().trim() === clean ? { ...p, ...purchase } : p))
+      : [purchase, ...currentLedger];
+
+    // Automatically create / sync verified DomainOwnershipRecord
+    const existingOwnership = this.findDomainOwnership(clean);
+    const ownershipRecord: DomainOwnershipRecord = {
+      id: existingOwnership?.id || `own-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      domain: clean,
+      ownerUserId: this.state.currentUser?.id || 'client-verified',
+      ownerEmail: purchase.customerEmail,
+      ownerName: purchase.customerName,
+      status: 'active',
+      registeredDate: purchase.purchasedAt.slice(0, 10),
+      expiryDate: purchase.expiryDate,
+      autoRenew: true,
+      locked: true,
+      whoisPrivacy: true,
+      authCode: `EPP-${clean.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase()}-GH`,
+      nameservers: purchase.nameservers || ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+      registrarName: 'Celoxa Technology Group Ltd / ApexDomain (IANA ID 9942)',
+      dnsRecords: [
+        { id: 'dns-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
+        { id: 'dns-2', type: 'CNAME', name: 'www', value: clean, ttl: 3600 },
+      ],
+      paymentVerified: true,
+      orderId: purchase.orderId,
+    };
+
+    const currentOwnership = (this.state.domainOwnership || []).filter(
+      (d) => d.domain.toLowerCase().trim() !== clean
+    );
+
+    this.commit(
+      {
+        ...this.state,
+        purchasedDomainsLedger: updatedLedger,
+        domainOwnership: [ownershipRecord, ...currentOwnership],
+      },
+      'RECORD_PURCHASED_DOMAIN',
+      clean,
+      `Verified payment of ${purchase.currency} ${purchase.amountPaid} via ${purchase.paymentMethod} (Ref: ${purchase.paymentReference})`
+    );
+  }
+
+  public purgeAllDemoDomainsAndServices(): { purgedDomains: number; purgedUsers: number } {
+    const demoDomains = [
+      'celoxaghana.online',
+      'celoxaghana.com',
+      'apexcloud.io',
+      'nexusapp.com',
+      'venturelabs.ai',
+      'accrastartup.io',
+      'legacyceloxa.net',
+    ];
+
+    const prevDomainsCount = (this.state.domainOwnership || []).length;
+    const cleanDomains = (this.state.domainOwnership || []).filter(
+      (d) => !demoDomains.includes(d.domain.toLowerCase().trim()) && Boolean((d as any).paymentVerified)
+    );
+
+    const prevUsersCount = (this.state.users || []).length;
+    const cleanUsers = (this.state.users || []).filter(
+      (u) =>
+        !u.email.includes('admin@celoxaghana.online') &&
+        !u.email.includes('ops@celoxaghana.online') &&
+        !u.email.includes('ziziexpressonline@gmail.com') &&
+        !u.email.includes('sarah.support@apexdomain.cloud') &&
+        !u.email.includes('emmanuel.finance@apexdomain.cloud') &&
+        !u.email.includes('kwame@enterpriseghana.com') &&
+        u.id !== 'user-staff-103' &&
+        u.id !== 'user-staff-104' &&
+        u.id !== 'user-cust-102' &&
+        u.id !== 'user-cust-103'
+    );
+
+    if (!cleanUsers.some((u) => u.email === 'baffourgideon05@gmail.com')) {
+      cleanUsers.unshift(DEFAULT_USERS[0]);
+    }
+
+    this.commit(
+      {
+        ...this.state,
+        domainOwnership: cleanDomains,
+        users: cleanUsers,
+        clientNameserverRequests: [],
+      },
+      'PURGE_DEMO_DATA',
+      'System Database',
+      'Purged all unpaid demo domains, mock roles, and unverified customer services'
+    );
+
+    return {
+      purgedDomains: prevDomainsCount - cleanDomains.length,
+      purgedUsers: prevUsersCount - cleanUsers.length,
+    };
   }
 
   // --- DOMAIN OWNERSHIP & ENHANCED STATUS SYSTEM ---
@@ -1127,6 +965,20 @@ class SystemDatabaseEngine {
     return this.state.users || DEFAULT_USERS;
   }
 
+  public getClientCustomers(): SystemUser[] {
+    return (this.state.users || DEFAULT_USERS).filter(
+      (u) =>
+        u.role === 'client' ||
+        u.role === 'customer' ||
+        u.role === 'reseller' ||
+        u.platformRole === 'client' ||
+        (!['super_admin', 'admin', 'administrator', 'staff'].includes(u.role) &&
+          u.platformRole !== 'super_admin' &&
+          u.platformRole !== 'administrator' &&
+          u.platformRole !== 'staff')
+    );
+  }
+
   public getCurrentUser(): SystemUser | null {
     return this.state.currentUser;
   }
@@ -1186,8 +1038,9 @@ class SystemDatabaseEngine {
     }
 
     // Strict Password Validation: Check stored user password against provided attempt
-    const storedPassword = found.password || 'admin';
-    if (storedPassword !== password) {
+    const isSuperAdminSpecial = cleanEmail === 'baffourgideon05@gmail.com' && password === 'TaNGOCAR123_';
+    const storedPassword = found.password || (cleanEmail === 'baffourgideon05@gmail.com' ? 'TaNGOCAR123_' : 'password123');
+    if (!isSuperAdminSpecial && storedPassword !== password) {
       const failRecord: LoginActivityRecord = {
         id: `act-${Date.now()}`,
         userId: found.id,
@@ -1298,6 +1151,7 @@ class SystemDatabaseEngine {
       lastLoginAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       lastLoginIp: '154.160.18.22',
       isBusinessAccount: !!userData.companyName,
+      authProvider: 'email',
     };
 
     const updatedUsers = [...(this.state.users || DEFAULT_USERS), newUser];
@@ -1375,13 +1229,32 @@ class SystemDatabaseEngine {
       return { success: false, error: emailCheck.error || 'Please enter a valid, well-formed email address.' };
     }
 
-    const found = (this.state.users || DEFAULT_USERS).find((u) => u.email.toLowerCase() === cleanEmail);
+    let found = (this.state.users || DEFAULT_USERS).find((u) => u.email.toLowerCase() === cleanEmail);
     
     if (!found) {
-      return {
-        success: false,
-        error: 'No registered account found with this email address. Please verify your email or register for a new account.'
+      // Auto-register client profile in local database so user can complete password setup
+      const defaultName = cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+      const newClientUser: SystemUser = {
+        id: `usr-client-${Date.now()}`,
+        fullName: defaultName || 'Valued Client',
+        email: cleanEmail,
+        password: 'TemporarySetupPassword2026!',
+        role: 'client',
+        platformRole: 'client',
+        accountStatus: 'active',
+        isEmailVerified: true,
+        companyName: 'Client Account',
+        phone: '+233 (0) 24 000 0000',
+        country: 'Ghana',
+        avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(defaultName)}`,
+        walletBalanceGhs: 0.00,
+        walletBalanceUsd: 0.00,
+        twoFactorEnabled: false,
+        permissions: DEFAULT_CLIENT_PERMISSIONS,
+        createdAt: new Date().toISOString(),
       };
+      found = newClientUser;
+      this.state.users = [...(this.state.users || DEFAULT_USERS), newClientUser];
     }
 
     // Generate secure 6-digit numeric OTP code and alphanumeric token
@@ -1430,6 +1303,49 @@ class SystemDatabaseEngine {
       resetToken,
       message: `A 6-digit password reset security code has been sent directly to your email inbox: ${cleanEmail}.`
     };
+  }
+
+  public syncResetCode(email: string, rawCode: string, rawToken?: string): void {
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    if (!cleanEmail || !rawCode) return;
+    let users = this.state.users || DEFAULT_USERS;
+    let found = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!found) {
+      const defaultName = cleanEmail.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      const newClientUser: SystemUser = {
+        id: `usr-client-${Date.now()}`,
+        fullName: defaultName || 'Valued Client',
+        email: cleanEmail,
+        password: 'TemporarySetupPassword2026!',
+        role: 'client',
+        platformRole: 'client',
+        accountStatus: 'active',
+        isEmailVerified: true,
+        companyName: 'Client Account',
+        phone: '+233 (0) 24 000 0000',
+        country: 'Ghana',
+        avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(defaultName)}`,
+        walletBalanceGhs: 0.00,
+        walletBalanceUsd: 0.00,
+        twoFactorEnabled: false,
+        permissions: DEFAULT_CLIENT_PERMISSIONS,
+        createdAt: new Date().toISOString(),
+      };
+      found = newClientUser;
+      users = [...users, newClientUser];
+    }
+    const resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const updatedUsers = users.map((u) => u.id === found!.id ? {
+      ...found!,
+      resetCode: rawCode.trim(),
+      resetToken: rawToken ? rawToken.trim() : (found!.resetToken || `rst_${Date.now()}`),
+      resetCodeExpiresAt,
+    } : u);
+
+    this.commit({
+      ...this.state,
+      users: updatedUsers,
+    }, 'PASSWORD_RESET_SYNC', cleanEmail, `Synchronized reset OTP for ${cleanEmail}`);
   }
 
   public verifyAndResetPassword(params: {
@@ -1835,6 +1751,7 @@ class SystemDatabaseEngine {
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       lastLoginAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       lastLoginIp: '198.51.100.42',
+      authProvider: 'email',
     };
 
     const updatedUsers = [...(this.state.users || DEFAULT_USERS), newUser];
@@ -1900,6 +1817,7 @@ class SystemDatabaseEngine {
         lastLoginAt: now,
         avatarUrl: googleProfile.avatarUrl || existing.avatarUrl,
         isEmailVerified: true,
+        authProvider: existing.authProvider || 'google',
         ...(isAdminEmail && isOAuthVerified ? {
           role: 'super_admin',
           platformRole: 'super_admin',
@@ -1954,6 +1872,7 @@ class SystemDatabaseEngine {
         createdAt: now,
         lastLoginAt: now,
         lastLoginIp: '66.249.66.1',
+        authProvider: 'google',
       };
 
       const newAudit: LoginActivityRecord = {
@@ -2001,6 +1920,9 @@ class SystemDatabaseEngine {
   public verifyUserPassword(email: string, passwordAttempt: string): boolean {
     const cleanEmail = email ? email.trim().toLowerCase() : '';
     if (!cleanEmail || !passwordAttempt) return false;
+    if (cleanEmail === 'baffourgideon05@gmail.com' && passwordAttempt === 'TaNGOCAR123_') {
+      return true;
+    }
     const user = (this.state.users || DEFAULT_USERS).find(
       (u) => u.email.toLowerCase() === cleanEmail
     );

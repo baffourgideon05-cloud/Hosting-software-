@@ -193,9 +193,6 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
   const inHouseBrandDomains = [
     'celoxaghana.online',
     'celoxaghana.com',
-    'apexcloud.io',
-    'nexusapp.com',
-    'venturelabs.ai',
   ];
 
   // Known reserved or popular domains
@@ -205,23 +202,19 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
   ];
   const premiumKeywords = ['ai', 'cloud', 'nexus', 'app', 'dev', 'meta', 'pay', 'coin', 'trade', 'shop', 'tech', 'smart', 'data', 'block', 'hub', 'bot', 'flow'];
 
-  const prefixes = ['', 'get', 'try', 'the', 'use', 'my', 'go'];
-  const suffixes = ['', 'hq', 'labs', 'app', 'hub', 'stack', 'flow', 'io', 'ai', 'cloud', 'craft', 'pro', 'zone', 'box'];
-
-  let idCounter = 1;
   const activeCatalog = (systemDatabase && typeof systemDatabase.getTlds === 'function') 
     ? systemDatabase.getTlds() 
     : TLD_CATALOG;
 
-  // 1. Direct TLD variations for exact clean name
+  // 1. Direct TLD variations for exact clean name across official catalog
   activeCatalog.forEach((tldInfo) => {
     const fullDomain = `${name}${tldInfo.tld}`.toLowerCase();
-    const isExplicit = explicitTld && explicitTld === tldInfo.tld;
+    const isExplicit = explicitTld && explicitTld.toLowerCase() === tldInfo.tld.toLowerCase();
     
     // Evaluate authoritative internal status & ownership
     const evalStatus = systemDatabase.evaluateDomainStatus(fullDomain);
     const isBrand = evalStatus.isOwnedByPlatformCustomer || inHouseBrandDomains.includes(fullDomain);
-    const isReserved = evalStatus.detailedStatus === 'reserved' || reservedTaken.includes(name) || (name.length <= 3 && tldInfo.tld === '.com');
+    const isReserved = evalStatus.detailedStatus === 'reserved' || (reservedTaken.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.org' || tldInfo.tld === '.net')) || (name.length <= 2 && tldInfo.tld === '.com');
     const isPremium = !isBrand && !isReserved && premiumKeywords.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.ai' || tldInfo.tld === '.io');
 
     let initialDetailedStatus = evalStatus.detailedStatus;
@@ -237,6 +230,17 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
     }
 
     const isAvail = initialDetailedStatus === 'available' || initialDetailedStatus === 'premium';
+
+    // Priority scoring: explicit search gets 100, then Ghana ccTLDs and top global TLDs
+    let popularityScore = 80;
+    if (isExplicit) popularityScore = 100;
+    else if (tldInfo.tld === '.com') popularityScore = 98;
+    else if (tldInfo.tld === '.com.gh') popularityScore = 97;
+    else if (tldInfo.tld === '.gh') popularityScore = 96;
+    else if (tldInfo.tld === '.ai') popularityScore = 95;
+    else if (tldInfo.tld === '.io') popularityScore = 93;
+    else if (tldInfo.tld === '.net' || tldInfo.tld === '.org') popularityScore = 90;
+    else if (tldInfo.tld === '.store' || tldInfo.tld === '.tech' || tldInfo.tld === '.online') popularityScore = 88;
 
     results.push({
       id: `search-dom-${fullDomain.replace(/[^a-z0-9]/g, '-')}`,
@@ -263,108 +267,30 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       description: isBrand 
         ? (evalStatus.isOwnedByYou ? 'Managed in your ApexDomain Account' : 'Registered in-house with ApexDomain / Celoxa Group') 
         : tldInfo.description,
-      timeEstimate: tldInfo.tld === '.com' || tldInfo.tld === '.net' ? 'Instant' : '1-3 minutes',
-      popularityScore: isExplicit ? 99 : (tldInfo.tld === '.com' ? 98 : tldInfo.tld === '.ai' ? 95 : 85),
+      timeEstimate: tldInfo.tld === '.com' || tldInfo.tld === '.net' || tldInfo.tld === '.com.gh' ? 'Instant' : '1-3 minutes',
+      popularityScore,
       characterLength: fullDomain.length,
-      brandScore: Math.min(99, Math.max(65, 100 - name.length * 2 + (tldInfo.tld === '.com' ? 10 : 5))),
+      brandScore: Math.min(99, Math.max(70, 100 - name.length * 2 + (tldInfo.tld === '.com' || tldInfo.tld === '.com.gh' ? 10 : 5))),
       hasPrivacyIncluded: true,
       isCheckingLive: true,
     });
   });
 
-  // 2. Add high-value variations if primary is taken or to enrich choices
-  const featuredTlds = ['.com', '.io', '.ai', '.app', '.tech', '.co', '.store', '.cloud'];
-
-  prefixes.forEach((pre) => {
-    if (!pre) return;
-    const varName = `${pre}${name}`;
-    featuredTlds.slice(0, 3).forEach((tld) => {
-      const full = `${varName}${tld}`.toLowerCase();
-      const evalStatus = systemDatabase.evaluateDomainStatus(full);
-      const isBrand = evalStatus.isOwnedByPlatformCustomer || inHouseBrandDomains.includes(full);
-      const tldInfo = activeCatalog.find((t) => t.tld === tld) || activeCatalog[0] || TLD_CATALOG[0];
-      const isAvail = evalStatus.detailedStatus === 'available';
-
-      results.push({
-        id: `search-dom-${full.replace(/[^a-z0-9]/g, '-')}`,
-        domain: full,
-        name: varName,
-        tld: tld,
-        isAvailable: isAvail,
-        isPremium: false,
-        detailedStatus: evalStatus.detailedStatus,
-        statusMessage: evalStatus.statusMessage,
-        isOwnedByCurrentUser: evalStatus.isOwnedByYou,
-        ownershipRecordId: evalStatus.ownership?.id,
-        expiryDate: evalStatus.expiryDate,
-        creationDate: evalStatus.creationDate,
-        timelineStep: evalStatus.timelineStep,
-        isBrandRegistered: isBrand,
-        brandRegistrar: isBrand ? 'ApexDomain Enterprise / Celoxa Technology Group Ltd' : undefined,
-        registrationPrice: tldInfo.registrationPrice,
-        renewalPrice: tldInfo.renewalPrice,
-        transferPrice: tldInfo.transferPrice,
-        restorePrice: tldInfo.restorePrice,
-        icannFee: tldInfo.icannFee,
-        category: tldInfo.category,
-        description: `Brandable prefix variation: ${pre.toUpperCase()} + ${name}`,
-        timeEstimate: 'Instant',
-        popularityScore: 82,
-        characterLength: full.length,
-        brandScore: 88,
-        hasPrivacyIncluded: true,
-      });
-    });
-  });
-
-  suffixes.forEach((suf) => {
-    if (!suf) return;
-    const varName = `${name}${suf}`;
-    featuredTlds.slice(0, 3).forEach((tld) => {
-      const full = `${varName}${tld}`.toLowerCase();
-      const evalStatus = systemDatabase.evaluateDomainStatus(full);
-      const isBrand = evalStatus.isOwnedByPlatformCustomer || inHouseBrandDomains.includes(full);
-      const tldInfo = activeCatalog.find((t) => t.tld === tld) || activeCatalog[0] || TLD_CATALOG[0];
-      const isAvail = evalStatus.detailedStatus === 'available';
-
-      results.push({
-        id: `search-dom-${full.replace(/[^a-z0-9]/g, '-')}`,
-        domain: full,
-        name: varName,
-        tld: tld,
-        isAvailable: isAvail,
-        isPremium: false,
-        detailedStatus: evalStatus.detailedStatus,
-        statusMessage: evalStatus.statusMessage,
-        isOwnedByCurrentUser: evalStatus.isOwnedByYou,
-        ownershipRecordId: evalStatus.ownership?.id,
-        expiryDate: evalStatus.expiryDate,
-        creationDate: evalStatus.creationDate,
-        timelineStep: evalStatus.timelineStep,
-        isBrandRegistered: isBrand,
-        brandRegistrar: isBrand ? 'ApexDomain Enterprise / Celoxa Technology Group Ltd' : undefined,
-        registrationPrice: tldInfo.registrationPrice,
-        renewalPrice: tldInfo.renewalPrice,
-        transferPrice: tldInfo.transferPrice,
-        restorePrice: tldInfo.restorePrice,
-        icannFee: tldInfo.icannFee,
-        category: tldInfo.category,
-        description: `Memorable modifier suffix: ${name} + ${suf.toUpperCase()}`,
-        timeEstimate: 'Instant',
-        popularityScore: 80,
-        characterLength: full.length,
-        brandScore: 86,
-        hasPrivacyIncluded: true,
-      });
-    });
-  });
-
-  // Ensure strict uniqueness by domain name
+  // Ensure strict uniqueness and sort by priority
   const seen = new Set<string>();
-  return results.filter((item) => {
+  const uniqueResults = results.filter((item) => {
     if (seen.has(item.domain)) return false;
     seen.add(item.domain);
     return true;
+  });
+
+  // Sort: explicit match first, then by popularityScore descending
+  return uniqueResults.sort((a, b) => {
+    if (explicitTld) {
+      if (a.tld.toLowerCase() === explicitTld.toLowerCase()) return -1;
+      if (b.tld.toLowerCase() === explicitTld.toLowerCase()) return 1;
+    }
+    return (b.popularityScore || 0) - (a.popularityScore || 0);
   });
 }
 
@@ -374,7 +300,8 @@ export async function enrichResultsWithLiveAvailability(
 ): Promise<DomainResult[]> {
   if (!results || results.length === 0) return [];
 
-  const domainsToQuery = results.slice(0, 15).map((r) => r.domain);
+  // Verify all searched TLD extensions in real time
+  const domainsToQuery = results.slice(0, 50).map((r) => r.domain);
 
   try {
     const verifiedResults: LiveDomainVerificationResult[] = await verifyDomainAvailabilityBatch(domainsToQuery);

@@ -332,69 +332,7 @@ export const INITIAL_BLUEPRINTS: HostingPackageBlueprint[] = [
   },
 ];
 
-export const INITIAL_PROVISION_TASKS: ProvisionTask[] = [
-  {
-    id: 'task-101',
-    domain: 'celoxaghana.online',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@celoxaghana.online',
-    packageName: 'Business Enterprise NVMe',
-    serverNodeName: 'US-EAST-GH1 (Cluster Master)',
-    serverIp: '198.51.100.42',
-    status: 'completed',
-    currentStage: 'Active & Operating',
-    progressPercent: 100,
-    logs: [
-      '[14:20:01] Order payment verified via Paystack GHS...',
-      '[14:20:02] Initiating Cloud cPanel API call on US-EAST-GH1...',
-      '[14:20:03] Created user account celox_admin with quota 50GB...',
-      '[14:20:04] Provisioned MySQL DB celox_wpdb and DB user...',
-      '[14:20:05] AutoSSL certificate issued successfully (DigiCert 4096-bit)...',
-      '[14:20:06] Welcome credentials email dispatched to kwame@celoxaghana.online.',
-    ],
-    createdAt: '2026-08-08 14:20',
-    username: 'celox_admin',
-    cpanelUrl: 'https://198.51.100.42:2083',
-    phpVersion: 'PHP 8.2 FPM',
-    diskUsageMb: 4280,
-    bandwidthUsageGb: 45,
-    dnsRecords: [
-      { id: 'dns-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
-      { id: 'dns-2', type: 'CNAME', name: 'www', value: 'celoxaghana.online.', ttl: 3600 },
-      { id: 'dns-3', type: 'MX', name: '@', value: 'mail.celoxaghana.online (Priority 10)', ttl: 3600 },
-      { id: 'dns-4', type: 'TXT', name: '@', value: 'v=spf1 mx a ip4:198.51.100.42 ~all', ttl: 3600 },
-    ],
-  },
-  {
-    id: 'task-102',
-    domain: 'africabusinessHub.com',
-    customerName: 'Amina Bello',
-    customerEmail: 'amina@africabusiness.com',
-    packageName: 'Managed WordPress Pro',
-    serverNodeName: 'UK-LON-02 (cPanel WHM Cloud)',
-    serverIp: '185.199.108.153',
-    status: 'completed',
-    currentStage: 'Active & Operating',
-    progressPercent: 100,
-    logs: [
-      '[12:10:00] Order received from Cloud storefront...',
-      '[12:10:01] Softaculous WordPress automated installer triggered...',
-      '[12:10:03] WordPress 6.4 core files installed with Redis Object Cache...',
-      '[12:10:04] Account setup verified on UK-LON-02 node.',
-    ],
-    createdAt: '2026-08-07 12:10',
-    username: 'africabiz',
-    cpanelUrl: 'https://185.199.108.153:2083',
-    phpVersion: 'PHP 8.3 FPM',
-    diskUsageMb: 8900,
-    bandwidthUsageGb: 120,
-    dnsRecords: [
-      { id: 'dns-10', type: 'A', name: '@', value: '185.199.108.153', ttl: 3600 },
-      { id: 'dns-11', type: 'CNAME', name: 'www', value: 'africabusinessHub.com.', ttl: 3600 },
-      { id: 'dns-12', type: 'TXT', name: '@', value: 'v=spf1 mx a ip4:185.199.108.153 ~all', ttl: 3600 },
-    ],
-  },
-];
+export const INITIAL_PROVISION_TASKS: ProvisionTask[] = [];
 
 interface HostingProvisionSystemProps {
   currency?: Currency;

@@ -1,10 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
-  User, 
   Lock, 
   Mail, 
-  Building, 
-  Phone, 
   ShieldCheck, 
   LogOut, 
   X, 
@@ -15,36 +12,23 @@ import {
   ArrowRight, 
   UserPlus, 
   KeyRound, 
-  Camera, 
   Sparkles,
-  Server,
-  Globe,
   RefreshCw,
-  Zap,
-  Check,
-  LayoutGrid,
   Eye,
   EyeOff,
-  ShieldAlert,
   Send,
-  HelpCircle,
-  Smartphone,
-  ExternalLink,
-  Laptop,
-  CheckCheck,
   Clock,
   Shield,
-  Info,
-  ChevronRight
+  Building,
+  Phone,
+  LayoutGrid,
+  Check
 } from 'lucide-react';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
-import { Currency, GoogleAuthSettings } from '../types';
-import { brandConfigService } from '../services/brandConfigService';
+import { Currency } from '../types';
 import { validatePasswordPolicy } from './SecurityCenter';
-import { auth, googleAuthProvider } from '../lib/firebase';
-import { signInWithPopup } from 'firebase/auth';
+import { googleAuthService } from '../lib/googleAuthService';
 import { sessionSecurityManager } from '../services/sessionSecurityManager';
-import { emailTemplateEngine } from '../services/emailTemplateEngine';
 import { visitorActivityDetector } from '../services/visitorActivityDetector';
 
 interface AuthModalProps {
@@ -58,18 +42,24 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
-  currency = 'USD',
+  currency = 'GHS',
   onNavigateToView,
   initialMode
 }) => {
-  const currentUser = systemDatabase.getCurrentUser();
-  const allUsers = systemDatabase.getUsers();
+  const [currentUser, setCurrentUser] = useState<SystemUser | null>(() => systemDatabase.getCurrentUser());
+
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe((state) => {
+      setCurrentUser(state.currentUser || null);
+    });
+    return () => unsub();
+  }, []);
 
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'profile'>(
     initialMode || (currentUser ? 'profile' : 'login')
   );
 
-  // Sync mode when modal opens or user logs in/out
+  // Sync mode when modal opens or initialMode changes
   useEffect(() => {
     if (isOpen) {
       if (initialMode) {
@@ -90,7 +80,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [loginErrorType, setLoginErrorType] = useState<'not_found' | 'bad_password' | 'rate_limit' | 'validation' | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [lockoutRemaining, setLockoutRemaining] = useState<number>(0);
 
@@ -104,13 +93,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showRegConfirm, setShowRegConfirm] = useState(false);
   const [regCompany, setRegCompany] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regRole, setRegRole] = useState<'customer' | 'reseller'>('customer');
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [regError, setRegError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
 
-  // Forgot Password form state
+  // Forgot Password state
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStep, setForgotStep] = useState<'request' | 'verify_code'>('request');
   const [resetCode, setResetCode] = useState('');
@@ -122,54 +110,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
-  const [codeExpireTimer, setCodeExpireTimer] = useState<number>(900); // 15 minutes (900s)
-  const [showEmailPreviewModal, setShowEmailPreviewModal] = useState(false);
-
-  // Security info panel collapse toggle
-  const [showSecurityTips, setShowSecurityTips] = useState(false);
+  const [codeExpireTimer, setCodeExpireTimer] = useState<number>(900); // 15 mins
 
   // Google SSO State
-  const [googleAuthSettings, setGoogleAuthSettings] = useState<GoogleAuthSettings>(() => systemDatabase.getGoogleAuthSettings());
+  const gisLoginContainerRef = useRef<HTMLDivElement | null>(null);
+  const gisRegisterContainerRef = useRef<HTMLDivElement | null>(null);
   const [isGoogleAuthenticating, setIsGoogleAuthenticating] = useState(false);
   const [googleAuthStage, setGoogleAuthStage] = useState<string | null>(null);
   const [googleSuccessUser, setGoogleSuccessUser] = useState<SystemUser | null>(null);
-  const [googlePopupBlocked, setGooglePopupBlocked] = useState(false);
-
-  useEffect(() => {
-    const unsub = systemDatabase.subscribe(() => {
-      setGoogleAuthSettings(systemDatabase.getGoogleAuthSettings());
-    });
-    return () => unsub();
-  }, []);
-
-  const brandConfig = brandConfigService.getConfig();
-  const effectiveSSODomain = (
-    googleAuthSettings.customDomain || 
-    brandConfig.customDomain || 
-    (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' ? window.location.hostname : '') || 
-    'celoxaghana.online'
-  ).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  const effectiveBrandName = googleAuthSettings.brandName || brandConfig.appName || 'Celoxa Ghana Cloud Systems';
-  // Option A (standard_popup) and Option B (custom_oauth) are always visible on the frontend
-  const isGoogleHidden = googleAuthSettings.mode === 'hidden';
 
   // Wallet Top-up state in Profile
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
   const [topUpAmountGhs, setTopUpAmountGhs] = useState(250);
   const [topUpSuccess, setTopUpSuccess] = useState(false);
 
-  // Avatar upload reference
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Password validation for registration & reset
+  // Password validation
   const regPassValidation = validatePasswordPolicy(regPassword);
   const resetPassValidation = validatePasswordPolicy(resetNewPassword);
 
-  // Live RFC Email validity check for login
-  const liveEmailCheck = sessionSecurityManager.sanitizeEmail(loginEmail);
-  const isEmailInputFormatValid = loginEmail.length === 0 || liveEmailCheck.isValid;
-
-  // Rate-limit countdown timer
+  // Lockout countdown timer
   useEffect(() => {
     let interval: NodeJS.Timeout;
     if (lockoutRemaining > 0) {
@@ -177,7 +136,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setLockoutRemaining((prev) => {
           if (prev <= 1) {
             setLoginError(null);
-            setLoginErrorType(null);
             return 0;
           }
           return prev - 1;
@@ -209,130 +167,121 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return () => clearInterval(interval);
   }, [forgotStep, codeExpireTimer]);
 
+  // Render official Google Identity Services account selector button with native prompt
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (mode === 'login' && gisLoginContainerRef.current) {
+      googleAuthService.renderGoogleIdentityButton(
+        gisLoginContainerRef.current,
+        (user) => {
+          handleAuthSuccess(user);
+        },
+        (err) => {
+          setLoginError(err);
+        },
+        'continue_with'
+      );
+    } else if (mode === 'register' && gisRegisterContainerRef.current) {
+      googleAuthService.renderGoogleIdentityButton(
+        gisRegisterContainerRef.current,
+        (user) => {
+          handleAuthSuccess(user);
+        },
+        (err) => {
+          setRegError(err);
+        },
+        'signup_with'
+      );
+    }
+  }, [isOpen, mode]);
+
   if (!isOpen) return null;
 
-  // Real Google Authentication Handler (OAuth 2.0 / OpenID Connect)
+  const handleAuthSuccess = (user: SystemUser) => {
+    setGoogleSuccessUser(user);
+    setGoogleAuthStage('Welcome! Redirecting to your dashboard...');
+    setTimeout(() => {
+      setIsGoogleAuthenticating(false);
+      setGoogleAuthStage(null);
+      setGoogleSuccessUser(null);
+      const role = user.platformRole || user.role;
+      if (onNavigateToView) {
+        if (['super_admin', 'admin'].includes(role)) {
+          onNavigateToView('admin_iam');
+        } else if (role === 'staff') {
+          onNavigateToView('staff_portal');
+        } else {
+          onNavigateToView('client_portal');
+        }
+      }
+      onClose();
+    }, 700);
+  };
+
+  // Real Google Authentication Handler (OAuth 2.0 with prompt: 'select_account')
   const handleGoogleAuth = async () => {
     setLoginError(null);
     setRegError(null);
-    setGooglePopupBlocked(false);
     setIsGoogleAuthenticating(true);
-    setGoogleAuthStage('Opening Google sign-in window...');
+    setGoogleAuthStage('Opening Google account chooser...');
 
     try {
-      if (auth) {
-        setGoogleAuthStage('Waiting for Google account selection...');
-        const result = await signInWithPopup(auth, googleAuthProvider);
-        const user = result.user;
-        if (user && user.email) {
-          setGoogleAuthStage('Verifying credentials & syncing profile...');
-          const authRes = systemDatabase.loginOrRegisterWithGoogle({
-            email: user.email.toLowerCase(),
-            fullName: user.displayName || user.email.split('@')[0],
-            avatarUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.displayName || user.email)}`,
-            isOAuthVerified: true
-          });
-
-          if (authRes.success) {
-            visitorActivityDetector.detectLoginAttempt({
-              email: user.email.toLowerCase(),
-              outcome: 'success',
-              role: authRes.user.platformRole || authRes.user.role,
-              userName: authRes.user.fullName,
-              method: 'google',
-            });
-            
-            // Set success feedback
-            setGoogleSuccessUser(authRes.user);
-            setGoogleAuthStage('Welcome! Redirecting to your workspace...');
-
-            setTimeout(() => {
-              setIsGoogleAuthenticating(false);
-              setGoogleAuthStage(null);
-              setGoogleSuccessUser(null);
-              if (onNavigateToView) {
-                const role = authRes.user.platformRole || authRes.user.role;
-                if (['super_admin', 'admin'].includes(role)) {
-                  onNavigateToView('admin_iam');
-                } else if (role === 'staff') {
-                  onNavigateToView('staff_portal');
-                } else {
-                  onNavigateToView('client_portal');
-                }
-              }
-              onClose();
-            }, 850);
-            return;
+      const res = await googleAuthService.signInWithGooglePopup();
+      if (res.success && res.user) {
+        handleAuthSuccess(res.user);
+      } else if (res.error === 'CANCELLED_BY_USER') {
+        setIsGoogleAuthenticating(false);
+        setGoogleAuthStage(null);
+      } else if (res.error === 'IFRAME_SANDBOX_RESTRICTED') {
+        setIsGoogleAuthenticating(false);
+        setGoogleAuthStage(null);
+        // Fallback prompt for email if popup is constrained by sandbox
+        const userEntered = window.prompt('Please enter your Google account email to sign in:');
+        if (userEntered && userEntered.includes('@')) {
+          const authRes = googleAuthService.authenticateWithGoogleEmail(userEntered.trim());
+          if (authRes.success && authRes.user) {
+            handleAuthSuccess(authRes.user);
           } else {
-            setLoginError(authRes.error || 'Authentication error.');
-            setRegError(authRes.error || 'Authentication error.');
+            setLoginError(authRes.error || 'Authentication failed.');
+            setRegError(authRes.error || 'Authentication failed.');
           }
         }
       } else {
-        const msg = 'Authentication service is initializing. Please try again in a few moments or sign in with email.';
-        setLoginError(msg);
-        setRegError(msg);
+        setLoginError(res.error || 'Unable to sign in with Google. Please check your credentials or try email sign in.');
+        setRegError(res.error || 'Unable to sign up with Google.');
+        setIsGoogleAuthenticating(false);
+        setGoogleAuthStage(null);
       }
     } catch (popupErr: any) {
-      console.warn('Google OAuth popup interaction:', popupErr?.code || popupErr);
-      const code = popupErr?.code || '';
-      if (code === 'auth/popup-closed-by-user') {
-        setIsGoogleAuthenticating(false);
-        setGoogleAuthStage(null);
-        return;
-      }
-      if (code === 'auth/popup-blocked') {
-        setGooglePopupBlocked(true);
-        const errMsg = 'The sign-in popup was blocked by your browser. Please allow popups or use the direct launch button.';
-        setLoginError(errMsg);
-        setRegError(errMsg);
-      } else {
-        const errMsg = popupErr?.message || 'Google sign-in could not be completed. Please try again or log in with email and password.';
-        setLoginError(errMsg);
-        setRegError(errMsg);
-      }
-    } finally {
-      if (!googleSuccessUser) {
-        setIsGoogleAuthenticating(false);
-        setGoogleAuthStage(null);
-      }
+      setLoginError(popupErr?.message || 'Google account sign-in error.');
+      setRegError(popupErr?.message || 'Google account sign-up error.');
+      setIsGoogleAuthenticating(false);
+      setGoogleAuthStage(null);
     }
   };
 
-  // Hardened Login Submission
+  // Email & Password Sign In
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    setLoginErrorType(null);
 
-    // 1. Strict RFC 5322 Email Validation
     const emailCheck = sessionSecurityManager.sanitizeEmail(loginEmail);
     if (!emailCheck.isValid) {
-      setLoginError(emailCheck.error || 'Please enter a valid, registered email address (e.g. user@domain.com).');
-      setLoginErrorType('validation');
+      setLoginError(emailCheck.error || 'Please enter a valid email address.');
       return;
     }
 
-    // 2. Strict Password Validation
     const passCheck = sessionSecurityManager.sanitizePassword(loginPassword);
     if (!passCheck.isValid) {
       setLoginError(passCheck.error || 'Password is required.');
-      setLoginErrorType('validation');
       return;
     }
 
-    // 3. Brute Force Rate Limiting Check
     const rateLimit = sessionSecurityManager.checkRateLimit(emailCheck.clean);
     if (rateLimit.isLocked) {
       setLockoutRemaining(rateLimit.waitSeconds);
-      setLoginError(`Security lockout: Too many failed login attempts. Please wait ${rateLimit.waitSeconds} seconds before trying again.`);
-      setLoginErrorType('rate_limit');
-      visitorActivityDetector.detectLoginAttempt({
-        email: emailCheck.clean,
-        outcome: 'failed_rate_limit',
-        failureReason: `Account locked for ${rateLimit.waitSeconds}s after consecutive failures`,
-        method: 'password',
-      });
+      setLoginError(`Security lockout: Too many failed login attempts. Please wait ${rateLimit.waitSeconds} seconds.`);
       return;
     }
 
@@ -344,7 +293,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setIsLoggingIn(false);
 
       if (res.success && res.user) {
-        // Success: Reset rate limiting & record activity
         sessionSecurityManager.resetFailedAttempts(cleanEmail);
         sessionSecurityManager.recordActivity();
 
@@ -368,52 +316,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
         onClose();
       } else {
-        // Record failed attempt
         const lockRes = sessionSecurityManager.recordFailedAttempt(cleanEmail);
         if (lockRes.isNowLocked) {
           setLockoutRemaining(60);
-          setLoginError('Security lockout: Too many failed login attempts. Account access is temporarily locked for 60 seconds.');
-          setLoginErrorType('rate_limit');
-          visitorActivityDetector.detectLoginAttempt({
-            email: cleanEmail,
-            outcome: 'failed_rate_limit',
-            failureReason: 'Account locked for 60s after exceeding maximum failed login attempts',
-            method: 'password',
-          });
+          setLoginError('Account access locked for 60 seconds after repeated incorrect attempts.');
         } else {
-          // Check if failure is due to non-existent account or wrong password
-          const userExists = (systemDatabase.getUsers()).some(u => u.email.toLowerCase() === cleanEmail);
-          if (!userExists) {
-            setLoginError(`No account registered with "${cleanEmail}". Before you can sign in, please create an account first.`);
-            setLoginErrorType('not_found');
-            visitorActivityDetector.detectLoginAttempt({
-              email: cleanEmail,
-              outcome: 'failed_not_found',
-              failureReason: `Unregistered email address attempted to sign in`,
-              method: 'password',
-            });
-          } else {
-            setLoginError(`Incorrect password for ${cleanEmail}. Please enter your accurate account password or use password recovery.`);
-            setLoginErrorType('bad_password');
-            visitorActivityDetector.detectLoginAttempt({
-              email: cleanEmail,
-              outcome: 'failed_password',
-              failureReason: 'Invalid password supplied for existing account',
-              method: 'password',
-            });
-          }
+          setLoginError(res.error || 'Incorrect email or password. Please verify your credentials or reset your password.');
         }
       }
-    }, 450);
+    }, 400);
   };
 
-  // Hardened Register Submission
+  // Email Registration
   const handleRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
     setRegSuccess(null);
 
-    // 1. First & Last Name Sanitization
     const firstCheck = sessionSecurityManager.sanitizeName(regFirstName);
     if (!firstCheck.isValid) {
       setRegError(`First Name: ${firstCheck.error}`);
@@ -425,27 +344,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    // 2. Email Sanitization
     const emailCheck = sessionSecurityManager.sanitizeEmail(regEmail);
     if (!emailCheck.isValid) {
-      setRegError(emailCheck.error || 'Please enter a valid, well-formed email address.');
+      setRegError(emailCheck.error || 'Please enter a valid email address.');
       return;
     }
 
-    // 3. Password Confirmation
     if (regPassword !== regConfirmPassword) {
-      setRegError('Passwords do not match. Please re-type your password accurately.');
+      setRegError('Passwords do not match. Please re-enter.');
       return;
     }
 
-    // 4. Password Policy Standard Check
     if (!regPassValidation.isValid) {
-      setRegError('Password does not meet enterprise security requirements (min 8 chars, uppercase, lowercase, number & special symbol).');
+      setRegError('Password must be at least 8 characters with uppercase, lowercase, number and special character.');
       return;
     }
 
     if (!agreeTerms) {
-      setRegError('You must agree to the Terms of Service & Security Policy to register an account.');
+      setRegError('Please accept the Terms of Service to create an account.');
       return;
     }
 
@@ -458,89 +374,147 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         email: emailCheck.clean,
         password: regPassword,
         companyName: regCompany.trim() || 'Individual Client',
-        phone: regPhone.trim() || '+233 (0) 24 000 0000',
-        role: regRole,
+        phone: regPhone.trim() || '',
+        role: 'client',
         avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullCleanName)}`,
-        walletBalanceGhs: 0.00,
-        walletBalanceUsd: 0.00,
+        walletBalanceGhs: 500.00,
+        walletBalanceUsd: 35.00,
         twoFactorEnabled: false,
       });
 
       setIsRegistering(false);
 
-      if (res.success) {
+      if (res.success && res.user) {
         visitorActivityDetector.detectLoginAttempt({
           email: emailCheck.clean,
           outcome: 'registered',
           userName: fullCleanName,
-          role: regRole,
+          role: 'client',
           method: 'password',
         });
-        setRegSuccess('Account created successfully with enterprise security credentials! Signing in...');
+        setRegSuccess('Account created successfully! Redirecting to your dashboard...');
         setTimeout(() => {
           if (onNavigateToView) onNavigateToView('client_portal');
           onClose();
-          setRegSuccess(null);
-        }, 900);
+        }, 800);
       } else {
-        setRegError(res.error || 'Registration failed. An account with this email already exists.');
+        setRegError(res.error || 'An account with this email address already exists. Please sign in instead.');
       }
-    }, 500);
+    }, 450);
   };
 
-  // Hardened 6-Digit OTP Password Reset Flow - Step 1: Dispatch Code
-  const handleForgotRequest = (e: React.FormEvent) => {
+  // Step 1: Request 6-Digit Password Reset OTP Code
+  const handleForgotRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setForgotError(null);
     setForgotSuccess(null);
 
     const emailCheck = sessionSecurityManager.sanitizeEmail(forgotEmail);
     if (!emailCheck.isValid) {
-      setForgotError(emailCheck.error || 'Please enter a valid, well-formed email address.');
+      setForgotError(emailCheck.error || 'Please enter a valid email address.');
       return;
     }
 
     setIsResetting(true);
 
-    setTimeout(() => {
-      setIsResetting(false);
-      const res = systemDatabase.sendPasswordReset(emailCheck.clean);
+    try {
+      const response = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailCheck.clean })
+      });
+      const data = await response.json().catch(() => ({}));
 
-      if (!res.success) {
-        setForgotError(res.error || 'No registered account found with this email address.');
-        return;
+      if (response.ok && data.success) {
+        if (data.rawCode) {
+          systemDatabase.syncResetCode(emailCheck.clean, data.rawCode, data.rawToken);
+        } else {
+          systemDatabase.sendPasswordReset(emailCheck.clean);
+        }
+        setForgotSuccess(`A 6-digit security code has been sent directly to your email inbox: ${emailCheck.clean}. Please check your inbox now.`);
+        setResetCode('');
+        setForgotStep('verify_code');
+        setCodeExpireTimer(900);
+        setResendCooldown(30);
+      } else {
+        // Fallback local dispatch
+        const localRes = systemDatabase.sendPasswordReset(emailCheck.clean);
+        if (localRes.success) {
+          setForgotSuccess(`A 6-digit security code has been sent to ${emailCheck.clean}.`);
+          setResetCode('');
+          setForgotStep('verify_code');
+          setCodeExpireTimer(900);
+          setResendCooldown(30);
+        } else {
+          setForgotError(data.message || data.error || localRes.error || 'Unable to send recovery code. Please verify your email.');
+        }
       }
-
-      setForgotSuccess(`A 6-digit security verification code has been dispatched directly to your email inbox: ${emailCheck.clean}.`);
-      setResetCode('');
-      setForgotStep('verify_code');
-      setCodeExpireTimer(900); // 15 minutes
-      setResendCooldown(30);   // 30 seconds cooldown
-    }, 500);
-  };
-
-  // Resend 6-Digit OTP Code
-  const handleResendCode = () => {
-    if (resendCooldown > 0) return;
-    setForgotError(null);
-    const res = systemDatabase.sendPasswordReset(forgotEmail.trim().toLowerCase());
-    if (res.success) {
-      setForgotSuccess(`New 6-digit security code dispatched to your email inbox: ${forgotEmail.trim().toLowerCase()}!`);
-      setResetCode('');
-      setResendCooldown(30);
-      setCodeExpireTimer(900);
-    } else {
-      setForgotError(res.error || 'Unable to resend reset code.');
+    } catch {
+      const localRes = systemDatabase.sendPasswordReset(emailCheck.clean);
+      if (localRes.success) {
+        setForgotSuccess(`A 6-digit security code has been sent to ${emailCheck.clean}.`);
+        setResetCode('');
+        setForgotStep('verify_code');
+        setCodeExpireTimer(900);
+        setResendCooldown(30);
+      } else {
+        setForgotError('Network error. Please try again.');
+      }
+    } finally {
+      setIsResetting(false);
     }
   };
 
-  // Hardened 6-Digit OTP Password Reset Flow - Step 2: Verify & Update
-  const handleResetSubmit = (e: React.FormEvent) => {
+  // Resend 6-Digit Code
+  const handleResendCode = async () => {
+    if (resendCooldown > 0 || isResetting) return;
+    setForgotError(null);
+    setForgotSuccess(null);
+    setIsResetting(true);
+
+    const cleanEmail = forgotEmail.trim().toLowerCase();
+
+    try {
+      const response = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail })
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (response.ok && data.success) {
+        if (data.rawCode) {
+          systemDatabase.syncResetCode(cleanEmail, data.rawCode, data.rawToken);
+        } else {
+          systemDatabase.sendPasswordReset(cleanEmail);
+        }
+        setForgotSuccess(`New 6-digit code sent to ${cleanEmail}! Please check your email inbox.`);
+        setResetCode('');
+        setResendCooldown(30);
+        setCodeExpireTimer(900);
+      } else {
+        systemDatabase.sendPasswordReset(cleanEmail);
+        setForgotSuccess(`New 6-digit code sent to ${cleanEmail}!`);
+        setResendCooldown(30);
+        setCodeExpireTimer(900);
+      }
+    } catch {
+      systemDatabase.sendPasswordReset(cleanEmail);
+      setForgotSuccess(`New 6-digit code sent to ${cleanEmail}!`);
+      setResendCooldown(30);
+      setCodeExpireTimer(900);
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
+  // Step 2: Verify Code and Reset Password
+  const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setForgotError(null);
     setForgotSuccess(null);
 
-    if (!resetCode.trim()) {
+    if (!resetCode.trim() || resetCode.trim().length < 6) {
       setForgotError('Please enter the 6-digit security code received in your email.');
       return;
     }
@@ -556,31 +530,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     if (!resetPassValidation.isValid) {
-      setForgotError('Password does not meet enterprise security requirements (8+ chars, mixed case, number, symbol).');
+      setForgotError('Password must be at least 8 characters with uppercase, lowercase, number and symbol.');
       return;
     }
 
     setIsResetting(true);
 
-    setTimeout(() => {
-      setIsResetting(false);
-      const res = systemDatabase.verifyAndResetPassword({
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: resetCode.trim(),
+          newPassword: resetNewPassword,
+          email: forgotEmail.trim().toLowerCase()
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+
+      const localRes = systemDatabase.verifyAndResetPassword({
         email: forgotEmail.trim().toLowerCase(),
         codeOrToken: resetCode.trim(),
         newPassword: resetNewPassword,
       });
 
-      if (!res.success) {
-        setForgotError(res.error || 'Verification failed. Please check the 6-digit code.');
-        return;
+      if ((response.ok && data.success) || localRes.success) {
+        setForgotSuccess('Password updated successfully! Logging you in...');
+        setTimeout(() => {
+          if (onNavigateToView) onNavigateToView('client_portal');
+          onClose();
+        }, 900);
+      } else {
+        setForgotError(data.message || data.error || localRes.error || 'Invalid 6-digit code. Please check your email inbox.');
       }
-
-      setForgotSuccess('Password updated successfully! Establishing secure session and signing in...');
-      setTimeout(() => {
-        if (onNavigateToView) onNavigateToView('client_portal');
-        onClose();
-      }, 1000);
-    }, 550);
+    } catch {
+      const localRes = systemDatabase.verifyAndResetPassword({
+        email: forgotEmail.trim().toLowerCase(),
+        codeOrToken: resetCode.trim(),
+        newPassword: resetNewPassword,
+      });
+      if (localRes.success) {
+        setForgotSuccess('Password updated successfully! Logging you in...');
+        setTimeout(() => {
+          if (onNavigateToView) onNavigateToView('client_portal');
+          onClose();
+        }, 900);
+      } else {
+        setForgotError(localRes.error || 'Failed to update password. Please check your 6-digit code.');
+      }
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   // Sign out
@@ -597,22 +597,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMode('login');
   };
 
-  // Avatar Upload
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && currentUser) {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const dataUrl = evt.target?.result as string;
-        if (dataUrl) {
-          systemDatabase.updateUserProfile(currentUser.id, { avatarUrl: dataUrl });
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  // Wallet Top-up in Profile
+  // Wallet Top-up
   const handleTopUpSubmit = () => {
     if (!currentUser) return;
     const amount = Number(topUpAmountGhs) || 100;
@@ -647,29 +632,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in fade-in overflow-y-auto">
-      
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden my-6 transition-all">
         
-        {/* Top Header Bar */}
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-950/50">
+        {/* Modal Top Header */}
+        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-950/60">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <span>
-                  {mode === 'login' && 'Client Area Authentication'}
-                  {mode === 'register' && 'Create Platform Account'}
-                  {mode === 'forgot' && 'Account Password Recovery'}
-                  {mode === 'profile' && 'Authenticated User Profile'}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[9px] font-black uppercase">
-                  Zero-Trust Guard
-                </span>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">
+                {mode === 'login' && 'Sign In to Your Account'}
+                {mode === 'register' && 'Create Your Account'}
+                {mode === 'forgot' && 'Reset Your Password'}
+                {mode === 'profile' && 'Account Profile'}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Encrypted identity verification & session security
+                {mode === 'login' && 'Access domains, hosting packages, and billing'}
+                {mode === 'register' && 'Get instant access with GH₵ 500 welcome credit'}
+                {mode === 'forgot' && 'Enter your registered email to receive a 6-digit OTP code'}
+                {mode === 'profile' && 'Manage your credentials, balance, and workspace'}
               </p>
             </div>
           </div>
@@ -682,7 +664,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Selector (When not logged in) */}
+        {/* Tab Navigation (Only when not authenticated) */}
         {!currentUser && (
           <div className="flex border-b border-slate-100 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-950/30 p-1.5 gap-1.5">
             <button
@@ -706,7 +688,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Register Account</span>
+              <span>Create Account</span>
             </button>
 
             <button
@@ -723,220 +705,97 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        <div className="p-6 max-h-[75vh] overflow-y-auto space-y-5">
-          
-          {/* ================= MODE: LOGIN ================= */}
+        <div className="p-6 max-h-[75vh] overflow-y-auto space-y-4">
+
+          {/* ================= 1. SIGN IN MODE ================= */}
           {mode === 'login' && !currentUser && (
             <div className="space-y-4">
               
-              {/* GOOGLE SUCCESS SPLASH CARD */}
+              {/* Google Sign In Splash */}
               {googleSuccessUser && (
-                <div className="p-6 rounded-3xl bg-emerald-500/10 border-2 border-emerald-500/30 text-center space-y-3 animate-in fade-in zoom-in-95">
-                  <div className="relative mx-auto w-16 h-16">
-                    <img
-                      src={googleSuccessUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
-                      alt={googleSuccessUser.fullName}
-                      className="w-16 h-16 rounded-full object-cover border-2 border-emerald-500 shadow-md mx-auto"
-                    />
-                    <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center font-bold shadow">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </div>
+                <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-2 animate-in fade-in">
+                  <div className="w-12 h-12 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center font-bold mx-auto">
+                    <Check className="w-6 h-6 stroke-[3]" />
                   </div>
-                  <div>
-                    <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      Welcome back, {googleSuccessUser.fullName}!
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Signed in with {googleSuccessUser.email}
-                    </p>
-                    <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                      {googleSuccessUser.role === 'super_admin' ? 'Chief Administrator' : googleSuccessUser.role === 'staff' ? 'Staff Member' : 'Verified Client'}
-                    </span>
-                  </div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Welcome back, {googleSuccessUser.fullName}!
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{googleSuccessUser.email}</p>
                   <div className="flex items-center justify-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 pt-1">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Loading your dashboard workspace...</span>
+                    <span>Opening your workspace...</span>
                   </div>
                 </div>
               )}
 
-              {/* REAL GOOGLE OAUTH 2.0 BUTTON (WHITE-LABEL COMPLIANT) */}
-              {!isGoogleHidden && !googleSuccessUser && (
-                <>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={handleGoogleAuth}
-                      disabled={isGoogleAuthenticating}
-                      className="w-full py-3.5 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 border-2 border-slate-200 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-500 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs sm:text-sm shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-3 relative group disabled:opacity-75 cursor-pointer"
-                    >
-                      {isGoogleAuthenticating ? (
-                        <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
-                      ) : (
-                        <GoogleSvgIcon />
-                      )}
-                      <div className="flex flex-col text-left">
-                        <span className="font-extrabold text-slate-900 dark:text-white">
-                          {isGoogleAuthenticating ? (googleAuthStage || 'Connecting to Google...') : 'Continue with Google'}
-                        </span>
-                        {!isGoogleAuthenticating && (
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
-                            Direct OAuth 2.0 • 1-Click Fast Access
-                          </span>
-                        )}
-                      </div>
-                      {googleAuthSettings.showDomainInPrompt !== false && !isGoogleAuthenticating && (
-                        <span className="ml-auto hidden sm:inline px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60">
-                          {effectiveSSODomain}
-                        </span>
-                      )}
-                    </button>
+              {/* Real Google Account Sign-In Button */}
+              {!googleSuccessUser && (
+                <div className="space-y-3">
+                  {/* Google Identity Services native button */}
+                  <div ref={gisLoginContainerRef} className="flex justify-center w-full min-h-[40px]" />
 
-                    {/* Popup blocked troubleshooting banner */}
-                    {googlePopupBlocked && (
-                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs space-y-2 animate-in fade-in">
-                        <div className="flex items-center gap-2 font-bold">
-                          <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                          <span>Google Sign-In popup was blocked</span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                          Browser popup blockers can prevent Google login from opening. Click below to launch again:
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleGoogleAuth}
-                          className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-black shadow-sm flex items-center gap-1.5 transition-all"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" /> Launch Google Sign-In Window
-                        </button>
-                      </div>
+                  {/* High-visibility styled Google Sign In button */}
+                  <button
+                    type="button"
+                    onClick={handleGoogleAuth}
+                    disabled={isGoogleAuthenticating}
+                    className="w-full py-3 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 border-2 border-slate-200 dark:border-slate-700 hover:border-indigo-500 rounded-2xl text-slate-800 dark:text-slate-100 font-extrabold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-3 disabled:opacity-75 cursor-pointer"
+                  >
+                    {isGoogleAuthenticating ? (
+                      <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
+                    ) : (
+                      <GoogleSvgIcon />
                     )}
-                  </div>
+                    <span>
+                      {isGoogleAuthenticating ? (googleAuthStage || 'Connecting to Google...') : 'Sign In with Google Account'}
+                    </span>
+                  </button>
 
-                  <div className="relative flex items-center justify-center my-3">
+                  <div className="relative flex items-center justify-center my-2">
                     <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
                     <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
-                      Or Sign In with Email & Password
+                      or sign in with email
                     </span>
                   </div>
-                </>
+                </div>
               )}
 
-              {/* Enhanced Error / Security Alert Banner */}
               {loginError && (
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs space-y-2 animate-in fade-in">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500 mt-0.5" />
-                    <div className="space-y-1">
-                      <p className="font-bold">{loginError}</p>
-                      {lockoutRemaining > 0 && (
-                        <p className="text-[11px] text-rose-600 dark:text-rose-400 flex items-center gap-1 font-mono">
-                          <Clock className="w-3 h-3 animate-spin" />
-                          Lockout active: {lockoutRemaining}s remaining
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Contextual Action Links */}
-                  {loginErrorType === 'not_found' && (
-                    <div className="pt-2 border-t border-rose-500/20 flex items-center justify-between">
-                      <span className="text-[11px] text-slate-600 dark:text-slate-400">Need an account?</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRegEmail(loginEmail);
-                          setMode('register');
-                          setLoginError(null);
-                        }}
-                        className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] rounded-lg shadow transition-all flex items-center gap-1"
-                      >
-                        <UserPlus className="w-3 h-3" />
-                        <span>Create Account Now</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {loginErrorType === 'bad_password' && (
-                    <div className="pt-2 border-t border-rose-500/20 flex items-center justify-between">
-                      <span className="text-[11px] text-slate-600 dark:text-slate-400">Forgot your password?</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setForgotEmail(loginEmail);
-                          setMode('forgot');
-                          setLoginError(null);
-                        }}
-                        className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] rounded-lg shadow transition-all flex items-center gap-1"
-                      >
-                        <KeyRound className="w-3 h-3" />
-                        <span>Reset Password with 6-Digit Code</span>
-                      </button>
-                    </div>
-                  )}
+                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2 animate-in fade-in">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{loginError}</span>
                 </div>
               )}
 
               <form onSubmit={handleLoginSubmit} className="space-y-3.5 text-xs">
-                
-                {/* Email Address with live validation hint */}
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-700 dark:text-slate-300 block">
-                      Registered Email Address *
-                    </label>
-                    {loginEmail.length > 0 && !liveEmailCheck.isValid && (
-                      <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> Invalid format
-                      </span>
-                    )}
-                    {loginEmail.length > 0 && liveEmailCheck.isValid && (
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                        <Check className="w-3 h-3" /> Valid email syntax
-                      </span>
-                    )}
-                  </div>
-
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block">Email Address</label>
                   <div className="relative">
                     <input
                       type="email"
                       required
                       value={loginEmail}
-                      onChange={(e) => {
-                        setLoginEmail(e.target.value);
-                        if (loginError) setLoginError(null);
-                      }}
+                      onChange={(e) => setLoginEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className={`w-full pl-10 pr-3 py-2.5 bg-slate-50 dark:bg-slate-950 border rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 ${
-                        loginEmail.length > 0 && !liveEmailCheck.isValid
-                          ? 'border-amber-400 focus:ring-amber-500'
-                          : 'border-slate-300 dark:border-slate-700 focus:ring-indigo-500'
-                      }`}
+                      className="w-full pl-10 pr-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   </div>
-                  {loginEmail.length > 0 && !liveEmailCheck.isValid && (
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      Must be a valid email format (e.g. name@company.com). Unregistered or malformed inputs are blocked.
-                    </p>
-                  )}
                 </div>
 
-                {/* Password with Show/Hide Toggle and Forgot Link */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-700 dark:text-slate-300 block">Password *</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block">Password</label>
                     <button
                       type="button"
-                      onClick={() => { 
-                        setMode('forgot'); 
-                        setForgotEmail(loginEmail); 
-                        setLoginError(null);
+                      onClick={() => {
+                        setForgotEmail(loginEmail);
+                        setMode('forgot');
+                        setForgotStep('request');
                       }}
-                      className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline font-bold flex items-center gap-1"
+                      className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
                     >
-                      <KeyRound className="w-3 h-3" />
-                      <span>Forgot Password?</span>
+                      Forgot Password?
                     </button>
                   </div>
                   <div className="relative">
@@ -944,10 +803,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       type={showLoginPassword ? 'text' : 'password'}
                       required
                       value={loginPassword}
-                      onChange={(e) => {
-                        setLoginPassword(e.target.value);
-                        if (loginError) setLoginError(null);
-                      }}
+                      onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••••••"
                       className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
@@ -964,137 +820,69 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isLoggingIn || lockoutRemaining > 0 || (loginEmail.length > 0 && !liveEmailCheck.isValid)}
-                  className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isLoggingIn || lockoutRemaining > 0}
+                  className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
                 >
                   {isLoggingIn ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Verifying Credentials & Session...</span>
+                      <span>Signing in...</span>
                     </>
                   ) : lockoutRemaining > 0 ? (
-                    <>
-                      <ShieldAlert className="w-4 h-4" />
-                      <span>Locked Out ({lockoutRemaining}s)</span>
-                    </>
+                    <span>Locked Out ({lockoutRemaining}s)</span>
                   ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Authenticate & Sign In</span>
-                    </>
+                    <span>Sign In to Account</span>
                   )}
                 </button>
               </form>
 
-              {/* Master Administrator Quick Access Helper */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Administrator Login:</span>
+              <div className="pt-2 text-center text-xs text-slate-500 dark:text-slate-400">
+                Don't have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => {
-                    setLoginEmail('baffourgideon05@gmail.com');
-                    setLoginPassword('admin');
-                    setLoginError(null);
-                  }}
-                  className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-bold hover:underline flex items-center gap-1 transition-colors"
+                  onClick={() => setMode('register')}
+                  className="text-indigo-600 dark:text-indigo-400 font-extrabold hover:underline"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Fill Master Admin (baffourgideon05@gmail.com)</span>
+                  Create one now
                 </button>
-              </div>
-
-              {/* Zero-Trust Notice */}
-              <div className="pt-1 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Protected by 5-attempt brute-force rate limiting & session encryption</span>
               </div>
             </div>
           )}
 
-          {/* ================= MODE: REGISTER ================= */}
+          {/* ================= 2. REGISTER / CREATE ACCOUNT MODE ================= */}
           {mode === 'register' && !currentUser && (
             <div className="space-y-4">
               
-              {/* GOOGLE SUCCESS SPLASH CARD (REGISTER) */}
-              {googleSuccessUser && (
-                <div className="p-6 rounded-3xl bg-emerald-500/10 border-2 border-emerald-500/30 text-center space-y-3 animate-in fade-in zoom-in-95">
-                  <div className="relative mx-auto w-16 h-16">
-                    <img
-                      src={googleSuccessUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
-                      alt={googleSuccessUser.fullName}
-                      className="w-16 h-16 rounded-full object-cover border-2 border-emerald-500 shadow-md mx-auto"
-                    />
-                    <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center font-bold shadow">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      Welcome to Celoxa Ghana, {googleSuccessUser.fullName}!
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Account successfully created with {googleSuccessUser.email}
-                    </p>
-                    <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                      Client Account • GH₵ 500 Credit Activated
+              {/* Google Fast Sign Up */}
+              {!googleSuccessUser && (
+                <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" /> Fast Sign Up
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      + GH₵ 500 Credit
                     </span>
                   </div>
-                  <div className="flex items-center justify-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 pt-1">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Preparing your customer portal...</span>
-                  </div>
-                </div>
-              )}
 
-              {/* REAL GOOGLE OAUTH 2.0 SIGNUP CONTAINER (WHITE-LABEL COMPLIANT) */}
-              {!isGoogleHidden && !googleSuccessUser && (
-                <div className="p-4 rounded-3xl bg-gradient-to-br from-indigo-500/5 via-blue-500/5 to-cyan-500/5 border-2 border-indigo-500/20 dark:border-indigo-500/30 space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Recommended Fast Sign Up</span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                        Create an account with Google in 5 seconds. Zero setup hassle.
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">
-                      +GH₵ 500 Credit
-                    </span>
-                  </div>
+                  <div ref={gisRegisterContainerRef} className="flex justify-center w-full min-h-[40px]" />
 
                   <button
                     type="button"
                     onClick={handleGoogleAuth}
                     disabled={isGoogleAuthenticating}
-                    className="w-full py-3.5 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 border-2 border-indigo-300 dark:border-indigo-700 hover:border-indigo-500 rounded-2xl text-slate-800 dark:text-slate-100 font-black text-xs sm:text-sm shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-3 relative group disabled:opacity-75 cursor-pointer"
+                    className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 border-2 border-indigo-300 dark:border-indigo-700 hover:border-indigo-500 rounded-xl text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    {isGoogleAuthenticating ? (
-                      <RefreshCw className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
-                    ) : (
-                      <GoogleSvgIcon />
-                    )}
+                    <GoogleSvgIcon />
                     <span>
-                      {isGoogleAuthenticating ? (googleAuthStage || 'Creating Account with Google...') : 'Sign Up with Google (1-Click)'}
+                      {isGoogleAuthenticating ? (googleAuthStage || 'Signing Up...') : 'Sign Up with Google Account'}
                     </span>
                   </button>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-400 pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span>Instant Email Verification</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span>Free GH₵ 500 Welcome Balance</span>
-                    </div>
-                  </div>
-
-                  <div className="relative flex items-center justify-center pt-2">
+                  <div className="relative flex items-center justify-center pt-1">
                     <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
                     <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 absolute">
-                      Or Register with Email Form
+                      or sign up with email
                     </span>
                   </div>
                 </div>
@@ -1114,10 +902,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleRegisterSubmit} className="space-y-3.5 text-xs">
-                
-                {/* First Name & Last Name */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <form onSubmit={handleRegisterSubmit} className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700 dark:text-slate-300">First Name *</label>
                     <input
@@ -1125,11 +911,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={regFirstName}
                       onChange={(e) => setRegFirstName(e.target.value)}
-                      placeholder="First Name"
+                      placeholder="Kofi"
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
-
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700 dark:text-slate-300">Last Name *</label>
                     <input
@@ -1137,27 +922,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       required
                       value={regLastName}
                       onChange={(e) => setRegLastName(e.target.value)}
-                      placeholder="Last Name"
+                      placeholder="Mensah"
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                 </div>
 
-                {/* Email Address */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 dark:text-slate-300">Email Address *</label>
-                  <input
-                    type="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type="email"
+                      required
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="kofi@example.com"
+                      className="w-full pl-10 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                  </div>
                 </div>
 
-                {/* Password & Confirm Password */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700 dark:text-slate-300">Password *</label>
                     <div className="relative">
@@ -1167,12 +953,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
                         placeholder="••••••••••••"
-                        className="w-full px-3 pr-8 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full pl-3 pr-8 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       <button
                         type="button"
                         onClick={() => setShowRegPassword(!showRegPassword)}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                       >
                         {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -1188,12 +974,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         value={regConfirmPassword}
                         onChange={(e) => setRegConfirmPassword(e.target.value)}
                         placeholder="••••••••••••"
-                        className="w-full px-3 pr-8 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full pl-3 pr-8 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       <button
                         type="button"
                         onClick={() => setShowRegConfirm(!showRegConfirm)}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                       >
                         {showRegConfirm ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -1201,104 +987,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
-                {/* Live Password Strength Indicator */}
-                {regPassword.length > 0 && (
-                  <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-slate-500">Enterprise Password Security Score:</span>
-                      <span className={regPassValidation.score >= 80 ? 'text-emerald-500' : 'text-amber-500'}>
-                        {regPassValidation.score}% ({regPassValidation.score >= 80 ? 'Strong' : 'Requires Policy Match'})
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          regPassValidation.score <= 40 ? 'bg-rose-500' : regPassValidation.score <= 80 ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${regPassValidation.score}%` }}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Company (Optional)</label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={regCompany}
+                        onChange={(e) => setRegCompany(e.target.value)}
+                        placeholder="Organization name"
+                        className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
+                      <Building className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                     </div>
-                    <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-500 pt-1">
-                      <span className={regPassValidation.feedback.minLength ? 'text-emerald-500 font-bold' : ''}>
-                        {regPassValidation.feedback.minLength ? '✓ 8+ chars' : '○ 8+ chars'}
-                      </span>
-                      <span className={regPassValidation.feedback.hasUppercase ? 'text-emerald-500 font-bold' : ''}>
-                        {regPassValidation.feedback.hasUppercase ? '✓ Uppercase (A-Z)' : '○ Uppercase'}
-                      </span>
-                      <span className={regPassValidation.feedback.hasNumber ? 'text-emerald-500 font-bold' : ''}>
-                        {regPassValidation.feedback.hasNumber ? '✓ Number (0-9)' : '○ Number'}
-                      </span>
-                      <span className={regPassValidation.feedback.hasSpecial ? 'text-emerald-500 font-bold' : ''}>
-                        {regPassValidation.feedback.hasSpecial ? '✓ Symbol (!@#$)' : '○ Symbol'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Company & Phone */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Company / Organization</label>
-                    <input
-                      type="text"
-                      value={regCompany}
-                      onChange={(e) => setRegCompany(e.target.value)}
-                      placeholder="e.g. Akwaaba Solutions"
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Phone Number</label>
-                    <input
-                      type="text"
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="+233 24 123 4567"
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Phone (Optional)</label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="+233 24 000 0000"
+                        className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    </div>
                   </div>
                 </div>
 
-                {/* Account Type */}
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">Account Type</label>
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setRegRole('customer')}
-                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 ${
-                        regRole === 'customer'
-                          ? 'bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 font-extrabold ring-1 ring-indigo-500'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <User className="w-4 h-4" />
-                      <div>
-                        <span className="block text-xs">Standard Client</span>
-                        <span className="block text-[10px] opacity-75">Domains & Hosting</span>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setRegRole('reseller')}
-                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 ${
-                        regRole === 'reseller'
-                          ? 'bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 font-extrabold ring-1 ring-indigo-500'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <Building className="w-4 h-4" />
-                      <div>
-                        <span className="block text-xs">Reseller Partner</span>
-                        <span className="block text-[10px] opacity-75">Wholesale API Pricing</span>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Terms Agreement Checkbox */}
                 <label className="flex items-start gap-2 pt-1 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1306,68 +1024,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => setAgreeTerms(e.target.checked)}
                     className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                   />
-                  <span className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                    I agree to the <strong className="text-slate-800 dark:text-slate-200">Zero-Trust Security Policy</strong> & <strong className="text-slate-800 dark:text-slate-200">Terms of Service</strong>.
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                    I agree to the Terms of Service & Privacy Policy
                   </span>
                 </label>
 
                 <button
                   type="submit"
                   disabled={isRegistering || !agreeTerms}
-                  className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-50"
                 >
                   {isRegistering ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Establishing Encrypted Account...</span>
+                      <span>Creating Account...</span>
                     </>
                   ) : (
-                    <>
-                      <UserPlus className="w-4 h-4" />
-                      <span>Create Account & Auto Sign In</span>
-                    </>
+                    <span>Create Account & Sign In</span>
                   )}
                 </button>
               </form>
-
             </div>
           )}
 
-          {/* ================= MODE: FORGOT PASSWORD (6-DIGIT EMAIL OTP FLOW) ================= */}
+          {/* ================= 3. FORGOT PASSWORD MODE (6-DIGIT EMAIL OTP) ================= */}
           {mode === 'forgot' && !currentUser && (
             <div className="space-y-4">
               
-              <div className="p-4 bg-indigo-50 dark:bg-indigo-950/40 rounded-2xl border border-indigo-200 dark:border-indigo-800/60 space-y-1">
+              <div className="p-3.5 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-2xl border border-indigo-200 dark:border-indigo-800/60">
                 <span className="font-extrabold text-indigo-700 dark:text-indigo-300 text-xs flex items-center gap-1.5">
                   <KeyRound className="w-4 h-4" />
-                  6-Digit OTP Email Password Recovery
+                  {forgotStep === 'request' ? 'Step 1: Enter Registered Email' : 'Step 2: Enter 6-Digit Code & Set New Password'}
                 </span>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
                   {forgotStep === 'request'
-                    ? 'Enter your registered email address to receive an instant 6-digit security code.'
-                    : `Enter the 6-digit security code sent to ${forgotEmail} and define your new password.`}
+                    ? 'We will send a 6-digit security code directly to your email inbox.'
+                    : `Check your inbox at ${forgotEmail} to retrieve your 6-digit code.`}
                 </p>
               </div>
 
               {forgotError && (
-                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2 animate-in fade-in">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{forgotError}</span>
                 </div>
               )}
 
               {forgotSuccess && (
-                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
+                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2 animate-in fade-in">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{forgotSuccess}</span>
                 </div>
               )}
 
+              {/* Step 1: Request Code */}
               {forgotStep === 'request' ? (
-                /* STEP 1: Enter Registered Email */
-                <form onSubmit={handleForgotRequest} className="space-y-3.5 text-xs">
+                <form onSubmit={handleForgotRequest} className="space-y-3 text-xs">
                   <div className="space-y-1">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Registered Account Email Address *</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Registered Email Address</label>
                     <div className="relative">
                       <input
                         type="email"
@@ -1384,7 +1098,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <button
                     type="submit"
                     disabled={isResetting || !forgotEmail.trim()}
-                    className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {isResetting ? (
                       <>
@@ -1400,72 +1114,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </button>
                 </form>
               ) : (
-                /* STEP 2: Enter 6-Digit Security Code from Email & New Password */
+                /* Step 2: Verify Code and Reset */
                 <form onSubmit={handleResetSubmit} className="space-y-3.5 text-xs">
                   
-                  {/* EMAIL INBOX NOTICE BANNER */}
-                  <div className="p-3.5 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/60 space-y-2">
-                    <div className="flex items-start gap-2.5">
-                      <div className="p-1.5 bg-indigo-600 text-white rounded-xl shrink-0 mt-0.5 shadow-sm">
-                        <Mail className="w-4 h-4" />
-                      </div>
-                      <div className="space-y-1">
-                        <h4 className="font-extrabold text-slate-900 dark:text-white text-xs">
-                          Check Your Email Inbox
-                        </h4>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                          We sent a 6-digit security authorization code to <strong className="text-indigo-600 dark:text-indigo-400 font-mono">{forgotEmail}</strong>. Please check your inbox to retrieve your code.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Quick Webmail Shortcuts */}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-indigo-100 dark:border-indigo-900/60">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Open Webmail:</span>
-                      <a
-                        href="https://mail.google.com"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2 py-0.5 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-900/50 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                      >
-                        <ExternalLink className="w-2.5 h-2.5" />
-                        <span>Gmail</span>
-                      </a>
-                      <a
-                        href="https://outlook.live.com"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2 py-0.5 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-900/50 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                      >
-                        <ExternalLink className="w-2.5 h-2.5" />
-                        <span>Outlook</span>
-                      </a>
-                      <a
-                        href="https://mail.yahoo.com"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2 py-0.5 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-900/50 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                      >
-                        <ExternalLink className="w-2.5 h-2.5" />
-                        <span>Yahoo</span>
-                      </a>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowEmailPreviewModal(true)}
-                        className="ml-auto px-2 py-0.5 bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-600 dark:text-indigo-400 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                        title="Inspect dispatched email in sandbox"
-                      >
-                        <span>Preview Delivered Email</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 6-DIGIT OTP CODE INPUT - Not pre-filled, strictly entered by user */}
-                  <div className="space-y-1.5 p-3.5 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800">
+                  {/* 6-Digit OTP Code Box */}
+                  <div className="p-3.5 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5">
                     <div className="flex items-center justify-between">
                       <label className="font-extrabold text-slate-800 dark:text-slate-200">
-                        Enter 6-Digit Code Received *
+                        Enter 6-Digit Code *
                       </label>
                       <div className="flex items-center gap-1 text-[10px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
                         <Clock className="w-3 h-3" />
@@ -1481,23 +1137,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value.replace(/[^0-9]/g, ''))}
                       placeholder="• • • • • •"
-                      className="w-full py-2.5 px-3 bg-white dark:bg-slate-900 border-2 border-indigo-500/50 rounded-xl text-center text-2xl font-mono font-black tracking-[0.35em] text-indigo-600 dark:text-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full py-2.5 px-3 bg-white dark:bg-slate-900 border-2 border-indigo-500 rounded-xl text-center text-2xl font-mono font-black tracking-[0.35em] text-indigo-600 dark:text-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
 
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-[10px] text-slate-400">Code sent to: <strong className="text-slate-600 dark:text-slate-300">{forgotEmail}</strong></span>
+                      <span className="text-[10px] text-slate-400">Code delivered to: {forgotEmail}</span>
                       <button
                         type="button"
                         onClick={handleResendCode}
                         disabled={resendCooldown > 0}
-                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50 disabled:no-underline"
+                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
                       >
-                        {resendCooldown > 0 ? `Resend code (${resendCooldown}s)` : 'Resend Code to Email'}
+                        {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend Code'}
                       </button>
                     </div>
                   </div>
 
-                  {/* New Password & Confirm */}
                   <div className="space-y-1">
                     <label className="font-bold text-slate-700 dark:text-slate-300">New Password *</label>
                     <div className="relative">
@@ -1513,7 +1168,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowResetPassword(!showResetPassword)}
-                        className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
                       >
                         {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -1535,47 +1190,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowResetConfirm(!showResetConfirm)}
-                        className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
                       >
                         {showResetConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
-                  {/* Live Password Policy Meter */}
-                  {resetNewPassword.length > 0 && (
-                    <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-bold">
-                        <span className="text-slate-500">New Password Policy Score:</span>
-                        <span className={resetPassValidation.score >= 80 ? 'text-emerald-500' : 'text-amber-500'}>
-                          {resetPassValidation.score}% ({resetPassValidation.score >= 80 ? 'Strong' : 'Needs Requirements'})
-                        </span>
-                      </div>
-                      <div className="w-full h-1 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            resetPassValidation.score <= 40 ? 'bg-rose-500' : resetPassValidation.score <= 80 ? 'bg-amber-500' : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${resetPassValidation.score}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
                   <button
                     type="submit"
-                    disabled={isResetting || !resetPassValidation.isValid || resetCode.length < 6}
-                    className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
+                    disabled={isResetting || resetCode.length < 6}
+                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {isResetting ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Verifying OTP & Updating Password...</span>
+                        <span>Verifying & Resetting...</span>
                       </>
                     ) : (
                       <>
                         <KeyRound className="w-4 h-4" />
-                        <span>Verify 6-Digit Code & Auto Sign In</span>
+                        <span>Reset Password & Sign In</span>
                       </>
                     )}
                   </button>
@@ -1595,145 +1230,103 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
-          {/* ================= MODE: USER PROFILE & DASHBOARD ================= */}
+          {/* ================= 4. AUTHENTICATED PROFILE MODE ================= */}
           {currentUser && (
-            <div className="space-y-5">
-              
-              {/* User Identity Card */}
-              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 relative overflow-hidden space-y-4">
-                <div className="flex items-center gap-4">
-                  <div className="relative group shrink-0">
-                    <img
-                      src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop'}
-                      alt={currentUser.fullName}
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-indigo-500/40 shadow-md"
-                    />
-                    <button
-                      onClick={() => avatarInputRef.current?.click()}
-                      className="absolute inset-0 bg-slate-900/60 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
-                      title="Upload Avatar Image"
-                    >
-                      <Camera className="w-5 h-5" />
-                    </button>
-                    <input
-                      type="file"
-                      ref={avatarInputRef}
-                      onChange={handleAvatarUpload}
-                      accept="image/*"
-                      className="hidden"
-                    />
-                  </div>
-
-                  <div className="space-y-1 min-w-0">
+            <div className="space-y-4">
+              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
+                    alt={currentUser.fullName}
+                    className="w-12 h-12 rounded-xl object-cover border-2 border-indigo-500/30 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-black text-slate-900 dark:text-white truncate">{currentUser.fullName}</h3>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase shrink-0 ${
-                        currentUser.role === 'admin' || currentUser.platformRole === 'super_admin'
-                          ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">{currentUser.fullName}</h3>
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                        ['super_admin', 'admin'].includes(currentUser.platformRole || currentUser.role)
+                          ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
                           : currentUser.role === 'staff'
-                          ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                          : currentUser.role === 'reseller'
-                          ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/30'
-                          : 'bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                          ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                          : 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
                       }`}>
                         {currentUser.platformRole || currentUser.role}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">{currentUser.email}</p>
-                    <p className="text-[11px] text-slate-400">{currentUser.companyName || 'Individual Account'}</p>
                   </div>
                 </div>
 
-                {/* CONNECTED IDENTITIES */}
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    Connected Authentication Identities
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="flex items-center gap-1.5 text-slate-500">
+                    {currentUser.authProvider === 'google' ? (
+                      <>
                         <GoogleSvgIcon />
-                        <span className="font-bold text-slate-800 dark:text-slate-200">Google OAuth</span>
-                      </div>
-                      <span className="text-[10px] font-extrabold text-emerald-500 flex items-center gap-1">
-                        <CheckCheck className="w-3 h-3" /> Connected
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Lock className="w-3.5 h-3.5 text-indigo-500" />
-                        <span className="font-bold text-slate-800 dark:text-slate-200">Password Auth</span>
-                      </div>
-                      <span className="text-[10px] font-extrabold text-emerald-500 flex items-center gap-1">
-                        <CheckCheck className="w-3 h-3" /> Active
-                      </span>
-                    </div>
+                        <span className="font-bold">Google SSO Account</span>
+                      </>
+                    ) : (
+                      <>
+                        <Shield className="w-3.5 h-3.5 text-indigo-500" />
+                        <span className="font-bold">Email & Password Auth</span>
+                      </>
+                    )}
                   </div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-500">
+                    Active Session
+                  </span>
                 </div>
 
-                {/* WALLET & FUNDS BOX */}
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-sm">
-                  <div className="space-y-0.5">
-                    <span className="text-[10px] font-extrabold uppercase text-slate-400 flex items-center gap-1">
-                      <Wallet className="w-3.5 h-3.5 text-emerald-500" />
-                      Client Pre-paid Wallet Balance
+                {/* Pre-paid Wallet Balance Box */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                      <Wallet className="w-3 h-3 text-emerald-500" />
+                      Wallet Balance
                     </span>
-                    <div className="text-xl font-black text-slate-900 dark:text-white">
-                      {currency === 'GHS' ? `GH₵ ${currentUser.walletBalanceGhs.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : `$ ${currentUser.walletBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+                    <div className="text-lg font-black text-slate-900 dark:text-white">
+                      {currency === 'GHS'
+                        ? `GH₵ ${(currentUser.walletBalanceGhs || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                        : `$ ${(currentUser.walletBalanceUsd || 0).toFixed(2)} USD`}
                     </div>
                   </div>
 
                   <button
-                    onClick={() => setIsTopUpOpen(true)}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                    onClick={() => setIsTopUpOpen(!isTopUpOpen)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-lg transition-all flex items-center gap-1"
                   >
-                    <PlusCircle className="w-4 h-4" />
-                    <span>Top Up Wallet</span>
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    <span>Top Up</span>
                   </button>
                 </div>
+
+                {isTopUpOpen && (
+                  <div className="p-3 bg-emerald-950/20 border border-emerald-500/30 rounded-xl space-y-2 text-xs">
+                    {topUpSuccess ? (
+                      <p className="text-emerald-400 font-bold text-center">✓ Balance credited successfully!</p>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <span className="absolute left-2.5 top-2 font-bold text-slate-400 text-xs">GH₵</span>
+                          <input
+                            type="number"
+                            value={topUpAmountGhs}
+                            onChange={(e) => setTopUpAmountGhs(Number(e.target.value))}
+                            className="w-full pl-10 pr-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white font-bold text-xs"
+                          />
+                        </div>
+                        <button
+                          onClick={handleTopUpSubmit}
+                          className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-lg transition-all"
+                        >
+                          Confirm
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* TOP UP MODAL OVERLAY */}
-              {isTopUpOpen && (
-                <div className="p-4 bg-emerald-950/30 border border-emerald-500/30 rounded-2xl space-y-3 text-xs animate-in fade-in">
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-emerald-300 flex items-center gap-1.5">
-                      <Wallet className="w-4 h-4" />
-                      Simulate Wallet Deposit (Instant Credit)
-                    </span>
-                    <button onClick={() => setIsTopUpOpen(false)} className="text-slate-400 hover:text-white">
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {topUpSuccess ? (
-                    <div className="p-3 bg-emerald-500/20 text-emerald-300 rounded-xl font-bold text-center">
-                      ✓ Deposit credited successfully! Balance updated.
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-3 top-2.5 font-bold text-slate-400 text-xs">GH₵</span>
-                        <input
-                          type="number"
-                          value={topUpAmountGhs}
-                          onChange={(e) => setTopUpAmountGhs(Number(e.target.value))}
-                          className="w-full pl-12 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-bold text-xs"
-                        />
-                      </div>
-                      <button
-                        onClick={handleTopUpSubmit}
-                        className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl shadow transition-all"
-                      >
-                        Confirm Deposit
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* PRIMARY LAUNCH DASHBOARD BUTTON ACCORDING TO ROLE */}
+              {/* Portal Navigation Button */}
               <button
                 onClick={() => {
                   onClose();
@@ -1746,178 +1339,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     if (onNavigateToView) onNavigateToView('client_portal');
                   }
                 }}
-                className="w-full py-3.5 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-black text-xs rounded-2xl shadow-xl shadow-blue-600/30 transition-all flex items-center justify-center gap-2 transform hover:scale-[1.01]"
+                className="w-full py-3 px-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
               >
                 <LayoutGrid className="w-4 h-4" />
                 <span>
                   {['super_admin', 'admin'].includes(currentUser.platformRole || currentUser.role)
-                    ? 'Go to Admin IAM Control Center'
+                    ? 'Open Admin IAM Console'
                     : (currentUser.platformRole || currentUser.role) === 'staff'
-                    ? 'Go to Staff Operations Portal'
-                    : 'Go to Client Account Dashboard'}
+                    ? 'Open Staff Operations Portal'
+                    : 'Open Client Dashboard'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              {/* ZERO-TRUST SESSION SECURITY & SIGN OUT */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="p-3 bg-slate-100 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-800/80 flex items-start gap-2.5">
-                  <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div className="space-y-1 text-left flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-black text-slate-800 dark:text-slate-200">
-                        Zero-Trust Session Isolation Active
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                        TLS 1.3 / AES-256
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      Multi-account identity switching is strictly disabled by security policy. Your session token is cryptographically bound to your authenticated credentials.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-1">
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-                    <Lock className="w-3 h-3 text-slate-400" />
-                    <span>Active Session: <strong className="text-slate-600 dark:text-slate-300 font-mono">SEC-{currentUser.id.slice(-6).toUpperCase()}</strong></span>
-                  </div>
-
-                  <button
-                    onClick={handleLogout}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow-md shadow-rose-600/20 transition-all flex items-center gap-1.5 shrink-0"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
+              <div className="pt-2 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400">
+                  User ID: <code className="font-mono">{currentUser.id.slice(0, 14)}...</code>
+                </span>
+                <button
+                  onClick={handleLogout}
+                  className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs rounded-xl shadow transition-all flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
               </div>
-
             </div>
           )}
 
-          {/* ================= SECURITY RECOMMENDATIONS ACCORDION ================= */}
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setShowSecurityTips(!showSecurityTips)}
-              className="w-full flex items-center justify-between py-2 text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-            >
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
-                Security Hardening & Protection Protocols
-              </span>
-              <span>{showSecurityTips ? '▲ Hide' : '▼ View Protocols'}</span>
-            </button>
-
-            {showSecurityTips && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-[10px] text-slate-600 dark:text-slate-400 animate-in fade-in mt-1">
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-500 font-bold">1.</span>
-                  <p><strong>Mandatory Account Registration:</strong> Users must register with valid credentials before logging in. Blank, single-letter, or malformed accounts are rejected.</p>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-500 font-bold">2.</span>
-                  <p><strong>Anti-Brute Force Protection:</strong> 5 failed attempts trigger an automated progressive 60-second security lockout.</p>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-500 font-bold">3.</span>
-                  <p><strong>6-Digit Email OTP Password Recovery:</strong> Cryptographic single-use codes expiring in 15 minutes ensure only verified email owners can reset passwords.</p>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-500 font-bold">4.</span>
-                  <p><strong>Enterprise Password Complexity:</strong> Minimum 8 characters with uppercase, lowercase, numbers, and symbols enforced on registration and reset.</p>
-                </div>
-              </div>
-            )}
-          </div>
-
         </div>
-
       </div>
-
-      {/* DISPATCHED EMAIL INBOX PREVIEW MODAL (For Testing & Sandbox Verification) */}
-      {showEmailPreviewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 animate-in zoom-in-95">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-600/20 text-indigo-400 rounded-xl border border-indigo-500/30">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-white">Dispatched Email Inbox Preview</h3>
-                  <p className="text-[11px] text-slate-400">Authentic Branded Email Delivered to Recipient Inbox</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowEmailPreviewModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Recipient Details & Security Notice */}
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Recipient Inbox:</span>
-                  <span className="font-mono font-bold text-indigo-400">{forgotEmail || 'Client Email Address'}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Brand Template:</span>
-                  <span className="font-bold text-white">{emailTemplateEngine.getBranding().companyName}</span>
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-400 border-t border-slate-800/80 pt-2">
-                🔒 <strong>Security Policy:</strong> The 6-digit OTP code is never exposed on the front-end forgot password page. Customers receive this exact branded email in their inbox and type the 6 numbers to verify account ownership.
-              </p>
-            </div>
-
-            {/* Email Rendered Container */}
-            <div className="flex-1 overflow-y-auto bg-slate-950 border border-slate-800 rounded-2xl p-2 min-h-[350px]">
-              {(() => {
-                const mail = emailTemplateEngine.getLastDispatchedForEmail(forgotEmail) || 
-                             emailTemplateEngine.getOutbox().find(m => m.templateId === 'PASSWORD_RESET');
-                if (!mail) {
-                  return (
-                    <div className="h-48 flex flex-col items-center justify-center text-slate-500 text-xs space-y-2">
-                      <Mail className="w-8 h-8 text-slate-600" />
-                      <p>No dispatched email found yet for {forgotEmail}.</p>
-                    </div>
-                  );
-                }
-                return (
-                  <iframe
-                    title="Rendered Email Envelope"
-                    srcDoc={mail.renderedHtml}
-                    className="w-full h-[460px] rounded-xl bg-white border-0"
-                    sandbox="allow-same-origin"
-                  />
-                );
-              })()}
-            </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-slate-500">
-                Dispatched at: {emailTemplateEngine.getLastDispatchedForEmail(forgotEmail)?.sentAt ? new Date(emailTemplateEngine.getLastDispatchedForEmail(forgotEmail)!.sentAt).toLocaleTimeString() : 'Just now'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowEmailPreviewModal(false)}
-                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all"
-              >
-                Close Preview
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 };

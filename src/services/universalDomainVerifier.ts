@@ -139,7 +139,41 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
     return result;
   }
 
-  // 4. Query DNS-over-HTTPS (Cloudflare / Google)
+  // 4. Try local API server authoritative lookup first
+  try {
+    const apiRes = await fetchWithTimeout(
+      '/api/domains/check-availability',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: clean }),
+      },
+      2500
+    );
+    if (apiRes.ok) {
+      const data = await apiRes.json();
+      if (typeof data.isAvailable === 'boolean') {
+        const result: LiveDomainVerificationResult = {
+          domain: clean,
+          isAvailable: data.isAvailable,
+          isBrandRegistered: data.isBrandRegistered,
+          brandRegistrar: data.brandRegistrar,
+          registrar: data.registrar,
+          status: data.status || (data.isAvailable ? 'AVAILABLE FOR REGISTRATION' : 'REGISTERED'),
+          creationDate: data.creationDate,
+          expirationDate: data.expirationDate,
+          nameservers: data.nameservers,
+          authoritativeSource: 'API_SERVER',
+        };
+        verificationCache.set(clean, { result, timestamp: Date.now() });
+        return result;
+      }
+    }
+  } catch {
+    // Silently proceed to DNS-over-HTTPS
+  }
+
+  // 5. Query DNS-over-HTTPS (Cloudflare / Google)
   try {
     let dohResult = await queryDohCloudflare(clean, 'NS');
     if (!dohResult) {
@@ -228,13 +262,45 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
     console.warn(`DoH query skipped for ${clean}:`, dohErr);
   }
 
-  // 5. Default fallback: available for registration
+  // 6. Direct Browser RDAP Check before fallback
+  try {
+    const rdapRes = await fetchWithTimeout(`https://rdap.org/domain/${encodeURIComponent(clean)}`, {}, 3000);
+    if (rdapRes.ok) {
+      const rdapData = await rdapRes.json().catch(() => null);
+      const result: LiveDomainVerificationResult = {
+        domain: clean,
+        isAvailable: false,
+        isBrandRegistered: false,
+        registrar: rdapData?.entities?.[0]?.handle || 'Accredited Registrar (RDAP Registered)',
+        status: 'REGISTERED (Global RDAP Registry Confirmed)',
+        authoritativeSource: 'PUBLIC_RDAP',
+      };
+      verificationCache.set(clean, { result, timestamp: Date.now() });
+      return result;
+    } else if (rdapRes.status === 404) {
+      const result: LiveDomainVerificationResult = {
+        domain: clean,
+        isAvailable: true,
+        isBrandRegistered: false,
+        registrar: 'ApexDomain Enterprise (Ready to Register)',
+        status: 'AVAILABLE FOR REGISTRATION',
+        authoritativeSource: 'PUBLIC_RDAP',
+      };
+      verificationCache.set(clean, { result, timestamp: Date.now() });
+      return result;
+    }
+  } catch (rdapErr) {
+    console.warn(`RDAP fallback skipped for ${clean}:`, rdapErr);
+  }
+
+  // 7. Safe Default Fallback: If verification couldn't complete, do NOT assume available
   const fallbackResult: LiveDomainVerificationResult = {
     domain: clean,
-    isAvailable: true,
+    isAvailable: false,
+    unableToVerify: true,
     isBrandRegistered: false,
-    registrar: 'ApexDomain Enterprise (Ready to Register)',
-    status: 'AVAILABLE FOR REGISTRATION',
+    registrar: 'Registry Verification Pending',
+    status: 'UNABLE_TO_VERIFY',
     authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
   };
   verificationCache.set(clean, { result: fallbackResult, timestamp: Date.now() });

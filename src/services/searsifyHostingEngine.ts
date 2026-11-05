@@ -196,132 +196,9 @@ export const DEFAULT_PACKAGE_MAPPINGS: SearsifyHostingPackageMapping[] = [
   },
 ];
 
-export const INITIAL_SEARSIFY_JOBS: SearsifyProvisioningJob[] = [
-  {
-    id: 'sjob-100239',
-    idempotencyKey: 'idemp-ord-100239-entgh',
-    orderId: 'ORD-100239',
-    invoiceId: 'INV-100239',
-    customerId: 'user-cust-102',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@enterpriseghana.com',
-    domain: 'enterpriseghana.com',
-    packageName: 'Starter Hosting',
-    packageId: 'pkg-starter',
-    selectedServerId: 'whm-01',
-    selectedServerName: 'WHM-01 Ghana Core Enterprise',
-    selectedServerHostname: 'whm01.accra.searsify.cloud',
-    selectedServerLocation: 'Ghana (Accra MainOne DC)',
-    whmPackageName: 'searsify_starter_5gb',
-    cpanelUsername: 'enterpris',
-    cpanelUrl: 'https://whm01.accra.searsify.cloud:2083',
-    nameservers: ['ns1.searsify.cloud', 'ns2.searsify.cloud'],
-    status: 'provisioned',
-    currentStep: 'Provisioning Completed & Credentials Delivered',
-    steps: [
-      { name: 'Payment Verification', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24).toISOString(), details: 'Paystack verified (GH₵ 450.00)' },
-      { name: 'Smart Server Allocation', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 500).toISOString(), details: 'Allocated to WHM-01 (64% storage utilization, optimal latency)' },
-      { name: 'WHM API 1 Account Creation', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 1500).toISOString(), details: 'cPanel user enterpris created on WHM-01 with package searsify_starter_5gb' },
-      { name: 'DNS & Nameservers Configuration', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 2200).toISOString(), details: 'Assigned ns1.searsify.cloud & ns2.searsify.cloud' },
-      { name: 'Dispatch Welcome Credentials Email', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(), details: 'Credentials sent to kwame@enterpriseghana.com' }
-    ],
-    retryCount: 0,
-    maxRetries: 3,
-    welcomeEmailDispatched: true,
-    createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(),
-  },
-  {
-    id: 'sjob-100240',
-    idempotencyKey: 'idemp-ord-100240-accratech',
-    orderId: 'ORD-100240',
-    invoiceId: 'INV-100240',
-    customerId: 'user-cust-103',
-    customerName: 'Ama Osei',
-    customerEmail: 'ama@accratech.com',
-    domain: 'accratech.com',
-    packageName: 'Business Hosting',
-    packageId: 'pkg-business',
-    selectedServerId: 'whm-02',
-    selectedServerName: 'WHM-02 USA East Cloud Cluster',
-    selectedServerHostname: 'whm02.us-east.searsify.cloud',
-    selectedServerLocation: 'USA (Equinix NY4 Secaucus)',
-    whmPackageName: 'searsify_business_10gb',
-    cpanelUsername: 'accratech',
-    cpanelUrl: 'https://whm02.us-east.searsify.cloud:2083',
-    nameservers: ['ns1.searsify.cloud', 'ns2.searsify.cloud'],
-    status: 'provisioned',
-    currentStep: 'Provisioning Completed & Credentials Delivered',
-    steps: [
-      { name: 'Payment Verification', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 5).toISOString(), details: 'Paystack verified (GH₵ 850.00)' },
-      { name: 'Smart Server Allocation', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 5 + 400).toISOString(), details: 'Allocated to WHM-02 (High-capacity NVMe storage node)' },
-      { name: 'WHM API 1 Account Creation', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 5 + 1400).toISOString(), details: 'cPanel user accratech created with package searsify_business_10gb' },
-      { name: 'DNS & Nameservers Configuration', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 5 + 2100).toISOString(), details: 'Assigned ns1.searsify.cloud & ns2.searsify.cloud' },
-      { name: 'Dispatch Welcome Credentials Email', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 5 + 2800).toISOString(), details: 'Credentials sent to ama@accratech.com' }
-    ],
-    retryCount: 0,
-    maxRetries: 3,
-    welcomeEmailDispatched: true,
-    createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 5 + 2800).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 5 + 2800).toISOString(),
-  },
-];
+export const INITIAL_SEARSIFY_JOBS: SearsifyProvisioningJob[] = [];
+export const INITIAL_AUDIT_LOGS: SearsifyAuditLog[] = [];
 
-export const INITIAL_AUDIT_LOGS: SearsifyAuditLog[] = [
-  {
-    id: 'audit-01',
-    timestamp: new Date(Date.now() - 3600000 * 24).toISOString(),
-    action: 'PAYMENT_VERIFIED',
-    severity: 'success',
-    actor: 'Paystack Gateway',
-    jobId: 'sjob-100239',
-    domain: 'enterpriseghana.com',
-    details: 'Order ORD-100239 verified. GH₵ 450.00 received from kwame@enterpriseghana.com.',
-  },
-  {
-    id: 'audit-02',
-    timestamp: new Date(Date.now() - 3600000 * 24 + 500).toISOString(),
-    action: 'SERVER_SELECTED',
-    severity: 'info',
-    actor: 'SmartAllocationEngine',
-    jobId: 'sjob-100239',
-    serverId: 'whm-01',
-    domain: 'enterpriseghana.com',
-    details: 'Evaluated 3 servers via lowest_utilization. Selected WHM-01 (64% used, 180 GB available). WHM-03 bypassed (96% critical).',
-  },
-  {
-    id: 'audit-03',
-    timestamp: new Date(Date.now() - 3600000 * 24 + 1500).toISOString(),
-    action: 'WHM_ACCOUNT_CREATED',
-    severity: 'success',
-    actor: 'WhmHostingAdapter',
-    jobId: 'sjob-100239',
-    serverId: 'whm-01',
-    domain: 'enterpriseghana.com',
-    details: 'WHM API 1 createacct executed successfully. cPanel user: enterpris, Package: searsify_starter_5gb.',
-  },
-  {
-    id: 'audit-04',
-    timestamp: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(),
-    action: 'CREDENTIALS_DISPATCHED',
-    severity: 'info',
-    actor: 'SearsifyEmailSystem',
-    jobId: 'sjob-100239',
-    domain: 'enterpriseghana.com',
-    details: 'Branded hosting welcome email dispatched to kwame@enterpriseghana.com with secure access link.',
-  },
-  {
-    id: 'audit-05',
-    timestamp: new Date(Date.now() - 3600000 * 12).toISOString(),
-    action: 'CAPACITY_ALERT',
-    severity: 'critical',
-    actor: 'ResourceMonitoringEngine',
-    serverId: 'whm-03',
-    details: 'Searsify Server Alert: WHM-03 Europe High-Capacity Node has reached 96% storage utilization (Used: 480 GB / 500 GB). New provisioning avoided.',
-  },
-];
 
 // ==========================================
 // MODULAR HOSTING PROVIDER ADAPTER PATTERN
@@ -493,10 +370,12 @@ class SearsifyHostingEngine {
       this.packageMappings = pkgRaw ? JSON.parse(pkgRaw) : DEFAULT_PACKAGE_MAPPINGS;
 
       const jobsRaw = localStorage.getItem(STORAGE_JOBS_KEY);
-      this.jobs = jobsRaw ? JSON.parse(jobsRaw) : INITIAL_SEARSIFY_JOBS;
+      const parsedJobs = jobsRaw ? JSON.parse(jobsRaw) : [];
+      this.jobs = Array.isArray(parsedJobs) ? parsedJobs.filter((j: any) => !['sjob-100239', 'sjob-100240'].includes(j.id) && j.customerEmail !== 'kwame@enterpriseghana.com') : [];
 
       const auditRaw = localStorage.getItem(STORAGE_AUDIT_KEY);
-      this.auditLogs = auditRaw ? JSON.parse(auditRaw) : INITIAL_AUDIT_LOGS;
+      const parsedAudit = auditRaw ? JSON.parse(auditRaw) : [];
+      this.auditLogs = Array.isArray(parsedAudit) ? parsedAudit.filter((a: any) => !['audit-01', 'audit-02', 'audit-03', 'audit-04'].includes(a.id) && a.domain !== 'enterpriseghana.com') : [];
 
       const alertRaw = localStorage.getItem(STORAGE_ALERTS_KEY);
       this.capacityAlerts = alertRaw ? JSON.parse(alertRaw) : [];

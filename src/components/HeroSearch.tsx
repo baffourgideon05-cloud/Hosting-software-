@@ -65,12 +65,12 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
   
   const generatedSuggestions = cleanTerm
     ? [
-        { label: `${cleanTerm}.com`, type: 'Exact Match', badge: 'Popular', price: '$10.99' },
-        { label: `${cleanTerm}.io`, type: 'Tech Favorite', badge: 'SaaS Standard', price: '$32.99' },
-        { label: `${cleanTerm}.ai`, type: 'AI Trend', badge: 'Hot', price: '$69.99' },
-        { label: `${cleanTerm}.app`, type: 'Secure HTTPS', badge: 'Google TLD', price: '$14.99' },
-        { label: `get${cleanTerm}.com`, type: 'Prefix Alternative', badge: 'Brandable', price: '$10.99' },
-        { label: `${cleanTerm}hq.com`, type: 'Suffix Alternative', badge: 'High Converting', price: '$10.99' },
+        { label: `${cleanTerm}.com`, type: 'Global Standard', badge: 'Popular', price: '$10.99' },
+        { label: `${cleanTerm}.com.gh`, type: 'Ghana Business', badge: 'Local Authority', price: 'GH₵ 120.00' },
+        { label: `${cleanTerm}.gh`, type: 'Official Ghana', badge: 'Premium ccTLD', price: 'GH₵ 220.00' },
+        { label: `${cleanTerm}.ai`, type: 'AI & Next-Gen', badge: 'Hot', price: '$69.99' },
+        { label: `${cleanTerm}.io`, type: 'Tech & SaaS', badge: 'Developer', price: '$32.99' },
+        { label: `${cleanTerm}.store`, type: 'E-Commerce', badge: 'Online Retail', price: '$4.99' },
       ]
     : [];
 

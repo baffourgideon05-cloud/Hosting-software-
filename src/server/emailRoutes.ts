@@ -1,15 +1,19 @@
 import express from 'express';
+import { requireRoles } from './security/apiSecurity.js';
 import { 
   sendRealEmail, 
   getEmailConfig, 
   updateEmailConfig, 
-  testSmtpConnection, 
-  getEmailLogs 
+  testEmailConnection, 
+  getEmailLogs,
+  getInternalMessagesForClient,
+  markInternalMessageRead,
+  recordInternalClientMessage
 } from './emailService.js';
 
 export const emailRouter = express.Router();
 
-// Get current SMTP Configuration (with password masked)
+// 1. Get current Email Configuration (Brevo API key & password masked)
 emailRouter.get('/config', (req, res) => {
   try {
     const config = getEmailConfig();
@@ -22,12 +26,29 @@ emailRouter.get('/config', (req, res) => {
   }
 });
 
-// Update SMTP Configuration
-emailRouter.post('/config', async (req, res) => {
+// 2. Update Email / Brevo Configuration
+emailRouter.post('/config', requireRoles(['super_admin', 'administrator']), async (req, res) => {
   try {
-    const { host, port, secure, user, pass, fromName, fromEmail, replyTo, provider } = req.body;
+    const { 
+      provider, 
+      brevoApiKey, 
+      brevoSenderName, 
+      brevoSenderEmail,
+      host, 
+      port, 
+      secure, 
+      user, 
+      pass, 
+      fromName, 
+      fromEmail, 
+      replyTo 
+    } = req.body;
     
     const result = updateEmailConfig({
+      provider: provider || 'brevo_api',
+      brevoApiKey: brevoApiKey !== undefined ? String(brevoApiKey).trim() : undefined,
+      brevoSenderName: brevoSenderName ? String(brevoSenderName).trim() : undefined,
+      brevoSenderEmail: brevoSenderEmail ? String(brevoSenderEmail).trim() : undefined,
       host: host ? String(host).trim() : undefined,
       port: port ? parseInt(String(port), 10) : undefined,
       secure: typeof secure === 'boolean' ? secure : undefined,
@@ -36,12 +57,11 @@ emailRouter.post('/config', async (req, res) => {
       fromName: fromName ? String(fromName).trim() : undefined,
       fromEmail: fromEmail ? String(fromEmail).trim() : undefined,
       replyTo: replyTo ? String(replyTo).trim() : undefined,
-      provider: provider || 'custom',
     });
 
     res.json({
       success: true,
-      message: 'SMTP settings updated successfully',
+      message: 'Email & Brevo settings updated successfully',
       config: result.config,
     });
   } catch (err: any) {
@@ -49,10 +69,22 @@ emailRouter.post('/config', async (req, res) => {
   }
 });
 
-// Dispatch a Real Email
+// 3. Dispatch an Email via Brevo API / SMTP and persist in Internal Notification Vault
 emailRouter.post('/send', async (req, res) => {
   try {
-    const { to, subject, html, text, fromName, fromEmail, replyTo, category } = req.body;
+    const { 
+      to, 
+      recipientName, 
+      subject, 
+      html, 
+      text, 
+      fromName, 
+      fromEmail, 
+      replyTo, 
+      category,
+      downloadableDocType,
+      downloadableDocData 
+    } = req.body;
 
     if (!to || !subject || !html) {
       return res.status(400).json({ 
@@ -62,29 +94,29 @@ emailRouter.post('/send', async (req, res) => {
 
     const result = await sendRealEmail({
       to: String(to).trim(),
+      recipientName: recipientName ? String(recipientName).trim() : undefined,
       subject: String(subject).trim(),
       html: String(html),
       text: text ? String(text) : undefined,
       fromName: fromName ? String(fromName).trim() : undefined,
       fromEmail: fromEmail ? String(fromEmail).trim() : undefined,
       replyTo: replyTo ? String(replyTo).trim() : undefined,
-      category: category ? String(category) : 'transactional',
+      category: category || 'general',
+      downloadableDocType,
+      downloadableDocData
     });
-
-    if (!result.success) {
-      return res.status(200).json({
-        success: false,
-        warning: result.error,
-        message: 'Email processed by application. Note: Real SMTP delivery requires saving an active SMTP password.',
-        error: result.error,
-      });
-    }
 
     res.json({
       success: true,
-      message: `Email successfully delivered to ${to}`,
+      deliveryMethod: result.deliveryMethod,
       messageId: result.messageId,
-      response: result.response,
+      internalMessageId: result.internalMessageId,
+      error: result.error,
+      message: result.deliveryMethod === 'brevo_api'
+        ? `Delivered via Brevo Live REST API to ${to} and saved to customer portal.`
+        : result.deliveryMethod === 'smtp'
+        ? `Delivered via SMTP relay to ${to} and saved to customer portal.`
+        : `Stored in Customer In-Website Notification Vault${result.error ? `: ${result.error}` : ' (external email not yet configured).'}`
     });
   } catch (err: any) {
     console.error('Email send error:', err);
@@ -92,36 +124,59 @@ emailRouter.post('/send', async (req, res) => {
   }
 });
 
-// Test SMTP Connection & Send Test Email to specified address
+// 4. Test Brevo API / SMTP Connection & send sample email
 emailRouter.post('/test-connection', async (req, res) => {
   try {
     const { testRecipient, customConfig } = req.body;
 
-    // If custom config provided, temporarily update before testing
-    if (customConfig) {
-      updateEmailConfig(customConfig);
+    if (!testRecipient) {
+      return res.status(400).json({ error: 'Test recipient email is required.' });
     }
 
-    const result = await testSmtpConnection(testRecipient);
+    const result = await testEmailConnection(String(testRecipient).trim(), customConfig);
     res.json(result);
   } catch (err: any) {
     res.status(500).json({
       success: false,
-      message: `Test connection error: ${err.message || 'Unknown network error'}`,
+      message: err.message || 'Error occurred while testing email connection',
     });
   }
 });
 
-// Get Server-Side Email Delivery Logs
-emailRouter.get('/logs', (req, res) => {
+// 5. Get Email Dispatch Logs
+emailRouter.get('/logs', requireRoles(['super_admin', 'administrator', 'staff']), (req, res) => {
   try {
     const logs = getEmailLogs();
     res.json({
       success: true,
-      total: logs.length,
       logs,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to fetch email logs' });
+  }
+});
+
+// 6. INTERNAL IN-WEBSITE NOTIFICATIONS & RECEIPTS (Customer Access Area)
+emailRouter.get('/internal-messages', (req, res) => {
+  try {
+    const email = req.query.email as string | undefined;
+    const messages = getInternalMessagesForClient(email);
+    res.json({
+      success: true,
+      messages
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to fetch internal messages' });
+  }
+});
+
+// 7. Mark internal message as read
+emailRouter.post('/internal-messages/:id/read', (req, res) => {
+  try {
+    const { id } = req.params;
+    const ok = markInternalMessageRead(id);
+    res.json({ success: ok });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to mark message read' });
   }
 });

@@ -63,3 +63,7 @@ export { ClientInboundTransfersView } from './ClientInboundTransfersView';
 export { AdminCustomDomainManager } from './AdminCustomDomainManager';
 export { DomainTransferModal } from './DomainTransferModal';
 export { SmartDropdown } from './SmartDropdown';
+export { SeoSystemDashboard } from './SeoSystemDashboard';
+export { PrivacyPolicyView } from './PrivacyPolicyView';
+export { AdminSecurityCommandCenter } from './AdminSecurityCommandCenter';
+export { DomainBrokerModal } from './DomainBrokerModal';

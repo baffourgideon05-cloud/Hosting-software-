@@ -325,6 +325,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       color: 'text-amber-600 bg-amber-50 dark:bg-amber-950/80',
       action: () => handleNavigate('faq'),
     },
+    {
+      id: 'privacy',
+      title: 'Privacy Policy & Act 843',
+      subtitle: 'Data protection charter, GDPR compliance, WHOIS privacy & DPO',
+      icon: ShieldCheck,
+      badge: 'Legal',
+      color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/80',
+      action: () => handleNavigate('privacy'),
+    },
   ];
 
   const adminPagesList = [
@@ -410,6 +419,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       action: () => handleNavigate('staff_portal', true),
     },
     {
+      id: 'security_center',
+      title: 'Security Command Center (SOC)',
+      subtitle: 'Central security status, WAF, rate limits, brute-force, active sessions & audits',
+      icon: ShieldAlert,
+      badge: 'SOC & WAF',
+      color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/80',
+      action: () => handleNavigate('security_center', true),
+    },
+    {
       id: 'admin_iam',
       title: 'Admin IAM & Staff Access',
       subtitle: 'Manage RBAC permissions, invite staff & audit security logs',
@@ -417,6 +435,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: 'Admin IAM',
       color: 'text-purple-600 bg-purple-50 dark:bg-purple-950/80',
       action: () => handleNavigate('admin_iam', true),
+    },
+    {
+      id: 'admin_seo',
+      title: 'Search Engine Optimization (SEO) & XML Sitemaps',
+      subtitle: 'Google Search Console verification, XML sitemaps, SERP rankings & AI keyword optimizer',
+      icon: Sparkles,
+      badge: 'Rank #1',
+      color: 'text-cyan-600 bg-cyan-50 dark:bg-cyan-950/80',
+      action: () => handleNavigate('seo_system', true),
     },
     {
       id: 'settings',

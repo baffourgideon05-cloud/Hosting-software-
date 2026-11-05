@@ -114,17 +114,6 @@ class NotificationEngine {
         message: 'Google Identity baffourgideon05@gmail.com verified as Chief Super Administrator.',
         timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
         isRead: true,
-      },
-      {
-        id: 'notif-3',
-        userId: 'user-cust-102',
-        category: 'domain',
-        title: 'Domain Registration Successful',
-        message: 'Your domain enterpriseghana.com is active with DNSSEC and Whois privacy.',
-        timestamp: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-        isRead: false,
-        actionUrl: 'management',
-        actionLabel: 'Manage DNS'
       }
     ];
   }

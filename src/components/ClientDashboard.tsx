@@ -40,7 +40,8 @@ import {
   Lock,
   ChevronRight,
   AlertCircle,
-  Ban
+  Ban,
+  Inbox
 } from 'lucide-react';
 import { 
   RegisteredDomain, 
@@ -60,6 +61,9 @@ import { CpanelDashboardView } from './cpanel/CpanelDashboardView';
 import { ClientInboundTransfersView } from './ClientInboundTransfersView';
 import { DomainTransferModal } from './DomainTransferModal';
 import { SmartDropdown } from './SmartDropdown';
+import { SecurityCenter } from './SecurityCenter';
+import { CustomerSecurityCenter } from './CustomerSecurityCenter';
+import { ClientNotificationVault } from './ClientNotificationVault';
 
 interface ClientDashboardProps {
   registeredDomains: RegisteredDomain[];
@@ -126,8 +130,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const siteName = currentSettings.general?.siteName || 'Celoxa Ghana';
 
   // State Management
-  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'cpanel' | 'transfers'>(
-    initialTab === 'services' || initialTab === 'invoices' || initialTab === 'transfers' ? initialTab : 'dashboard'
+  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'cpanel' | 'transfers' | 'security' | 'notifications'>(
+    initialTab === 'services' || initialTab === 'invoices' || initialTab === 'transfers' || initialTab === 'security' ? initialTab : 'dashboard'
   );
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [selectedCpanelService, setSelectedCpanelService] = useState<HostingService | null>(null);
@@ -696,6 +700,32 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             </SmartDropdown>
 
 
+            {/* Account Security & 2FA Button */}
+            <button
+              onClick={() => setActiveSubView('security')}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                activeSubView === 'security'
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-rose-500/20'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-rose-500" />
+              <span>Security & MFA</span>
+            </button>
+
+            {/* In-Website Messages & Brevo Delivery Notifications Button */}
+            <button
+              onClick={() => setActiveSubView('notifications')}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${
+                activeSubView === 'notifications'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5 text-blue-500" />
+              <span>Messages & Receipts</span>
+            </button>
+
             {/* Direct Open Ticket Action Button */}
             <button
               onClick={() => setIsSupportDeskModalOpen(true)}
@@ -708,8 +738,32 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           </div>
         </div>
 
-        {/* Sub-View Switching: cPanel View, Services View, Invoices View, or Main Dashboard View */}
-        {activeSubView === 'cpanel' && selectedCpanelService ? (
+        {/* Sub-View Switching: Notifications, Security View, cPanel View, Services View, Invoices View, or Main Dashboard View */}
+        {activeSubView === 'notifications' ? (
+          <div className="space-y-4">
+            <button
+              onClick={() => setActiveSubView('dashboard')}
+              className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm"
+            >
+              <span>← Back to Account Dashboard</span>
+            </button>
+            <ClientNotificationVault
+              customerEmail={user.email}
+              customerName={user.fullName}
+              onNavigateSubView={(view: any) => setActiveSubView(view)}
+            />
+          </div>
+        ) : activeSubView === 'security' ? (
+          <div className="space-y-4">
+            <button
+              onClick={() => setActiveSubView('dashboard')}
+              className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm"
+            >
+              <span>← Back to Account Dashboard</span>
+            </button>
+            <CustomerSecurityCenter />
+          </div>
+        ) : activeSubView === 'cpanel' && selectedCpanelService ? (
           <CpanelDashboardView
             service={selectedCpanelService}
             onBack={() => {
@@ -940,6 +994,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
                   <span>Register a New Domain</span>
+                </button>
+                <button
+                  onClick={() => setActiveSubView('security')}
+                  className="w-full text-left py-1 text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-2"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                  <span>Account Security & 2FA</span>
                 </button>
                 <button
                   onClick={() => {

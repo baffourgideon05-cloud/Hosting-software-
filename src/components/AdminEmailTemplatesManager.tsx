@@ -23,11 +23,15 @@ import {
   Trash2,
   ArrowRight,
   ShieldCheck,
-  Megaphone
+  Megaphone,
+  Download,
+  Inbox,
+  Key
 } from 'lucide-react';
 import { EmailTemplate, EmailBrandingConfig, EmailOutboxRecord, EmailTemplateId } from '../types';
 import { emailTemplateEngine, DEFAULT_TEMPLATES, BRAND_PRESETS, BrandPresetOption } from '../services/emailTemplateEngine';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
+import { generatePrintablePdfDocument } from '../services/clientDocumentGenerator';
 
 export const AdminEmailTemplatesManager: React.FC = () => {
   const [templates, setTemplates] = useState<EmailTemplate[]>(() => emailTemplateEngine.getTemplates());
@@ -36,23 +40,26 @@ export const AdminEmailTemplatesManager: React.FC = () => {
   const [users, setUsers] = useState<SystemUser[]>(() => systemDatabase.getUsers());
   
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplate | null>(templates[0] || null);
-  const [activeTab, setActiveTab] = useState<'templates' | 'compose' | 'smtp' | 'branding' | 'outbox'>('templates');
+  const [activeTab, setActiveTab] = useState<'templates' | 'compose' | 'smtp' | 'branding' | 'outbox' | 'vault'>('templates');
   const [isEditing, setIsEditing] = useState(false);
   const [editSubject, setEditSubject] = useState('');
   const [editBody, setEditBody] = useState('');
   const [brandPreviewTemplate, setBrandPreviewTemplate] = useState<EmailTemplateId>('PASSWORD_RESET');
 
-  // --- SMTP GATEWAY CONFIGURATION STATE ---
+  // --- BREVO & SMTP GATEWAY CONFIGURATION STATE ---
   const [smtpConfig, setSmtpConfig] = useState({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
+    host: 'smtp-relay.brevo.com',
+    port: 587,
+    secure: false,
     user: 'baffourgideon05@gmail.com',
     pass: '',
     fromName: 'Celoxa Ghana Cloud & Domain Registry',
     fromEmail: 'baffourgideon05@gmail.com',
     replyTo: 'support@celoxaghana.online',
-    provider: 'gmail' as 'gmail' | 'sendgrid' | 'brevo' | 'mailgun' | 'custom'
+    provider: 'brevo_api' as 'brevo_api' | 'brevo_smtp' | 'gmail' | 'sendgrid' | 'mailgun' | 'custom',
+    brevoApiKey: '',
+    brevoSenderName: 'Celoxa Ghana Cloud Systems',
+    brevoSenderEmail: 'notifications@celoxaghana.online',
   });
   const [smtpStatus, setSmtpStatus] = useState<any>(null);
   const [smtpLoading, setSmtpLoading] = useState(false);
@@ -62,6 +69,12 @@ export const AdminEmailTemplatesManager: React.FC = () => {
   const [testSmtpLoading, setTestSmtpLoading] = useState(false);
   const [testSmtpResult, setTestSmtpResult] = useState<any>(null);
   const [serverEmailLogs, setServerEmailLogs] = useState<any[]>([]);
+
+  // --- IN-WEBSITE NOTIFICATION VAULT ADMIN AUDIT ---
+  const [vaultMessages, setVaultMessages] = useState<any[]>([]);
+  const [vaultLoading, setVaultLoading] = useState(false);
+  const [selectedVaultItem, setSelectedVaultItem] = useState<any | null>(null);
+  const [vaultCategoryFilter, setVaultCategoryFilter] = useState<string>('all');
   
   // Preview Variables for Automated Template Sandbox
   const [previewVars, setPreviewVars] = useState<Record<string, string>>({
@@ -201,6 +214,8 @@ export const AdminEmailTemplatesManager: React.FC = () => {
             fromEmail: data.config.fromEmail || prev.fromEmail,
             replyTo: data.config.replyTo || prev.replyTo,
             provider: data.config.provider || prev.provider,
+            brevoSenderName: data.config.brevoSenderName || prev.brevoSenderName,
+            brevoSenderEmail: data.config.brevoSenderEmail || prev.brevoSenderEmail,
           }));
         }
       }
@@ -225,27 +240,57 @@ export const AdminEmailTemplatesManager: React.FC = () => {
     }
   };
 
+  const fetchVaultMessages = async () => {
+    setVaultLoading(true);
+    try {
+      const res = await fetch('/api/email/internal-messages');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.messages) {
+          setVaultMessages(data.messages);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch internal vault messages:', e);
+    } finally {
+      setVaultLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchSmtpConfig();
     fetchServerLogs();
+    fetchVaultMessages();
   }, []);
 
-  const handleApplyPreset = (provider: 'gmail' | 'brevo' | 'sendgrid' | 'mailgun' | 'cpanel') => {
-    if (provider === 'gmail') {
+  const handleApplyPreset = (provider: 'brevo_api' | 'brevo_smtp' | 'gmail' | 'sendgrid' | 'mailgun' | 'cpanel') => {
+    if (provider === 'brevo_api') {
+      setSmtpConfig(prev => ({
+        ...prev,
+        provider: 'brevo_api',
+        brevoSenderName: 'Celoxa Ghana Cloud Systems',
+        brevoSenderEmail: prev.brevoSenderEmail || 'notifications@celoxaghana.online',
+      }));
+    } else if (provider === 'brevo_smtp') {
+      setSmtpConfig(prev => ({
+        ...prev,
+        host: 'smtp-relay.brevo.com',
+        port: 587,
+        secure: false,
+        user: '91f058001@smtp-brevo.com',
+        fromName: prev.fromName || 'Celoxa Ghana Cloud Systems',
+        fromEmail: 'baffourgideon05@gmail.com',
+        brevoSenderName: 'Celoxa Ghana Cloud Systems',
+        brevoSenderEmail: 'baffourgideon05@gmail.com',
+        provider: 'brevo_smtp',
+      }));
+    } else if (provider === 'gmail') {
       setSmtpConfig(prev => ({
         ...prev,
         host: 'smtp.gmail.com',
         port: 465,
         secure: true,
         provider: 'gmail',
-      }));
-    } else if (provider === 'brevo') {
-      setSmtpConfig(prev => ({
-        ...prev,
-        host: 'smtp-relay.brevo.com',
-        port: 587,
-        secure: false,
-        provider: 'brevo',
       }));
     } else if (provider === 'sendgrid') {
       setSmtpConfig(prev => ({
@@ -287,10 +332,10 @@ export const AdminEmailTemplatesManager: React.FC = () => {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setSmtpSaveMessage({ type: 'success', text: 'SMTP Gateway settings saved and active!' });
+        setSmtpSaveMessage({ type: 'success', text: 'Brevo API & SMTP Gateway settings saved and active!' });
         setSmtpStatus(data.config);
       } else {
-        setSmtpSaveMessage({ type: 'error', text: data.error || 'Failed to save SMTP settings.' });
+        setSmtpSaveMessage({ type: 'error', text: data.error || 'Failed to save email settings.' });
       }
     } catch (err: any) {
       setSmtpSaveMessage({ type: 'error', text: err?.message || 'Network communication error.' });
@@ -313,12 +358,13 @@ export const AdminEmailTemplatesManager: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           testRecipient: testSmtpEmail.trim(),
-          customConfig: smtpConfig.pass ? smtpConfig : undefined,
+          customConfig: (smtpConfig.pass || smtpConfig.brevoApiKey) ? smtpConfig : undefined,
         }),
       });
       const data = await res.json();
       setTestSmtpResult(data);
       fetchServerLogs();
+      fetchVaultMessages();
     } catch (err: any) {
       setTestSmtpResult({
         success: false,
@@ -500,12 +546,24 @@ export const AdminEmailTemplatesManager: React.FC = () => {
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
-              <span>SMTP Server Gateway</span>
-              {smtpStatus?.configured ? (
+              <span>Brevo API &amp; SMTP</span>
+              {smtpStatus?.hasBrevoApiKey || smtpStatus?.isConfigured ? (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               ) : (
                 <span className="w-2 h-2 rounded-full bg-amber-400" />
               )}
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('vault');
+                fetchVaultMessages();
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                activeTab === 'vault' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              <span>In-Website Vault ({vaultMessages.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('branding')}
@@ -974,55 +1032,63 @@ export const AdminEmailTemplatesManager: React.FC = () => {
         </div>
       )}
 
-      {/* TAB: SMTP GATEWAY CONFIGURATION */}
+      {/* TAB: BREVO API & SMTP GATEWAY CONFIGURATION */}
       {activeTab === 'smtp' && (
         <div className="space-y-6">
           {/* Status & Diagnostic Overview */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Card 1: Brevo API v3 Engine */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Gateway Status</span>
-                {smtpStatus?.configured ? (
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Brevo API Engine</span>
+                {smtpStatus?.hasBrevoApiKey || smtpConfig.brevoApiKey ? (
                   <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Real Delivery Ready</span>
+                    <span>Brevo API Connected</span>
                   </span>
                 ) : (
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    <span>Password Required</span>
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/30 flex items-center gap-1.5">
+                    <Key className="w-3.5 h-3.5" />
+                    <span>API Key Ready to Setup</span>
                   </span>
                 )}
               </div>
               <div className="pt-1">
-                <div className="text-lg font-black text-white flex items-center gap-2">
-                  <span>{smtpConfig.host || 'smtp.gmail.com'}</span>
-                  <span className="text-xs font-mono text-slate-400">:{smtpConfig.port}</span>
+                <div className="text-base font-black text-white flex items-center gap-2">
+                  <span className="text-blue-400 font-mono text-sm">POST</span>
+                  <span className="truncate">api.brevo.com/v3/smtp/email</span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Active Provider: <span className="text-rose-400 font-bold uppercase">{smtpConfig.provider || 'Custom'}</span>
+                  Provider Mode: <span className="text-rose-400 font-bold uppercase">{smtpConfig.provider.replace('_', ' ')}</span>
                 </p>
               </div>
             </div>
 
+            {/* Card 2: Sender Identity */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Sender Identity</span>
               <div className="pt-1">
-                <div className="text-sm font-bold text-white truncate">{smtpConfig.fromName}</div>
-                <div className="text-xs font-mono text-emerald-400 truncate mt-0.5">&lt;{smtpConfig.fromEmail || smtpConfig.user}&gt;</div>
+                <div className="text-sm font-bold text-white truncate">{smtpConfig.brevoSenderName || smtpConfig.fromName}</div>
+                <div className="text-xs font-mono text-emerald-400 truncate mt-0.5">&lt;{smtpConfig.brevoSenderEmail || smtpConfig.fromEmail}&gt;</div>
                 <div className="text-[11px] text-slate-500 mt-1">Reply-To: {smtpConfig.replyTo}</div>
               </div>
             </div>
 
+            {/* Card 3: Dual-Delivery & In-Website Vault */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Automated Dispatch</span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">In-Website Vault</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
+                  Dual-Dispatch Active
+                </span>
+              </div>
               <div className="pt-1">
                 <div className="text-sm font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-indigo-400" />
-                  <span>Real SMTP Node Transport</span>
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Guaranteed Client Fallback</span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  When users register or receive invoices, the system immediately dispatches real emails to their inboxes via nodemailer.
+                  Every invoice, receipt, and notification is archived inside the customer's portal with vector PDF download capabilities.
                 </p>
               </div>
             </div>
@@ -1035,10 +1101,13 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-black text-white flex items-center gap-2">
                     <Settings className="w-4 h-4 text-rose-500" />
-                    <span>SMTP Relay Server Settings</span>
+                    <span>Brevo (B-R-E-V-O) &amp; Outbound Gateway Settings</span>
                   </h2>
                   <button
-                    onClick={() => fetchSmtpConfig()}
+                    onClick={() => {
+                      fetchSmtpConfig();
+                      fetchServerLogs();
+                    }}
                     disabled={smtpLoading}
                     className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
                   >
@@ -1047,7 +1116,7 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Configure the outgoing mail server used by Celoxa Cloud to deliver real emails to client inboxes.
+                  Configure your live Brevo REST API system and SMTP relay for transactional emails, invoices, and client alerts.
                 </p>
               </div>
 
@@ -1059,6 +1128,28 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    onClick={() => handleApplyPreset('brevo_api')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                      smtpConfig.provider === 'brevo_api'
+                        ? 'bg-blue-600/30 text-blue-300 border-blue-500/60 shadow-lg shadow-blue-500/20'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span>⚡ Brevo Live REST API (Recommended)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPreset('brevo_smtp')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                      smtpConfig.provider === 'brevo_smtp'
+                        ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span>🔵 Brevo SMTP Relay (Port 587)</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleApplyPreset('gmail')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
                       smtpConfig.provider === 'gmail'
@@ -1067,17 +1158,6 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                     }`}
                   >
                     <span>🔴 Gmail SMTP (Port 465 SSL)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset('brevo')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
-                      smtpConfig.provider === 'brevo'
-                        ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <span>🔵 Brevo / Sendinblue</span>
                   </button>
                   <button
                     type="button"
@@ -1121,100 +1201,147 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                 </div>
               )}
 
-              <form onSubmit={handleSaveSmtpSettings} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-300 mb-1">SMTP Host</label>
-                    <input
-                      type="text"
-                      value={smtpConfig.host}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, host: e.target.value })}
-                      placeholder="smtp.gmail.com"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Port</label>
-                    <input
-                      type="number"
-                      value={smtpConfig.port}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, port: parseInt(e.target.value) || 465 })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-                  <input
-                    type="checkbox"
-                    id="smtpSecure"
-                    checked={smtpConfig.secure}
-                    onChange={(e) => setSmtpConfig({ ...smtpConfig, secure: e.target.checked })}
-                    className="w-4 h-4 text-rose-600 rounded bg-slate-900 border-slate-700"
-                  />
-                  <label htmlFor="smtpSecure" className="text-xs font-bold text-slate-300 cursor-pointer">
-                    Enable SSL / TLS Encryption (Recommended on Port 465)
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">SMTP Username / Email</label>
-                    <input
-                      type="text"
-                      value={smtpConfig.user}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, user: e.target.value })}
-                      placeholder="baffourgideon05@gmail.com"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
-                      required
-                    />
+              <form onSubmit={handleSaveSmtpSettings} className="space-y-5">
+                {/* 1. BREVO REST API CONFIGURATION SECTION */}
+                <div className="p-4 bg-blue-950/20 border border-blue-900/40 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Key className="w-4 h-4 text-blue-400" />
+                      <span className="text-xs font-black text-white uppercase tracking-wider">
+                        Brevo Live REST API System
+                      </span>
+                    </div>
+                    <a
+                      href="https://app.brevo.com/settings/keys/api"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1 underline"
+                    >
+                      <span>Get Brevo API Key</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1">
-                      SMTP Password / App Password
+                      Brevo API Key (Master v3 Key)
                     </label>
                     <input
                       type="password"
-                      value={smtpConfig.pass}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, pass: e.target.value })}
-                      placeholder={smtpStatus?.configured ? '•••••••••••••••• (Saved)' : 'Enter SMTP password or App Password'}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      value={smtpConfig.brevoApiKey}
+                      onChange={(e) => setSmtpConfig({ ...smtpConfig, brevoApiKey: e.target.value })}
+                      placeholder={smtpStatus?.hasBrevoApiKey ? (smtpStatus.maskedBrevoApiKey || '•••••••••••••••• (Saved in Server)') : 'xkeysib-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500 font-mono"
                     />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Connecting via Brevo REST API (<code className="text-blue-300">https://api.brevo.com/v3/smtp/email</code>) bypasses local port restrictions and guarantees direct delivery.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">Brevo Sender Name</label>
+                      <input
+                        type="text"
+                        value={smtpConfig.brevoSenderName}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, brevoSenderName: e.target.value })}
+                        placeholder="Celoxa Ghana Cloud Systems"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-bold text-slate-300">Brevo Verified Sender Email</label>
+                        <button
+                          type="button"
+                          onClick={() => setSmtpConfig({ ...smtpConfig, brevoSenderEmail: 'baffourgideon05@gmail.com' })}
+                          className="text-[10px] text-blue-400 hover:text-blue-300 font-bold underline"
+                        >
+                          Use baffourgideon05@gmail.com
+                        </button>
+                      </div>
+                      <input
+                        type="email"
+                        value={smtpConfig.brevoSenderEmail}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, brevoSenderEmail: e.target.value })}
+                        placeholder="baffourgideon05@gmail.com"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500 font-mono"
+                      />
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Must match an authorized sender in your Brevo account (e.g. <code className="text-slate-300">baffourgideon05@gmail.com</code> or your verified domain).
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="p-3 bg-indigo-950/30 border border-indigo-800/40 rounded-xl space-y-1">
-                  <span className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Gmail Tip for Real Delivery</span>
-                  </span>
-                  <p className="text-[11px] text-slate-400">
-                    If using Gmail (<code className="text-indigo-300">baffourgideon05@gmail.com</code>), generate a 16-character Google App Password in your Google Account (Security &gt; 2-Step Verification &gt; App Passwords) and paste it into the password field above.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Sender Display Name</label>
-                    <input
-                      type="text"
-                      value={smtpConfig.fromName}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, fromName: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500"
-                    />
+                {/* 2. SMTP RELAY SETTINGS (ALTERNATIVE / FALLBACK) */}
+                <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-300 uppercase tracking-wider">
+                      SMTP Relay Configuration (Brevo / Gmail / cPanel)
+                    </span>
+                    <span className="text-[10px] text-slate-500">Port 587 (STARTTLS) or 465 (SSL)</span>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Sender Email Address</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-slate-300 mb-1">SMTP Host</label>
+                      <input
+                        type="text"
+                        value={smtpConfig.host}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, host: e.target.value })}
+                        placeholder="smtp-relay.brevo.com"
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">Port</label>
+                      <input
+                        type="number"
+                        value={smtpConfig.port}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, port: parseInt(e.target.value) || 587 })}
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-slate-900 p-2.5 rounded-xl border border-slate-800">
                     <input
-                      type="email"
-                      value={smtpConfig.fromEmail}
-                      onChange={(e) => setSmtpConfig({ ...smtpConfig, fromEmail: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      type="checkbox"
+                      id="smtpSecure"
+                      checked={smtpConfig.secure}
+                      onChange={(e) => setSmtpConfig({ ...smtpConfig, secure: e.target.checked })}
+                      className="w-4 h-4 text-rose-600 rounded bg-slate-950 border-slate-700"
                     />
+                    <label htmlFor="smtpSecure" className="text-xs font-bold text-slate-300 cursor-pointer">
+                      Enable SSL / TLS Encryption (Check for Port 465, uncheck for Port 587 STARTTLS)
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">SMTP Username / Email</label>
+                      <input
+                        type="text"
+                        value={smtpConfig.user}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, user: e.target.value })}
+                        placeholder="baffourgideon05@gmail.com"
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        SMTP Password / Brevo SMTP Key
+                      </label>
+                      <input
+                        type="password"
+                        value={smtpConfig.pass}
+                        onChange={(e) => setSmtpConfig({ ...smtpConfig, pass: e.target.value })}
+                        placeholder={smtpStatus?.hasPassword ? '•••••••••••••••• (Saved)' : 'Enter SMTP password'}
+                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -1222,17 +1349,17 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                   <button
                     type="submit"
                     disabled={smtpSaving}
-                    className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-lg shadow-rose-600/30 transition-all flex items-center gap-2"
+                    className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-rose-600 hover:from-blue-500 hover:to-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-lg shadow-blue-600/30 transition-all flex items-center gap-2"
                   >
                     {smtpSaving ? (
                       <>
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        <span>Saving Settings...</span>
+                        <span>Saving Brevo &amp; SMTP Settings...</span>
                       </>
                     ) : (
                       <>
                         <Check className="w-3.5 h-3.5" />
-                        <span>Save SMTP Gateway Configuration</span>
+                        <span>Save Brevo API &amp; SMTP Configuration</span>
                       </>
                     )}
                   </button>
@@ -1245,25 +1372,25 @@ export const AdminEmailTemplatesManager: React.FC = () => {
               {/* Live Test Dispatcher */}
               <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
                 <div>
-                  <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider mb-1">
+                  <div className="flex items-center gap-2 text-blue-400 text-xs font-bold uppercase tracking-wider mb-1">
                     <Send className="w-3.5 h-3.5" />
-                    <span>Real Delivery Verification</span>
+                    <span>Live Brevo API &amp; Gateway Verification</span>
                   </div>
-                  <h3 className="text-sm font-black text-white">Send Real Test Email to Inbox</h3>
+                  <h3 className="text-sm font-black text-white">Send Live Test Email to Inbox</h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Triggers a live SMTP handshake and dispatches an authentic test email to check actual inbox reception.
+                    Dispatches a real verification message through Brevo API v3 or SMTP to check actual inbox delivery and archives it in the in-website vault.
                   </p>
                 </div>
 
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Destination Inbox Email</label>
+                    <label className="block text-xs font-bold text-slate-300 mb-1">Target Client Email</label>
                     <input
                       type="email"
                       value={testSmtpEmail}
                       onChange={(e) => setTestSmtpEmail(e.target.value)}
                       placeholder="baffourgideon05@gmail.com"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-rose-500 font-mono"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-blue-500 font-mono"
                     />
                   </div>
 
@@ -1271,17 +1398,17 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                     type="button"
                     onClick={handleExecuteLiveTestEmail}
                     disabled={testSmtpLoading}
-                    className="w-full py-3 bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-lg shadow-rose-600/20 transition-all flex items-center justify-center gap-2"
+                    className="w-full py-3 bg-gradient-to-r from-blue-600 to-rose-600 hover:from-blue-500 hover:to-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-lg shadow-blue-600/20 transition-all flex items-center justify-center gap-2"
                   >
                     {testSmtpLoading ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Connecting to SMTP &amp; Dispatching...</span>
+                        <span>Connecting to Brevo / Gateway &amp; Dispatching...</span>
                       </>
                     ) : (
                       <>
                         <Send className="w-4 h-4" />
-                        <span>Send Live Test Email to Inbox</span>
+                        <span>Send Live Test via Brevo / SMTP</span>
                       </>
                     )}
                   </button>
@@ -1304,6 +1431,12 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                       <span>{testSmtpResult.message}</span>
                     </div>
 
+                    {testSmtpResult.provider && (
+                      <div className="text-[11px] font-bold text-blue-300">
+                        Provider Used: {testSmtpResult.provider}
+                      </div>
+                    )}
+
                     {testSmtpResult.messageId && (
                       <div className="text-[11px] font-mono text-emerald-300/80 break-all bg-black/40 p-2 rounded-lg">
                         Message ID: {testSmtpResult.messageId}
@@ -1323,7 +1456,7 @@ export const AdminEmailTemplatesManager: React.FC = () => {
               <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-                    <Radio className="w-3.5 h-3.5 text-rose-400" />
+                    <Radio className="w-3.5 h-3.5 text-blue-400" />
                     <span>Real Delivery Audit Stream</span>
                   </h3>
                   <button
@@ -1334,33 +1467,69 @@ export const AdminEmailTemplatesManager: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
                   {serverEmailLogs.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-500 bg-slate-950/60 rounded-xl">
                       No real email deliveries logged yet. Send a test email or trigger an automated action.
                     </div>
                   ) : (
-                    serverEmailLogs.slice(0, 8).map((log, idx) => (
+                    serverEmailLogs.map((log, idx) => (
                       <div
                         key={idx}
-                        className="p-2.5 bg-slate-950/80 border border-slate-800/80 rounded-xl text-xs space-y-1"
+                        className={`p-3 bg-slate-950/90 border rounded-2xl text-xs space-y-1.5 transition-all ${
+                          log.status === 'delivered'
+                            ? 'border-emerald-800/40 hover:border-emerald-700/60'
+                            : log.status === 'failed'
+                            ? 'border-rose-800/60 bg-rose-950/20'
+                            : 'border-slate-800'
+                        }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-[11px] text-slate-400">{log.to}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] text-slate-300 font-bold truncate">
+                            {log.to}
+                          </span>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
                               log.status === 'delivered'
-                                ? 'bg-emerald-500/10 text-emerald-400'
-                                : 'bg-rose-500/10 text-rose-400'
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                : log.status === 'failed'
+                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
                             }`}
                           >
-                            {log.status}
+                            {log.status === 'delivered'
+                              ? '✓ Sent to Inbox'
+                              : log.status === 'failed'
+                              ? '✗ Delivery Failed'
+                              : 'Vault Only'}
                           </span>
                         </div>
-                        <div className="text-white font-medium truncate text-[11px]">{log.subject}</div>
-                        <div className="text-[10px] text-slate-500 font-mono">
-                          {new Date(log.timestamp).toLocaleTimeString()} · {log.provider || 'smtp'}
+
+                        <div className="text-white font-semibold text-xs leading-snug">
+                          {log.subject}
                         </div>
+
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5 border-t border-slate-800/60">
+                          <span className="font-mono">{new Date(log.timestamp).toLocaleTimeString()} · {log.providerUsed || 'Brevo API'}</span>
+                          {log.messageId && (
+                            <span className="font-mono text-emerald-400 text-[9px] truncate max-w-[140px]" title={log.messageId}>
+                              ID: {log.messageId.slice(0, 14)}...
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Exact Failure Reason Box */}
+                        {log.error && (
+                          <div className="mt-1.5 p-2 rounded-xl bg-rose-950/50 border border-rose-800/50 text-[11px] text-rose-200 space-y-1">
+                            <div className="flex items-start gap-1.5 font-bold text-rose-300">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>Reason Not Sent to Inbox:</span>
+                            </div>
+                            <p className="font-mono text-[10px] text-rose-300/90 break-words leading-relaxed pl-5">
+                              {log.error}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
@@ -1368,6 +1537,207 @@ export const AdminEmailTemplatesManager: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB: IN-WEBSITE CUSTOMER NOTIFICATION VAULT (ADMIN AUDIT) */}
+      {activeTab === 'vault' && (
+        <div className="space-y-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+              <div>
+                <div className="flex items-center gap-2 text-indigo-400 text-xs font-bold uppercase tracking-wider mb-1">
+                  <Inbox className="w-4 h-4" />
+                  <span>Internal Customer Vault &amp; Download Center</span>
+                </div>
+                <h2 className="text-base font-black text-white">In-Website Notification &amp; Receipt Records</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Archived client messages, billing receipts, order summaries, and cPanel setup details stored directly on the website for instant client access and PDF download.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={fetchVaultMessages}
+                  disabled={vaultLoading}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${vaultLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh Vault</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex flex-wrap gap-2 pt-4 pb-2">
+              {[
+                { id: 'all', label: 'All Archived Items' },
+                { id: 'invoice', label: 'Invoices' },
+                { id: 'receipt', label: 'Payment Receipts' },
+                { id: 'order', label: 'Orders' },
+                { id: 'hosting', label: 'Hosting & cPanel' },
+                { id: 'security', label: 'Security' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setVaultCategoryFilter(tab.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                    vaultCategoryFilter === tab.id
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Messages Table */}
+            <div className="mt-4 border border-slate-800 rounded-2xl overflow-hidden bg-slate-950">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-900/80 border-b border-slate-800 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
+                    <tr>
+                      <th className="py-3 px-4">Recipient</th>
+                      <th className="py-3 px-4">Subject &amp; Category</th>
+                      <th className="py-3 px-4">Dispatched At</th>
+                      <th className="py-3 px-4">Delivery State</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {vaultMessages
+                      .filter(m => vaultCategoryFilter === 'all' || m.category === vaultCategoryFilter)
+                      .length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-slate-500">
+                          No messages found in the in-website vault for this filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      vaultMessages
+                        .filter(m => vaultCategoryFilter === 'all' || m.category === vaultCategoryFilter)
+                        .map((msg) => (
+                          <tr key={msg.id} className="hover:bg-slate-900/50 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-white">{msg.recipientName || 'Client'}</div>
+                              <div className="text-[11px] font-mono text-slate-400">{msg.recipientEmail}</div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-200 truncate max-w-xs">{msg.subject}</div>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-slate-800 text-slate-300">
+                                  {msg.category}
+                                </span>
+                                {msg.downloadableDocType && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center gap-1">
+                                    <FileText className="w-2.5 h-2.5" />
+                                    <span>PDF Ready</span>
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-400 text-[11px]">
+                              {new Date(msg.dispatchedAt).toLocaleDateString('en-GB', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  msg.emailStatus === 'api_delivered' || msg.emailStatus === 'delivered'
+                                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-blue-500/10 text-blue-400 border border-blue-500/30'
+                                }`}
+                              >
+                                {msg.emailStatus === 'api_delivered' ? 'Brevo API Delivered' : msg.emailStatus}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  onClick={() => setSelectedVaultItem(msg)}
+                                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View</span>
+                                </button>
+                                {msg.downloadableDocType && msg.downloadableDocData && (
+                                  <button
+                                    onClick={() => generatePrintablePdfDocument(msg.downloadableDocType, msg.downloadableDocData)}
+                                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-all shadow-sm"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Download PDF</span>
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Modal to view inspected item */}
+          {selectedVaultItem && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+              <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-black text-white">{selectedVaultItem.subject}</h3>
+                    <div className="text-xs text-slate-400 mt-0.5">
+                      To: {selectedVaultItem.recipientName} &lt;{selectedVaultItem.recipientEmail}&gt;
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setSelectedVaultItem(null)}
+                    className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs">
+                  <div
+                    className="email-content-preview text-slate-200"
+                    dangerouslySetInnerHTML={{ __html: selectedVaultItem.htmlContent }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+                  <div className="text-[11px] text-slate-400">
+                    Dispatched: {new Date(selectedVaultItem.dispatchedAt).toLocaleString()}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {selectedVaultItem.downloadableDocType && selectedVaultItem.downloadableDocData && (
+                      <button
+                        onClick={() => generatePrintablePdfDocument(selectedVaultItem.downloadableDocType, selectedVaultItem.downloadableDocData)}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black flex items-center gap-2"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Download Official PDF Document</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedVaultItem(null)}
+                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

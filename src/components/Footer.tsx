@@ -97,6 +97,7 @@ export const Footer: React.FC<FooterProps> = ({
           <ul className="space-y-2 text-slate-400">
             <li><button onClick={() => onNavigate('blog')} className="hover:text-white transition-colors text-left">Blog & Tech Articles</button></li>
             <li><button onClick={() => onNavigate('faq')} className="hover:text-white transition-colors text-left">Frequently Asked Questions</button></li>
+            <li><button onClick={() => onNavigate('privacy')} className="hover:text-white transition-colors text-left font-semibold text-emerald-400">Privacy Policy &amp; Act 843</button></li>
             <li><button onClick={() => onNavigate('academy')} className="hover:text-white transition-colors text-left">Registrar Academy</button></li>
             <li><button onClick={() => onNavigate('hosting_packages')} className="hover:text-white transition-colors text-left">NVMe Web Hosting</button></li>
             <li><button onClick={() => onNavigate('client_portal')} className="hover:text-white transition-colors text-left">Client Support Portal</button></li>
@@ -122,8 +123,17 @@ export const Footer: React.FC<FooterProps> = ({
       </div>
 
       {/* Bottom Bar */}
-      <div className="border-t border-slate-900 py-6 text-center text-[11px] text-slate-600">
-        © {new Date().getFullYear()} {companyName}. All rights reserved. Cloud & Domain Infrastructure.
+      <div className="border-t border-slate-900 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
+        <div>
+          © {new Date().getFullYear()} {companyName}. All rights reserved. Cloud &amp; Domain Infrastructure.
+        </div>
+        <div className="flex items-center gap-4 text-slate-400">
+          <button onClick={() => onNavigate('privacy')} className="hover:text-white transition-colors">Privacy Policy</button>
+          <span>•</span>
+          <button onClick={() => onNavigate('privacy')} className="hover:text-white transition-colors">Data Protection (Act 843)</button>
+          <span>•</span>
+          <button onClick={() => onNavigate('faq')} className="hover:text-white transition-colors">Terms of Service</button>
+        </div>
       </div>
 
     </footer>

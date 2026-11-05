@@ -17,13 +17,18 @@ import {
   ChevronRight,
   Sliders,
   Check,
-  Coins
+  Coins,
+  Receipt,
+  DollarSign,
+  Trash2,
+  Download
 } from 'lucide-react';
 import { RegisteredDomain, Currency, DomainTransferRecord, DomainTransferStatus } from '../types';
 import { INITIAL_REGISTERED_DOMAINS } from '../data/mockRegisteredDomains';
 import { formatCurrencyAmount } from '../utils/domainSearchEngine';
 import { AdminTldPricingManager } from './AdminTldPricingManager';
 import { domainTransferService } from '../services/domainTransferService';
+import { systemDatabase, PurchasedDomainRecord } from '../services/systemDatabase';
 
 interface AdminDomainInfrastructureHubProps {
   domains?: RegisteredDomain[];
@@ -38,12 +43,54 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
   currency = 'GHS',
   onBack
 }) => {
-  const [infrastructureView, setInfrastructureView] = useState<'domains' | 'transfers' | 'tld_pricing'>('domains');
+  const [infrastructureView, setInfrastructureView] = useState<'domains' | 'purchased_ledger' | 'transfers' | 'tld_pricing'>('domains');
   const [transfersList, setTransfersList] = useState<DomainTransferRecord[]>(() => domainTransferService.getAllTransfers());
   const [transferFilter, setTransferFilter] = useState<string>('all');
-  const allDomains = initialDomains && initialDomains.length > 0 ? initialDomains : INITIAL_REGISTERED_DOMAINS;
+  const [purchasedLedger, setPurchasedLedger] = useState<PurchasedDomainRecord[]>(() => systemDatabase.getActuallyPurchasedDomains());
+  const [ledgerSearchTerm, setLedgerSearchTerm] = useState('');
+
+  const allDomains = initialDomains && initialDomains.length > 0 
+    ? initialDomains 
+    : systemDatabase.getDomainOwnershipRecords().map(rec => ({
+        id: rec.id,
+        domain: rec.domain,
+        registeredDate: rec.registeredDate,
+        expiryDate: rec.expiryDate,
+        autoRenew: rec.autoRenew,
+        status: rec.status,
+        nameservers: rec.nameservers,
+        whoisPrivacy: rec.whoisPrivacy,
+        locked: rec.locked,
+        authCode: rec.authCode,
+        dnsRecords: rec.dnsRecords || [],
+        emailForwarding: []
+      }));
   const [domainList, setDomainList] = useState<RegisteredDomain[]>(allDomains);
   const [selectedDomainId, setSelectedDomainId] = useState<string>(allDomains[0]?.id || '');
+
+  React.useEffect(() => {
+    const syncDb = () => {
+      setPurchasedLedger(systemDatabase.getActuallyPurchasedDomains());
+      const owned = systemDatabase.getDomainOwnershipRecords().map(rec => ({
+        id: rec.id,
+        domain: rec.domain,
+        registeredDate: rec.registeredDate,
+        expiryDate: rec.expiryDate,
+        autoRenew: rec.autoRenew,
+        status: rec.status,
+        nameservers: rec.nameservers,
+        whoisPrivacy: rec.whoisPrivacy,
+        locked: rec.locked,
+        authCode: rec.authCode,
+        dnsRecords: rec.dnsRecords || [],
+        emailForwarding: []
+      }));
+      setDomainList(owned);
+    };
+    syncDb();
+    const unsub = systemDatabase.subscribe(syncDb);
+    return () => unsub();
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [showAuthCode, setShowAuthCode] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -166,6 +213,69 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
     (d.customerEmail && d.customerEmail.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
+  const filteredPurchasedLedger = purchasedLedger.filter((item) => {
+    if (!ledgerSearchTerm.trim()) return true;
+    const q = ledgerSearchTerm.toLowerCase();
+    return (
+      item.domain.toLowerCase().includes(q) ||
+      item.customerEmail.toLowerCase().includes(q) ||
+      (item.customerName && item.customerName.toLowerCase().includes(q)) ||
+      (item.receiptNumber && item.receiptNumber.toLowerCase().includes(q)) ||
+      (item.orderId && item.orderId.toLowerCase().includes(q))
+    );
+  });
+
+  const ghsRevenue = purchasedLedger
+    .filter((p) => p.currency === 'GHS')
+    .reduce((sum, p) => sum + (p.pricePaid ?? p.amountPaid ?? 0), 0);
+
+  const usdRevenue = purchasedLedger
+    .filter((p) => p.currency === 'USD')
+    .reduce((sum, p) => sum + (p.pricePaid ?? p.amountPaid ?? 0), 0);
+
+  const uniqueCustomersCount = new Set(purchasedLedger.map((p) => p.customerEmail)).size;
+
+  const handlePurgeDemoData = () => {
+    systemDatabase.purgeAllDemoDomainsAndServices();
+    setPurchasedLedger(systemDatabase.getActuallyPurchasedDomains());
+    const owned = systemDatabase.getDomainOwnershipRecords().map((rec) => ({
+      id: rec.id,
+      domain: rec.domain,
+      registeredDate: rec.registeredDate,
+      expiryDate: rec.expiryDate,
+      autoRenew: rec.autoRenew,
+      status: rec.status,
+      nameservers: rec.nameservers,
+      whoisPrivacy: rec.whoisPrivacy,
+      locked: rec.locked,
+      authCode: rec.authCode,
+      dnsRecords: rec.dnsRecords || [],
+      emailForwarding: []
+    }));
+    setDomainList(owned);
+    if (setParentDomains) {
+      setParentDomains(owned);
+    }
+    setFeedback({
+      type: 'success',
+      message: 'All development demo services, mock roles, and unpurchased domain packages have been purged.'
+    });
+  };
+
+  const handleExportLedger = () => {
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(purchasedLedger, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute('href', dataStr);
+    downloadAnchor.setAttribute('download', `celoxa-purchased-domains-ledger-${new Date().toISOString().substring(0, 10)}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+    setFeedback({
+      type: 'info',
+      message: 'Purchased domains audit ledger exported successfully.'
+    });
+  };
+
   return (
     <div className="space-y-6">
       
@@ -249,6 +359,21 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
           <span>TLD Extensions, Pricing & Taxes (GH₵)</span>
           <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-300">
             GH₵
+          </span>
+        </button>
+
+        <button
+          onClick={() => setInfrastructureView('purchased_ledger')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
+            infrastructureView === 'purchased_ledger'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Receipt className="w-4 h-4 text-emerald-400" />
+          <span>Actually Purchased Domains ({purchasedLedger.length})</span>
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-300">
+            REAL
           </span>
         </button>
 
@@ -401,6 +526,215 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
             </div>
           </div>
         </div>
+      ) : infrastructureView === 'purchased_ledger' ? (
+        <div className="space-y-6">
+          {/* LEDGER BANNER & ACTIONS */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-slate-900 border border-slate-800 rounded-3xl shadow-xl">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-wider">
+                  Authoritative Financial Audit
+                </span>
+                <span className="text-slate-500">•</span>
+                <span className="text-xs text-slate-400 font-mono">Zero Unpaid Demo Services Policy</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+                <Receipt className="w-6 h-6 text-emerald-400" />
+                Actually Purchased Domains Ledger
+              </h2>
+              <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+                Every domain in this ledger has a real, verified financial transaction, order ID, and payment gateway receipt. Demo domains and unpaid services are strictly excluded.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handlePurgeDemoData}
+                className="px-3.5 py-2 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 hover:text-rose-300 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
+                title="Purge any legacy development mock services and demo domains"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Purge All Mock/Demo Services</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportLedger}
+                disabled={purchasedLedger.length === 0}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition-all flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Audit JSON</span>
+              </button>
+            </div>
+          </div>
+
+          {/* METRICS ROW */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                <span>Total Paid Domains</span>
+                <Globe className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="text-2xl font-black text-white font-mono">
+                {purchasedLedger.length}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">100% verified customer payments</p>
+            </div>
+
+            <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                <span>Verified GH₵ Revenue</span>
+                <Coins className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="text-2xl font-black text-emerald-400 font-mono">
+                {formatCurrencyAmount(ghsRevenue, 'GHS')}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">Processed via Mobile Money & Cards</p>
+            </div>
+
+            <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                <span>Verified USD Revenue</span>
+                <DollarSign className="w-4 h-4 text-cyan-400" />
+              </div>
+              <div className="text-2xl font-black text-cyan-400 font-mono">
+                {formatCurrencyAmount(usdRevenue, 'USD')}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">International gateway settlements</p>
+            </div>
+
+            <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl shadow-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+                <span>Paying Customers</span>
+                <UserCheck className="w-4 h-4 text-blue-400" />
+              </div>
+              <div className="text-2xl font-black text-white font-mono">
+                {uniqueCustomersCount}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">Verified unique customer accounts</p>
+            </div>
+          </div>
+
+          {/* SEARCH & FILTERS */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800">
+            <div className="relative w-full sm:w-96">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search domain, owner email, receipt #, order ID..."
+                value={ledgerSearchTerm}
+                onChange={(e) => setLedgerSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <span className="text-[11px] text-slate-400 font-mono self-end sm:self-auto">
+              Displaying {filteredPurchasedLedger.length} of {purchasedLedger.length} verified records
+            </span>
+          </div>
+
+          {/* TABLE OF AUDITED PURCHASES */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-300">
+                <thead className="bg-slate-950/80 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800">
+                  <tr>
+                    <th className="p-4">Paid Domain & Status</th>
+                    <th className="p-4">Verified Customer</th>
+                    <th className="p-4">Amount & Gateway</th>
+                    <th className="p-4">Audit Receipt / Order</th>
+                    <th className="p-4">Registration & Expiry</th>
+                    <th className="p-4 text-right">Nameservers</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {filteredPurchasedLedger.map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
+                      <td className="p-4">
+                        <div className="font-bold text-white text-sm flex items-center gap-1.5">
+                          <Globe className="w-4 h-4 text-emerald-400" />
+                          {item.domain}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            {item.status}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            {item.registrationYears} Year{item.registrationYears > 1 ? 's' : ''} Term
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="p-4">
+                        <div className="text-white font-medium">{item.customerName}</div>
+                        <div className="text-[11px] text-slate-400 font-mono">{item.customerEmail}</div>
+                        <div className="text-[9px] text-slate-500 font-mono">UID: {item.customerId || item.paymentId || 'client-verified'}</div>
+                      </td>
+
+                      <td className="p-4">
+                        <div className="font-bold text-emerald-400 text-sm">
+                          {formatCurrencyAmount(item.pricePaid ?? item.amountPaid ?? 0, item.currency)}
+                        </div>
+                        <div className="text-[10px] text-slate-400 capitalize flex items-center gap-1 mt-0.5">
+                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                          {item.paymentMethod.replace('_', ' ')}
+                        </div>
+                      </td>
+
+                      <td className="p-4 font-mono text-[11px]">
+                        <div className="text-white font-bold">{item.receiptNumber}</div>
+                        <div className="text-slate-400 text-[10px]">Order: {item.orderId}</div>
+                        {item.paymentReference && (
+                          <div className="text-cyan-400 text-[9px] truncate max-w-[140px]">
+                            Ref: {item.paymentReference}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="p-4 text-[11px]">
+                        <div className="text-slate-300">
+                          Registered: <span className="font-mono text-white">{new Date(item.purchasedAt).toLocaleDateString()}</span>
+                        </div>
+                        <div className="text-slate-400 mt-0.5">
+                          Renews: <span className="font-mono text-amber-300">{new Date(item.expiryDate).toLocaleDateString()}</span>
+                        </div>
+                      </td>
+
+                      <td className="p-4 text-right font-mono text-[10px] text-slate-400">
+                        {item.nameservers && item.nameservers.length > 0 ? (
+                          <div>
+                            <div>{item.nameservers[0]}</div>
+                            {item.nameservers[1] && <div className="text-slate-500">{item.nameservers[1]}</div>}
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">Celoxa Anycast</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {filteredPurchasedLedger.length === 0 && (
+                <div className="p-12 text-center text-slate-400 space-y-3">
+                  <div className="w-14 h-14 rounded-full bg-slate-800/80 border border-slate-700 mx-auto flex items-center justify-center">
+                    <Receipt className="w-7 h-7 text-slate-500" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">No Paid Domains Found</h4>
+                    <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                      {purchasedLedger.length === 0
+                        ? "All development demo services, mock roles, and unpurchased domain packages have been completely purged. When a customer completes checkout on the live platform, their verified receipt and domain record will appear here."
+                        : `No records match "${ledgerSearchTerm}". Try searching for another domain or customer email.`}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       ) : (
         <>
           {/* TWO-COLUMN WORKBENCH */}
@@ -465,6 +799,14 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
                   </button>
                 );
               })}
+
+              {filteredDomains.length === 0 && (
+                <div className="p-6 text-center text-slate-500 text-xs bg-slate-950/60 rounded-2xl border border-slate-800/80">
+                  <Globe className="w-6 h-6 text-slate-600 mx-auto mb-2 opacity-50" />
+                  <p className="font-bold text-slate-400">No Domains in Index</p>
+                  <p className="text-[11px] text-slate-500 mt-1">All demo domains have been purged. Paid customer domains will register here.</p>
+                </div>
+              )}
             </div>
           </div>
 

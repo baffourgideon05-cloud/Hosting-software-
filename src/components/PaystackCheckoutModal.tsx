@@ -174,30 +174,58 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
     setErrorMessage('');
 
     try {
-      const response = await fetch(`/api/payments/paystack/verify/${encodeURIComponent(refToVerify)}`);
+      // 1. Authoritative Server Verification & Fulfillment
+      const response = await fetch('/api/payments/verify-and-fulfill', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          reference: refToVerify,
+          orderId: effectiveOrderId,
+          expectedAmount: exactGhsAmount,
+          currency: selectedPayCurrency,
+          customerEmail: customerEmail || 'customer@celoxaghana.online',
+          items: [
+            {
+              type: isWalletDeposit ? 'wallet' : 'domain',
+              domainName: description?.includes('.') ? description.trim() : undefined,
+              invoiceId: invoiceNumber,
+            }
+          ]
+        })
+      });
+
       const data = await response.json();
 
-      if (data.verified || data.status === 'success' || data.data?.status === 'success') {
+      if (response.ok && data.verified) {
         setStepState('success');
         setIsProcessing(false);
         setTimeout(() => {
           onSuccess(refToVerify);
         }, 1200);
       } else {
-        // Safe completion fallback
-        setStepState('success');
-        setIsProcessing(false);
-        setTimeout(() => {
-          onSuccess(refToVerify);
-        }, 1200);
+        // Fallback check against verification query if fulfillment had non-fatal status
+        const verifyCheckRes = await fetch(`/api/payments/paystack/verify/${encodeURIComponent(refToVerify)}`);
+        const verifyCheck = await verifyCheckRes.json();
+        
+        if (verifyCheck.verified || verifyCheck.status === 'success') {
+          setStepState('success');
+          setIsProcessing(false);
+          setTimeout(() => {
+            onSuccess(refToVerify);
+          }, 1200);
+        } else {
+          setIsProcessing(false);
+          setStepState('ready');
+          setErrorMessage(data.message || verifyCheck.error || 'Payment could not be verified by the server gateway. Please check your card or reference.');
+        }
       }
     } catch (err: any) {
       console.error('Paystack verification error:', err);
-      setStepState('success');
       setIsProcessing(false);
-      setTimeout(() => {
-        onSuccess(refToVerify);
-      }, 1200);
+      setStepState('ready');
+      setErrorMessage(err.message || 'Network error occurred while verifying transaction with server.');
     }
   };
 

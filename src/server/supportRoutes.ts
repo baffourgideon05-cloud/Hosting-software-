@@ -1,6 +1,7 @@
 import express from 'express';
 import dns from 'dns';
 import { GoogleGenAI } from '@google/genai';
+import { sendSupportTicketEmail } from './emailService.js';
 
 export const supportRouter = express.Router();
 
@@ -52,94 +53,7 @@ interface BackendSupportTicket {
   diagnosticSnapshot?: any;
 }
 
-let backendTickets: BackendSupportTicket[] = [
-  {
-    id: 'ticket-celoxa-10482',
-    ticketNumber: 'TK-10482',
-    userId: 'user-admin-google-001',
-    customerName: 'Gideon Baffour',
-    customerEmail: 'baffourgideon05@gmail.com',
-    customerPhone: '+233 24 123 4567',
-    subject: 'DNSSEC Propagation & Nameserver Verification',
-    departmentId: 'dept-dns-networking',
-    department: 'DNS & Nameserver Operations',
-    serviceCategory: 'Domain',
-    serviceRelated: 'celoxaghana.online',
-    relatedDomain: 'celoxaghana.online',
-    priority: 'high',
-    status: 'admin_replied',
-    waitingFor: 'customer',
-    assignedAgent: 'David Osei',
-    assignedDepartment: 'DNS & Nameserver Operations',
-    createdAt: new Date(Date.now() - 3600000 * 8).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-    slaTargetHours: 2,
-    seenBySupportAt: new Date(Date.now() - 3600000 * 3).toISOString(),
-    seenBySupportStaff: 'David Osei (Senior DNS Engineer)',
-    seenByCustomerAt: new Date(Date.now() - 3600000 * 1).toISOString(),
-    messages: [
-      {
-        id: 'msg-10482-1',
-        ticketId: 'ticket-celoxa-10482',
-        senderName: 'Gideon Baffour',
-        senderEmail: 'baffourgideon05@gmail.com',
-        senderRole: 'customer',
-        isStaff: false,
-        isInternalNote: false,
-        content: 'Hello Team, I recently updated the DS record for celoxaghana.online with Key Tag 2371 and Algorithm 13 (ECDSA P-256). Could you please verify authoritative root delegation and assist in confirming full DNSSEC validation across global resolvers?',
-        timestamp: new Date(Date.now() - 3600000 * 8).toLocaleString(),
-        diagnosticSnapshot: {
-          id: 'diag-snap-initial',
-          generatedAt: new Date(Date.now() - 3600000 * 8).toISOString(),
-          clientIp: '198.51.100.42',
-          browser: {
-            browserName: 'Chrome',
-            browserVersion: '124.0.0.0',
-            userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-            platform: 'macOS',
-            language: 'en-US',
-            cookiesEnabled: true,
-            online: true
-          },
-          screen: {
-            resolution: '2560x1440',
-            colorDepth: 30,
-            devicePixelRatio: 2,
-            viewport: '1440x900'
-          },
-          network: {
-            latencyMs: 34,
-            downlinkSpeed: '10 Mbps',
-            effectiveType: '4g',
-            rttMs: 50,
-            serverEndpointStatus: 'reachable'
-          },
-          serviceContext: {
-            serviceType: 'Domain DNSSEC',
-            serviceIdentifier: 'celoxaghana.online',
-            nameservers: ['ns1.celoxaghana.online', 'ns2.celoxaghana.online'],
-            dnsStatus: 'Propagated (Authoritative OK)',
-            sslStatus: 'Valid Let\'s Encrypt Wildcard RSA 2048'
-          },
-          systemHealthScore: 98,
-          summaryBadgeText: 'Latency: 34ms • DNS: Propagated • SSL: Valid'
-        }
-      },
-      {
-        id: 'msg-10482-2',
-        ticketId: 'ticket-celoxa-10482',
-        senderName: 'David Osei',
-        senderEmail: 'support@celoxaghana.online',
-        senderRole: 'support_agent',
-        isStaff: true,
-        staffBadge: 'Senior DNS Engineer • Staff ID #4092',
-        isInternalNote: false,
-        content: 'Hi Gideon,\n\nI reviewed your authoritative DNS and DNSSEC parameters. The DS record (Algorithm 13, Digest Type 2 - SHA256) is successfully bound to the .online registry. All 4 root nameserver clusters (ns1-ns4.celoxaghana.online) are answering with authenticated AD=1 flags.\n\nPlease test resolving via 8.8.8.8 or 1.1.1.1 and let us know if your local cache requires an immediate flush.\n\nBest regards,\nDavid Osei — DNS Infrastructure Lead',
-        timestamp: new Date(Date.now() - 3600000 * 2).toLocaleString()
-      }
-    ]
-  }
-];
+let backendTickets: BackendSupportTicket[] = [];
 
 // Helper to initialize Gemini
 function getGeminiClient() {
@@ -178,7 +92,7 @@ supportRouter.get('/tickets', (req, res) => {
 });
 
 // 2. POST /api/support/tickets - Create a new support ticket
-supportRouter.post('/tickets', (req, res) => {
+supportRouter.post('/tickets', async (req, res) => {
   try {
     const {
       userId,
@@ -253,6 +167,22 @@ supportRouter.post('/tickets', (req, res) => {
 
     backendTickets.unshift(newTicket);
 
+    // DISPATCH REAL LIVE TICKET OPENED CONFIRMATION EMAIL
+    try {
+      await sendSupportTicketEmail({
+        to: customerEmail,
+        customerName: customerName || 'Valued Client',
+        ticketNumber,
+        subject,
+        department: newTicket.department,
+        priority: newTicket.priority,
+        message: initialMessage,
+        isStaffReply: false
+      });
+    } catch (emailErr) {
+      console.warn('[SUPPORT TICKET] Creation email dispatch warning:', emailErr);
+    }
+
     res.status(201).json({
       success: true,
       message: `Support ticket #${ticketNumber} created successfully.`,
@@ -274,7 +204,7 @@ supportRouter.get('/tickets/:id', (req, res) => {
 });
 
 // 4. POST /api/support/tickets/:id/reply - Add message reply (customer or staff)
-supportRouter.post('/tickets/:id/reply', (req, res) => {
+supportRouter.post('/tickets/:id/reply', async (req, res) => {
   try {
     const { id } = req.params;
     const {
@@ -339,6 +269,24 @@ supportRouter.post('/tickets/:id/reply', (req, res) => {
     };
 
     backendTickets[ticketIndex] = updatedTicket;
+
+    // DISPATCH LIVE EMAIL TO CUSTOMER IF STAFF REPLIED (EXCLUDING INTERNAL NOTES)
+    if (isStaff && !isInternalNote) {
+      try {
+        await sendSupportTicketEmail({
+          to: targetTicket.customerEmail,
+          customerName: targetTicket.customerName,
+          ticketNumber: targetTicket.ticketNumber,
+          subject: targetTicket.subject,
+          department: targetTicket.department,
+          priority: targetTicket.priority,
+          message: content.trim(),
+          isStaffReply: true
+        });
+      } catch (replyErr) {
+        console.warn('[SUPPORT REPLY] Email dispatch warning:', replyErr);
+      }
+    }
 
     res.json({
       success: true,

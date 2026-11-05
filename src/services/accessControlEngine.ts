@@ -59,7 +59,12 @@ export class AccessControlEngine {
       'contact',
       'support_public',
       'pricing',
-      'knowledgebase'
+      'knowledgebase',
+      'privacy',
+      'privacy_policy',
+      'privacy-policy',
+      'terms',
+      'legal'
     ];
 
     if (publicViews.includes(viewKey)) {
@@ -148,7 +153,13 @@ export class AccessControlEngine {
       'system_updates',
       'admin_updates',
       'software_updates',
-      'update_center'
+      'update_center',
+      'seo_system',
+      'seo',
+      'seo_optimizer',
+      'sitemap',
+      'sitemaps',
+      'admin_seo'
     ];
     if (adminViews.includes(viewKey)) {
       if (role === 'super_admin' || role === 'administrator' || role === 'staff' || user.role === 'admin' || user.role === 'super_admin') {

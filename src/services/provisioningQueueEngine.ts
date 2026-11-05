@@ -7,39 +7,7 @@ import { commerceEngine } from './commerceEngine';
 
 const STORAGE_QUEUE_KEY = 'CELOXA_PROVISIONING_QUEUE_V1';
 
-export const INITIAL_JOBS: ProvisioningJob[] = [
-  {
-    id: 'job-100239',
-    orderId: 'ORD-100239',
-    invoiceId: 'INV-100239',
-    customerId: 'user-cust-102',
-    customerName: 'Kwame Mensah',
-    customerEmail: 'kwame@enterpriseghana.com',
-    domain: 'enterpriseghana.com',
-    packageName: 'NVMe Starter Hosting',
-    serviceType: 'bundle',
-    registrarProvider: 'internal',
-    hostingProvider: 'cpanel',
-    nameserverMode: 'system_default',
-    nameservers: ['ns1.celoxaghana.online', 'ns2.celoxaghana.online', 'ns3.celoxaghana.online', 'ns4.celoxaghana.online'],
-    status: 'completed',
-    currentStep: 'Completed Successfully',
-    steps: [
-      { name: 'Payment Verification', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24).toISOString(), details: 'Paystack Ref PSTK-ORD-100239 verified' },
-      { name: 'Hosting Account Creation (WHM)', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 1000).toISOString(), details: 'cPanel user enterpris created on Ghana Cloud Cluster' },
-      { name: 'Domain Registration (Registrar API)', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 2000).toISOString(), details: 'Registered with Celoxa Ghana Internal Registry for 1 year' },
-      { name: 'Push DNS & Nameservers', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 2500).toISOString(), details: 'Default nameservers assigned' },
-      { name: 'Dispatch Welcome Credentials Email', status: 'completed', timestamp: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(), details: 'Branded email dispatched to kwame@enterpriseghana.com' },
-    ],
-    retryCount: 0,
-    maxRetries: 3,
-    cpanelUsername: 'enterpris',
-    cpanelUrl: 'https://whm01.accra.celoxaghana.online:2083',
-    createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 24 + 3000).toISOString(),
-  },
-];
+export const INITIAL_JOBS: ProvisioningJob[] = [];
 
 class ProvisioningQueueEngine {
   private jobs: ProvisioningJob[] = [];
@@ -55,14 +23,16 @@ class ProvisioningQueueEngine {
     try {
       const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
       if (raw) {
-        this.jobs = JSON.parse(raw);
+        const parsed: ProvisioningJob[] = JSON.parse(raw);
+        this.jobs = Array.isArray(parsed) ? parsed.filter(j => j.id !== 'job-100239' && j.customerEmail !== 'kwame@enterpriseghana.com') : [];
+        this.saveJobs();
       } else {
-        this.jobs = INITIAL_JOBS;
+        this.jobs = [];
         this.saveJobs();
       }
     } catch (e) {
       console.error('[ProvisioningQueueEngine] Storage load error:', e);
-      this.jobs = INITIAL_JOBS;
+      this.jobs = [];
     }
   }
 

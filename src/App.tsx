@@ -40,7 +40,12 @@ import {
   AdminTldPricingManager,
   AdminSystemUpdateCenter,
   DomainTransferLandingView,
-  SearsifyHostingHub
+  SearsifyHostingHub,
+  SeoSystemDashboard,
+  PrivacyPolicyView,
+  AdminSecurityCommandCenter,
+  DomainBrokerModal,
+  DomainTransferModal
 } from './components';
 
 import { 
@@ -100,6 +105,8 @@ export default function App() {
     if (normalized === 'client-portal' || normalized === 'dashboard') normalized = 'client_portal';
     if (normalized === 'domain-transfer' || normalized === 'domain_transfer' || normalized === 'transfers') normalized = 'transfer';
     if (normalized === 'hosting' || normalized === 'hosting-packages') normalized = 'hosting_packages';
+    if (normalized === 'seo' || normalized === 'seo_manager' || normalized === 'seo_optimizer' || normalized === 'sitemap' || normalized === 'sitemaps') normalized = 'seo_system';
+    if (normalized === 'privacy-policy' || normalized === 'privacy_policy') normalized = 'privacy';
 
     const user = systemDatabase.getCurrentUser();
     const isStaffOrAdmin = Boolean(
@@ -354,11 +361,57 @@ export default function App() {
 
   // Modals
   const [whoisDomain, setWhoisDomain] = useState<string | null>(null);
+  const [brokerDomain, setBrokerDomain] = useState<string | null>(null);
+  const [transferDomain, setTransferDomain] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isAiBrainOpen, setIsAiBrainOpen] = useState(false);
 
-  // User Registered Domains state (for Management Hub)
-  const [userDomains, setUserDomains] = useState<RegisteredDomain[]>(INITIAL_REGISTERED_DOMAINS);
+  // User Registered Domains state (loaded from genuine verified purchased domains)
+  const [userDomains, setUserDomains] = useState<RegisteredDomain[]>(() => {
+    const verified = systemDatabase.getActuallyPurchasedDomains();
+    return verified.map((rec) => ({
+      id: rec.id,
+      domain: rec.domain,
+      registeredDate: rec.purchasedAt.slice(0, 10),
+      expiryDate: rec.expiryDate,
+      autoRenew: true,
+      status: 'active' as const,
+      nameservers: rec.nameservers || ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+      whoisPrivacy: true,
+      locked: true,
+      authCode: `EPP-${rec.domain.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase()}-GH`,
+      dnsRecords: [],
+      emailForwarding: [],
+    }));
+  });
+
+  // Keep userDomains reactive to verified purchases in systemDatabase
+  useEffect(() => {
+    const syncUserDomains = () => {
+      const ownedRecords = currentUser
+        ? systemDatabase.getDomainOwnershipRecordsForUser(currentUser.id, currentUser.email)
+        : [];
+      const mappedDomains: RegisteredDomain[] = ownedRecords.map((rec) => ({
+        id: rec.id,
+        domain: rec.domain,
+        registeredDate: rec.registeredDate,
+        expiryDate: rec.expiryDate,
+        autoRenew: rec.autoRenew,
+        status: rec.status,
+        nameservers: rec.nameservers,
+        whoisPrivacy: rec.whoisPrivacy,
+        locked: rec.locked,
+        authCode: rec.authCode,
+        dnsRecords: rec.dnsRecords || [],
+        emailForwarding: [],
+      }));
+      setUserDomains(mappedDomains);
+    };
+
+    syncUserDomains();
+    const unsub = systemDatabase.subscribe(syncUserDomains);
+    return () => unsub();
+  }, [currentUser?.id, currentUser?.email]);
   const [hostingStoreCategory, setHostingStoreCategory] = useState<string>('all');
 
   // Hosting Packages Catalog State
@@ -432,6 +485,26 @@ export default function App() {
           if (prevD.some((d) => d.domain === domName)) return prevD;
           return [newDom, ...prevD];
         });
+
+        // Record in systemDatabase genuine verified purchase ledger
+        systemDatabase.recordVerifiedDomainPurchase({
+          id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          domain: domName,
+          orderId: submission.orderId || submission.id,
+          paymentId: submission.id,
+          customerEmail: submission.customerEmail,
+          customerName: submission.customerName || 'Verified Client',
+          amountPaid: submission.amount,
+          currency: submission.currency,
+          paymentMethod: submission.paymentMethod,
+          paymentReference: submission.paystackReference || submission.id,
+          purchasedAt: new Date().toISOString(),
+          registrationYears: 1,
+          expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+          status: 'active',
+          receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+          nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+        });
       });
     }
   };
@@ -463,6 +536,26 @@ export default function App() {
             setUserDomains((prevD) => {
               if (prevD.some((d) => d.domain === domName)) return prevD;
               return [newDom, ...prevD];
+            });
+
+            // Record in systemDatabase genuine verified purchase ledger
+            systemDatabase.recordVerifiedDomainPurchase({
+              id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              domain: domName,
+              orderId: sub.orderId || sub.id,
+              paymentId: sub.id,
+              customerEmail: sub.customerEmail,
+              customerName: sub.customerName || 'Verified Client',
+              amountPaid: sub.amount,
+              currency: sub.currency,
+              paymentMethod: sub.paymentMethod,
+              paymentReference: sub.paystackReference || sub.id,
+              purchasedAt: new Date().toISOString(),
+              registrationYears: 1,
+              expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+              status: 'active',
+              receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+              nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
             });
           });
 
@@ -936,6 +1029,8 @@ export default function App() {
             onToggleWishlist={handleToggleWishlist}
             onToggleCompare={handleToggleCompare}
             onOpenWhois={(dName) => setWhoisDomain(dName)}
+            onOpenBroker={(dName) => setBrokerDomain(dName)}
+            onOpenTransfer={(dName) => setTransferDomain(dName)}
             onOpenCart={() => setIsWizardOpen(true)}
             onNavigateView={(v) => handleNavigateView(v)}
           />
@@ -1258,6 +1353,80 @@ export default function App() {
           </div>
         )}
 
+        {/* VIEW 20: SEARCH ENGINE OPTIMIZATION (SEO) & XML SITEMAP EXTENSION SUITE (ADMIN ONLY) */}
+        {(currentView === 'seo_system' || currentView === 'seo' || currentView === 'sitemaps') && (
+          isUserAdminOrStaff ? (
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+                  <button 
+                    onClick={() => setCurrentView('staff_portal')} 
+                    className="hover:text-blue-500 transition-colors cursor-pointer"
+                  >
+                    Admin Operations Portal
+                  </button>
+                  <span>/</span>
+                  <span className="text-slate-800 dark:text-white font-black">Search Engine Optimization (SEO) &amp; XML Sitemaps</span>
+                </div>
+                <button
+                  onClick={() => setCurrentView('staff_portal')}
+                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                >
+                  Return to Admin Area
+                </button>
+              </div>
+              <SeoSystemDashboard
+                onClose={() => setCurrentView('staff_portal')}
+                onNavigateView={(v) => handleNavigateView(v)}
+              />
+            </div>
+          ) : (
+            <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-4">
+              <div className="w-16 h-16 bg-rose-500/10 border border-rose-500/30 rounded-3xl text-rose-500 flex items-center justify-center mx-auto shadow-sm">
+                <ShieldAlert className="w-8 h-8" />
+              </div>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">Administrator Access Required</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                The Search Engine Optimization (SEO) &amp; XML Sitemap Suite (Google Search Console page, XML sitemaps, keyword ranking, and AI optimizer) is restricted exclusively to authorized administrators.
+              </p>
+              <div className="pt-2 flex justify-center gap-3">
+                <button
+                  onClick={() => setCurrentView('home')}
+                  className="px-4 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                >
+                  Return to Home
+                </button>
+                <button
+                  onClick={() => {
+                    setPrivilegedTargetPortal('admin');
+                    setIsPrivilegedGatewayOpen(true);
+                  }}
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
+                >
+                  Authenticate as Administrator
+                </button>
+              </div>
+            </div>
+          )
+        )}
+
+        {/* VIEW 21: PRIVACY POLICY & DATA PROTECTION CHARTER */}
+        {(currentView === 'privacy' || currentView === 'privacy_policy' || currentView === 'privacy-policy') && (
+          <PrivacyPolicyView
+            onBack={() => setCurrentView('home')}
+            onNavigateView={(v) => handleNavigateView(v)}
+          />
+        )}
+
+        {/* VIEW 22: CENTRAL ADMIN SECURITY COMMAND CENTER (SOC & WAF) */}
+        {(currentView === 'security_center' || currentView === 'security_command_center' || currentView === 'security' || currentView === 'soc') && (
+          <AdminSecurityCommandCenter
+            currentUser={currentUser}
+            onNavigateView={(v) => handleNavigateView(v)}
+            onBack={() => setCurrentView('staff_portal')}
+          />
+        )}
+
       </main>
 
       {/* Footer */}
@@ -1301,6 +1470,33 @@ export default function App() {
           domainName={whoisDomain}
           onClose={() => setWhoisDomain(null)}
           onManageDomain={(dName) => setCurrentView('management')}
+        />
+      )}
+
+      {/* Domain Acquisition & Brokerage Modal */}
+      {brokerDomain && (
+        <DomainBrokerModal
+          isOpen={Boolean(brokerDomain)}
+          onClose={() => setBrokerDomain(null)}
+          domainName={brokerDomain}
+          currency={currency}
+          onSuccess={() => {
+            // Brokerage request successfully logged
+          }}
+        />
+      )}
+
+      {/* Domain Inbound Transfer Modal */}
+      {transferDomain && (
+        <DomainTransferModal
+          isOpen={Boolean(transferDomain)}
+          onClose={() => setTransferDomain(null)}
+          prefilledDomain={transferDomain}
+          currency={currency}
+          onTransferSuccess={() => {
+            setTransferDomain(null);
+            setCurrentView('client_portal');
+          }}
         />
       )}
 

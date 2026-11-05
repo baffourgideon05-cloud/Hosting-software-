@@ -6,113 +6,8 @@ import { cpanelServiceEngine } from './cpanelServiceEngine';
 
 const STORAGE_KEY = 'CELOXA_HOSTING_SERVICES_LIFECYCLE_V1';
 
-// Seed initial realistic customer services
-const INITIAL_HOSTING_SERVICES: HostingService[] = [
-  {
-    id: 'hs-celoxa-cloud-vip',
-    name: 'Enterprise Cloud NVMe Pro',
-    domain: 'celoxaghana.online',
-    planName: 'Enterprise Cloud NVMe Pro',
-    diskUsageMb: 3420,
-    diskLimitMb: 50000,
-    bandwidthUsageGb: 62.5,
-    bandwidthLimitGb: 1000,
-    ipAddress: '198.51.100.42',
-    phpVersion: 'PHP 8.3',
-    cpanelUser: 'celoxa_admin',
-    price: 180.00,
-    billingCycle: 'annually',
-    startDate: new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    expiryDate: new Date(Date.now() + 320 * 24 * 3600 * 1000).toISOString().split('T')[0], // 320 days remaining
-    autoRenew: true,
-    status: 'active',
-    customerEmail: 'baffourgideon05@gmail.com',
-    customerName: 'Gideon Baffour',
-    timeline: [
-      { id: 'st-1', title: 'Package Provisioned', description: 'Enterprise NVMe partition initialized on Ghana Cluster', timestamp: '2025-01-15 08:00', type: 'created' },
-      { id: 'st-2', title: 'AutoSSL Certificate Issued', description: 'Wildcard Let\'s Encrypt SSL deployed', timestamp: '2025-01-15 08:05', type: 'ssl_installed' },
-    ],
-  },
-  {
-    id: 'hs-accra-startup-app',
-    name: 'Cloud WordPress SSD Plus',
-    domain: 'accrastartup.io',
-    planName: 'Cloud WordPress SSD Plus',
-    diskUsageMb: 1850,
-    diskLimitMb: 20000,
-    bandwidthUsageGb: 14.8,
-    bandwidthLimitGb: 250,
-    ipAddress: '154.160.10.45',
-    phpVersion: 'PHP 8.3',
-    cpanelUser: 'accrastartup',
-    price: 85.00,
-    billingCycle: 'monthly',
-    startDate: new Date(Date.now() - 28 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    // Expiring in exactly 2 days to trigger the 3-day automatic expiration alert!
-    expiryDate: new Date(Date.now() + 2 * 24 * 3600 * 1000 + 3600 * 1000).toISOString().split('T')[0],
-    autoRenew: false,
-    status: 'active',
-    customerEmail: 'baffourgideon05@gmail.com',
-    customerName: 'Gideon Baffour',
-    timeline: [
-      { id: 'st-3', title: 'Service Active', description: 'WordPress 6.5 deployed via Softaculous', timestamp: '2026-07-28 14:00', type: 'created' },
-    ],
-  },
-  {
-    id: 'hs-apex-corporate-portal',
-    name: 'Corporate Business NVMe',
-    domain: 'apexenterprise.com',
-    planName: 'Corporate Business NVMe',
-    diskUsageMb: 8900,
-    diskLimitMb: 100000,
-    bandwidthUsageGb: 94.2,
-    bandwidthLimitGb: 2000,
-    ipAddress: '198.51.100.89',
-    phpVersion: 'PHP 8.2',
-    cpanelUser: 'apexenterprise',
-    price: 240.00,
-    billingCycle: 'annually',
-    startDate: new Date(Date.now() - 400 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    // Expired 5 days ago -> Automatically suspended by the lifecycle engine
-    expiryDate: new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    autoRenew: false,
-    status: 'suspended',
-    suspensionReason: 'Payment Overdue / Service Expired (Invoice #INV-2026-0892 Unpaid)',
-    customerEmail: 'baffourgideon05@gmail.com',
-    customerName: 'Gideon Baffour',
-    timeline: [
-      { id: 'st-4', title: 'Service Provisioned', description: 'Dedicated cPanel container provisioned', timestamp: '2025-06-01 10:00', type: 'created' },
-      { id: 'st-5', title: 'Account Suspended', description: 'Automatic suspension triggered due to expired subscription', timestamp: '2026-08-26 00:01', type: 'suspended' },
-    ],
-  },
-  {
-    id: 'hs-legacy-reseller',
-    name: 'Reseller Hosting - Node Alpha',
-    domain: 'legacyceloxa.net',
-    planName: 'Reseller Hosting - Basic',
-    diskUsageMb: 45000,
-    diskLimitMb: 50000,
-    bandwidthUsageGb: 490.0,
-    bandwidthLimitGb: 500,
-    ipAddress: '198.51.100.42',
-    phpVersion: 'PHP 8.1',
-    cpanelUser: 'legacyreseller',
-    price: 150.00,
-    billingCycle: 'monthly',
-    startDate: new Date(Date.now() - 700 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    expiryDate: new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString().split('T')[0], // 60 days overdue
-    autoRenew: false,
-    status: 'terminated',
-    suspensionReason: 'Account Terminated per 30-day retention policy',
-    customerEmail: 'baffourgideon05@gmail.com',
-    customerName: 'Gideon Baffour',
-    timeline: [
-      { id: 'st-6', title: 'Service Provisioned', description: 'Reseller Master Tier', timestamp: '2024-09-01 12:00', type: 'created' },
-      { id: 'st-7', title: 'Account Suspended', description: 'Payment default', timestamp: '2026-06-30 00:00', type: 'suspended' },
-      { id: 'st-8', title: 'Service Terminated', description: 'Data archived and resources reclaimed', timestamp: '2026-07-31 23:59', type: 'suspended' },
-    ],
-  },
-];
+// Clean initial customer services: No demo services. Real services appear upon verified payment.
+const INITIAL_HOSTING_SERVICES: HostingService[] = [];
 
 export interface LifecycleScanResult {
   scannedCount: number;
@@ -144,20 +39,25 @@ export class ServiceLifecycleEngine {
 
   private loadFromStorage() {
     if (typeof localStorage === 'undefined') {
-      this.services = INITIAL_HOSTING_SERVICES;
+      this.services = [];
       return;
     }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        this.services = JSON.parse(raw);
+        const parsed: HostingService[] = JSON.parse(raw);
+        const demoIds = ['hs-celoxa-cloud-vip', 'hs-accra-startup-app', 'hs-apex-corporate-portal', 'hs-legacy-reseller'];
+        this.services = Array.isArray(parsed) 
+          ? parsed.filter(s => !demoIds.includes(s.id) && s.domain !== 'accrastartup.io' && s.domain !== 'legacyceloxa.net') 
+          : [];
+        this.persist();
       } else {
-        this.services = INITIAL_HOSTING_SERVICES;
+        this.services = [];
         this.persist();
       }
     } catch (e) {
       console.error('[ServiceLifecycleEngine] Load error:', e);
-      this.services = INITIAL_HOSTING_SERVICES;
+      this.services = [];
     }
   }
 
@@ -221,11 +121,14 @@ export class ServiceLifecycleEngine {
    * Get services for a specific user (or all if admin)
    */
   public getServicesForUser(userEmail?: string): Array<HostingService & { daysRemaining: number; isExpiringSoon: boolean; isExpired: boolean }> {
-    const all = this.getServices();
-    if (!userEmail) return all;
-    return all.filter(
-      (s) => !s.customerEmail || s.customerEmail.toLowerCase() === userEmail.toLowerCase()
-    );
+    if (!userEmail) return [];
+    const norm = userEmail.trim().toLowerCase();
+    const demoIds = ['hs-celoxa-cloud-vip', 'hs-accra-startup-app', 'hs-apex-corporate-portal', 'hs-legacy-reseller'];
+    return this.getServices().filter((s) => {
+      if (demoIds.includes(s.id)) return false;
+      const sMail = (s.customerEmail || '').trim().toLowerCase();
+      return sMail === norm;
+    });
   }
 
   /**
