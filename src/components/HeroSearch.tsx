@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, Sparkles, Clock, X, ArrowRight, ShieldCheck, CheckCircle2, TrendingUp, Zap } from 'lucide-react';
+import { Search, Sparkles, Clock, X, ArrowRight, ShieldCheck, CheckCircle2, TrendingUp, Zap, Lock } from 'lucide-react';
 import { DomainResult } from '../types';
 
 interface HeroSearchProps {
@@ -177,16 +177,31 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
                       className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors group"
                     >
                       <div className="flex items-center gap-2.5">
-                        <Zap className="w-4 h-4 text-amber-500" />
+                        <Zap className="w-4 h-4 text-amber-500 shrink-0" />
                         <span className="font-semibold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
                           {sug.domain}
                         </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium">
-                          {sug.isAvailable ? 'Available' : 'Taken'}
-                        </span>
+                        {sug.isCheckingLive ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800 flex items-center gap-1 animate-pulse">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
+                            Checking...
+                          </span>
+                        ) : sug.isAvailable ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 font-black border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            Available
+                          </span>
+                        ) : (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1">
+                            <Lock className="w-3 h-3 text-slate-400" />
+                            Taken / Active
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-blue-600 dark:text-blue-400">${sug.registrationPrice}</span>
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 font-mono">
+                          ${sug.registrationPrice}
+                        </span>
                         <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-1 transition-transform" />
                       </div>
                     </button>
@@ -263,7 +278,7 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
               <div className="p-3 bg-gradient-to-r from-indigo-900/30 to-purple-900/30 border-t border-indigo-500/20 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-indigo-400 animate-bounce" />
-                  <span className="text-xs text-indigo-200 font-medium">Need creative name ideas? Let Gemini AI assist you.</span>
+                  <span className="text-xs text-indigo-200 font-medium">Need creative name ideas? Let AI Domain Brain assist you.</span>
                 </div>
                 <button
                   onClick={() => {

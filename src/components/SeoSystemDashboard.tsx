@@ -498,7 +498,7 @@ export const SeoSystemDashboard: React.FC<SeoSystemDashboardProps> = ({
       const domain = selectedDomainFilter === 'all' ? 'celoxaghana.online' : selectedDomainFilter;
       const res = await seoEngineService.runAiRankingAnalysis(domain);
       setAiGapAnalysis(res.analysis);
-      showToast(`Gemini AI SERP Gap Analysis ready for ${domain}!`);
+      showToast(`AI SERP Gap Analysis ready for ${domain}!`);
     } catch (err: any) {
       showToast(`AI analysis failed: ${err.message}`);
     } finally {
@@ -797,7 +797,7 @@ export const SeoSystemDashboard: React.FC<SeoSystemDashboardProps> = ({
           <div className="flex items-center gap-2 overflow-x-auto pt-8 pb-1 scrollbar-none border-b border-slate-800/80">
             {[
               { id: 'ranking_monitor', label: 'Keyword Ranking Monitor', icon: TrendingUp, badge: `Rank #1: ${rankingSummary?.positionOneCount || 4}` },
-              { id: 'ai_optimizer', label: 'AI Rank #1 Optimizer', icon: Sparkles, badge: 'Gemini AI' },
+              { id: 'ai_optimizer', label: 'AI Rank #1 Optimizer', icon: Sparkles, badge: 'AI Engine' },
               { id: 'sitemaps', label: 'XML Sitemap Extension', icon: Layers, badge: `${sitemapEntries.length} URLs` },
               { id: 'gsc_console', label: 'Google Search Console', icon: Globe, badge: 'Verified' },
               { id: 'robots_txt', label: 'Robots.txt & Crawlers', icon: Terminal, badge: 'Directives' },
@@ -1405,13 +1405,13 @@ export const SeoSystemDashboard: React.FC<SeoSystemDashboardProps> = ({
                 <div>
                   <div className="flex items-center gap-2 text-xs font-black uppercase text-blue-400 tracking-wider">
                     <Flame className="w-4 h-4 text-orange-400" />
-                    <span>Gemini 3.8 Flash • Algorithmic Rank #1 Engine</span>
+                    <span>Algorithmic Rank #1 Intelligence Engine</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-white mt-1">
                     Google Rank #1 Strategic Optimization System
                   </h2>
                   <p className="text-slate-400 text-xs sm:text-sm mt-1">
-                    Input any target keyword or niche. Gemini AI formulates the complete battle-tested blueprint to outrank competitors, claim Google snippets, and capture the #1 SERP spot.
+                    Input any target keyword or niche. Our AI engine formulates the complete battle-tested blueprint to outrank competitors, claim Google snippets, and capture the #1 SERP spot.
                   </p>
                 </div>
 
@@ -3093,7 +3093,7 @@ ${sitemapEntries.slice(0, 10).map(e => `  <url>
                 <Sparkles className="w-5 h-5 text-amber-400" />
               </span>
               <div>
-                <h3 className="text-lg font-black text-white">Gemini AI SERP Gap &amp; Rank #1 Intelligence</h3>
+                <h3 className="text-lg font-black text-white">AI SERP Gap &amp; Rank #1 Intelligence</h3>
                 <p className="text-xs text-slate-400">Algorithmic analysis of competitor vulnerabilities and exact tactical wins.</p>
               </div>
             </div>
@@ -3101,7 +3101,7 @@ ${sitemapEntries.slice(0, 10).map(e => `  <url>
             {isAiGapLoading ? (
               <div className="py-16 text-center">
                 <RefreshCw className="w-10 h-10 animate-spin text-blue-400 mx-auto mb-4" />
-                <div className="text-sm font-bold text-white">Gemini is Auditing Google SERP Positioning...</div>
+                <div className="text-sm font-bold text-white">AI Engine is Auditing Google SERP Positioning...</div>
                 <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
                   Cross-referencing live competitor URLs, local search intent signals, and Google Position Zero snippet opportunities.
                 </p>

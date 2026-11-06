@@ -195,11 +195,16 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
     'celoxaghana.com',
   ];
 
-  // Known reserved or popular domains
-  const reservedTaken = [
+  // Known active global brands & reserved registry names
+  const reservedTaken = new Set([
     'google', 'apple', 'amazon', 'microsoft', 'meta', 'twitter', 'facebook', 'openai', 
-    'stripe', 'github', 'tesla', 'uber', 'airbnb', 'netflix', 'spotify', 'zoom', 'paystack'
-  ];
+    'stripe', 'github', 'tesla', 'uber', 'airbnb', 'netflix', 'spotify', 'zoom', 'paystack',
+    'youtube', 'instagram', 'linkedin', 'whatsapp', 'paypal', 'ebay', 'walmart', 'oracle',
+    'intel', 'adobe', 'salesforce', 'cloudflare', 'godaddy', 'namecheap', 'yahoo', 'bing',
+    'reddit', 'quora', 'pinterest', 'snapchat', 'tiktok', 'telegram', 'discord', 'dropbox',
+    'slack', 'figma', 'notion', 'atlassian', 'canva', 'shopify', 'hubspot', 'mailchimp',
+    'nike', 'adidas', 'bmw', 'mercedes', 'toyota', 'samsung', 'sony', 'cisco', 'ibm'
+  ]);
   const premiumKeywords = ['ai', 'cloud', 'nexus', 'app', 'dev', 'meta', 'pay', 'coin', 'trade', 'shop', 'tech', 'smart', 'data', 'block', 'hub', 'bot', 'flow'];
 
   const activeCatalog = (systemDatabase && typeof systemDatabase.getTlds === 'function') 
@@ -214,11 +219,17 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
     // Evaluate authoritative internal status & ownership
     const evalStatus = systemDatabase.evaluateDomainStatus(fullDomain);
     const isBrand = evalStatus.isOwnedByPlatformCustomer || inHouseBrandDomains.includes(fullDomain);
-    const isReserved = evalStatus.detailedStatus === 'reserved' || (reservedTaken.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.org' || tldInfo.tld === '.net')) || (name.length <= 2 && tldInfo.tld === '.com');
-    const isPremium = !isBrand && !isReserved && premiumKeywords.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.ai' || tldInfo.tld === '.io');
+    const isKnownGlobalActive = reservedTaken.has(name);
+    const isReserved = evalStatus.detailedStatus === 'reserved' || (name.length <= 2 && tldInfo.tld === '.com');
+    const isPremium = !isBrand && !isReserved && !isKnownGlobalActive && premiumKeywords.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.ai' || tldInfo.tld === '.io');
 
     let initialDetailedStatus = evalStatus.detailedStatus;
-    if (isPremium && initialDetailedStatus === 'available') {
+    let initialStatusMessage = evalStatus.statusMessage;
+
+    if (isKnownGlobalActive) {
+      initialDetailedStatus = 'external_registered';
+      initialStatusMessage = 'Active Registration (Accredited Registrar / Global Brand)';
+    } else if (isPremium && initialDetailedStatus === 'available') {
       initialDetailedStatus = 'premium';
     } else if (isReserved && initialDetailedStatus === 'available') {
       initialDetailedStatus = 'reserved';
@@ -229,7 +240,7 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       regPrice = regPrice * 25 + 499;
     }
 
-    const isAvail = initialDetailedStatus === 'available' || initialDetailedStatus === 'premium';
+    const isAvail = (initialDetailedStatus === 'available' || initialDetailedStatus === 'premium') && !isKnownGlobalActive && !isBrand;
 
     // Priority scoring: explicit search gets 100, then Ghana ccTLDs and top global TLDs
     let popularityScore = 80;
@@ -250,7 +261,7 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       isAvailable: isAvail,
       isPremium: isPremium,
       detailedStatus: initialDetailedStatus,
-      statusMessage: evalStatus.statusMessage,
+      statusMessage: initialStatusMessage,
       isOwnedByCurrentUser: evalStatus.isOwnedByYou,
       ownershipRecordId: evalStatus.ownership?.id,
       expiryDate: evalStatus.expiryDate,

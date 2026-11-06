@@ -106,6 +106,10 @@ export default function App() {
     if (normalized === 'domain-transfer' || normalized === 'domain_transfer' || normalized === 'transfers') normalized = 'transfer';
     if (normalized === 'hosting' || normalized === 'hosting-packages') normalized = 'hosting_packages';
     if (normalized === 'seo' || normalized === 'seo_manager' || normalized === 'seo_optimizer' || normalized === 'sitemap' || normalized === 'sitemaps') normalized = 'seo_system';
+    if (normalized === 'ai_brain' || normalized === 'ai-brain' || normalized === 'ai_domain_brain' || normalized === 'domain_brain') {
+      setIsAiBrainOpen(true);
+      return;
+    }
     if (normalized === 'privacy-policy' || normalized === 'privacy_policy') normalized = 'privacy';
 
     const user = systemDatabase.getCurrentUser();
@@ -590,13 +594,27 @@ export default function App() {
     });
   }, []);
 
-  // Handle Search Input Change & Live Suggestions
+  // Handle Search Input Change & Live Verified Suggestions
+  const suggestionDebounceRef = useRef<any>(null);
+
   const handleQueryChange = (text: string) => {
     setSearchQuery(text);
     if (text.trim().length >= 2) {
       const liveSugg = getLiveSearchSuggestions(text);
       setSuggestions(liveSugg);
+
+      if (suggestionDebounceRef.current) {
+        clearTimeout(suggestionDebounceRef.current);
+      }
+      suggestionDebounceRef.current = setTimeout(() => {
+        enrichResultsWithLiveAvailability(liveSugg).then((enriched) => {
+          setSuggestions(enriched);
+        });
+      }, 150);
     } else {
+      if (suggestionDebounceRef.current) {
+        clearTimeout(suggestionDebounceRef.current);
+      }
       setSuggestions([]);
     }
   };
@@ -607,6 +625,7 @@ export default function App() {
     if (!q.trim()) return;
 
     setActiveQuery(q);
+    setSearchQuery(q);
     const results = generateDomainResults(q);
     setDomainResults(results);
     setSuggestions([]);
@@ -1614,8 +1633,9 @@ export default function App() {
             setIsCartOpen(true);
           }
         }}
+        initialKeyword={searchQuery || activeQuery || 'TRARY'}
         cartItemIds={cartItemIds}
-        cartItems={currentUser ? cart : []}
+        cartItems={cart}
       />
 
       {/* Global Account Search Modal */}

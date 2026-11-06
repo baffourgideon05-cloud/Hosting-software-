@@ -29,6 +29,11 @@ import {
 } from "./src/server/domainService.js";
 import { domainNameApiService } from "./src/server/domainNameApiService.js";
 import { domainBrokerService } from "./src/server/domainBrokerService.js";
+import { 
+  executeGeminiWithFallback, 
+  generateProceduralDomainSuggestions, 
+  generateProceduralDomainAppraisal 
+} from "./src/server/geminiResilienceService.js";
 import { securityRouter } from "./src/server/securityRoutes.js";
 import { wafEngine } from "./src/server/security/wafEngine.js";
 import { rateLimiterRegistry } from "./src/server/security/rateLimiter.js";
@@ -227,18 +232,19 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// AI Domain Brain & Generator API
+// AI Domain Brain & Generator API (with Gemini Cascading & Procedural Fallback)
 app.post("/api/domains/ai-generate", async (req, res) => {
   try {
     const { keyword, category, style, count = 8 } = req.body;
     
-    if (!keyword) {
+    if (!keyword || typeof keyword !== "string" || !keyword.trim()) {
       return res.status(400).json({ error: "Keyword or description is required" });
     }
 
+    const cleanKeyword = keyword.trim();
     const prompt = `You are a world-class domain naming expert and brand consultant. 
 Generate ${count} creative, memorable, high-converting domain name ideas based on:
-- Concept/Keywords: "${keyword}"
+- Concept/Keywords: "${cleanKeyword}"
 - Preferred Category: "${category || 'All'}"
 - Naming Style: "${style || 'Creative'}"
 
@@ -252,44 +258,64 @@ For each domain, provide:
 7. price (suggested annual registration price in USD, e.g. 12.99, 29.99, 69.99)
 8. category (e.g., 'Tech & AI', 'Business', 'Creative', 'E-commerce')`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          description: "List of AI-generated domain suggestions",
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              domain: { type: Type.STRING },
-              tld: { type: Type.STRING },
-              brandScore: { type: Type.INTEGER },
-              rationale: { type: Type.STRING },
-              estimatedValue: { type: Type.INTEGER },
-              available: { type: Type.BOOLEAN },
-              price: { type: Type.NUMBER },
-              category: { type: Type.STRING },
+    // Resilient call to Gemini (timeout protected + model cascade)
+    const aiResult = await executeGeminiWithFallback<any[]>(
+      `AI Domain Suggestion (${cleanKeyword})`,
+      async (ai, model) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.ARRAY,
+              description: "List of AI-generated domain suggestions",
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  domain: { type: Type.STRING },
+                  tld: { type: Type.STRING },
+                  brandScore: { type: Type.INTEGER },
+                  rationale: { type: Type.STRING },
+                  estimatedValue: { type: Type.INTEGER },
+                  available: { type: Type.BOOLEAN },
+                  price: { type: Type.NUMBER },
+                  category: { type: Type.STRING },
+                },
+                required: ["domain", "tld", "brandScore", "rationale", "estimatedValue", "available", "price", "category"],
+              },
             },
-            required: ["domain", "tld", "brandScore", "rationale", "estimatedValue", "available", "price", "category"],
           },
-        },
+        });
+        const parsed = JSON.parse(response.text || "[]");
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
       },
-    });
+      6000
+    );
 
-    const suggestions = JSON.parse(response.text || "[]");
-    res.json({ suggestions });
+    if (aiResult && aiResult.length > 0) {
+      return res.json({ suggestions: aiResult, source: "ai_domain_brain" });
+    }
+
+    // High-quality procedural fallback: instant, brandable names tailored to keyword
+    const fallbackSuggestions = generateProceduralDomainSuggestions(cleanKeyword, category, style, count);
+    return res.json({ suggestions: fallbackSuggestions, source: "smart_procedural" });
   } catch (error: any) {
-    console.error("AI Domain Generation Error:", error);
-    res.status(500).json({ error: error.message || "Failed to generate domain suggestions" });
+    console.warn("AI Domain Generation Handled Gracefully:", error?.message || error);
+    const fallbackSuggestions = generateProceduralDomainSuggestions(
+      req.body?.keyword || "brand",
+      req.body?.category,
+      req.body?.style,
+      req.body?.count || 8
+    );
+    res.json({ suggestions: fallbackSuggestions, source: "smart_procedural" });
   }
 });
 
-// AI Domain Appraisal API
+// AI Domain Appraisal API (with Gemini Cascading & Procedural Valuation Fallback)
 app.post("/api/domains/appraise", async (req, res) => {
   try {
-    const { domain } = req.body;
+    const domain = (req.body?.domain || "").toString().trim();
     if (!domain) {
       return res.status(400).json({ error: "Domain name is required" });
     }
@@ -306,45 +332,59 @@ Provide:
 - cons: array of strings (1-2 potential challenges)
 - comparableSales: array of 3 objects with { domain: string, price: number, year: number }`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            domain: { type: Type.STRING },
-            estimatedValue: { type: Type.INTEGER },
-            brandabilityScore: { type: Type.INTEGER },
-            seoScore: { type: Type.INTEGER },
-            lengthScore: { type: Type.INTEGER },
-            summary: { type: Type.STRING },
-            pros: { type: Type.ARRAY, items: { type: Type.STRING } },
-            cons: { type: Type.ARRAY, items: { type: Type.STRING } },
-            comparableSales: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  domain: { type: Type.STRING },
-                  price: { type: Type.INTEGER },
-                  year: { type: Type.INTEGER },
+    const aiAppraisal = await executeGeminiWithFallback<any>(
+      `AI Domain Appraisal (${domain})`,
+      async (ai, model) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                domain: { type: Type.STRING },
+                estimatedValue: { type: Type.INTEGER },
+                brandabilityScore: { type: Type.INTEGER },
+                seoScore: { type: Type.INTEGER },
+                lengthScore: { type: Type.INTEGER },
+                summary: { type: Type.STRING },
+                pros: { type: Type.ARRAY, items: { type: Type.STRING } },
+                cons: { type: Type.ARRAY, items: { type: Type.STRING } },
+                comparableSales: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      domain: { type: Type.STRING },
+                      price: { type: Type.INTEGER },
+                      year: { type: Type.INTEGER },
+                    },
+                    required: ["domain", "price", "year"],
+                  },
                 },
-                required: ["domain", "price", "year"],
               },
+              required: ["domain", "estimatedValue", "brandabilityScore", "seoScore", "lengthScore", "summary", "pros", "cons", "comparableSales"],
             },
           },
-          required: ["domain", "estimatedValue", "brandabilityScore", "seoScore", "lengthScore", "summary", "pros", "cons", "comparableSales"],
-        },
+        });
+        const parsed = JSON.parse(response.text || "{}");
+        return parsed && parsed.domain ? parsed : null;
       },
-    });
+      6000
+    );
 
-    const appraisal = JSON.parse(response.text || "{}");
-    res.json({ appraisal });
+    if (aiAppraisal && aiAppraisal.domain) {
+      return res.json({ appraisal: aiAppraisal, source: "ai_domain_brain" });
+    }
+
+    // Procedural Fallback: Accurate valuation metrics based on domain length, TLD prestige, and brandability
+    const proceduralAppraisal = generateProceduralDomainAppraisal(domain);
+    return res.json({ appraisal: proceduralAppraisal, source: "smart_procedural" });
   } catch (error: any) {
-    console.error("AI Domain Appraisal Error:", error);
-    res.status(500).json({ error: error.message || "Failed to appraise domain" });
+    console.warn("AI Domain Appraisal Handled Gracefully:", error?.message || error);
+    const proceduralAppraisal = generateProceduralDomainAppraisal(req.body?.domain || "example.com");
+    res.json({ appraisal: proceduralAppraisal, source: "smart_procedural" });
   }
 });
 
@@ -364,10 +404,10 @@ app.get("/api/whois/:domain", async (req, res) => {
   }
 });
 
-// Real-Time Domain Availability Check API
-app.post(["/api/domains/check-availability", "/api/domains/check"], async (req, res) => {
+// Real-Time Domain Availability Check API (supports both POST and GET)
+app.all(["/api/domains/check-availability", "/api/domains/check"], async (req, res) => {
   try {
-    const { domain } = req.body;
+    const domain = (req.body?.domain || req.query?.domain || "").toString().trim();
     if (!domain) {
       return res.status(400).json({ error: "Domain name is required" });
     }

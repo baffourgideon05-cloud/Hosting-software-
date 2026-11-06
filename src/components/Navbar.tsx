@@ -165,6 +165,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const handleNavigate = (view: string, isAdminOnly = false) => {
     let target = view;
+    if (view === 'ai_brain' || view === 'ai-brain' || view === 'ai_domain_brain' || view === 'domain_brain') {
+      handleAiClick();
+      return;
+    }
     if (view === 'directory') target = 'tlds';
     if (view === 'guides') target = 'academy';
     if (view === 'hosting' || view === 'hosting-packages') target = 'hosting_packages';

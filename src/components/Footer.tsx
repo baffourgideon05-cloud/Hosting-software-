@@ -70,7 +70,7 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           <p className="text-slate-400 max-w-sm leading-relaxed">
-            The next-generation domain registrar powered by Gemini AI. Instantly search, appraise, manage, and secure premium digital assets.
+            The next-generation domain registrar powered by AI Domain Brain. Instantly search, appraise, manage, and secure premium digital assets.
           </p>
 
           <div className="text-[11px] text-slate-500">

@@ -254,6 +254,38 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
       </section>
 
       {/* ========================================================================= */}
+      {/* 2b. AI DOMAIN BRAIN QUICK LAUNCH BANNER                                   */}
+      {/* ========================================================================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-purple-950 border border-indigo-500/30 rounded-2xl p-4 sm:p-5 text-white flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+          <div className="flex items-center gap-3">
+            <div className="p-3 rounded-2xl bg-gradient-to-tr from-indigo-500 to-pink-500 text-white shadow-lg shadow-indigo-500/30 shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-black text-white">AI Domain Brain</span>
+                <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-indigo-500 to-pink-500 text-white rounded-full">
+                  Smart Generator
+                </span>
+              </div>
+              <p className="text-xs text-indigo-200/80 mt-0.5">
+                Stuck on naming? Let AI Domain Brain brainstorm high-converting startup names, market valuations, and brand scores.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenAiBrain}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-xs font-black shadow-lg shadow-indigo-500/30 flex items-center gap-2 transition-all hover:scale-105 active:scale-95 shrink-0"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Launch AI Domain Brain</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </section>
+
+      {/* ========================================================================= */}
       {/* 3. ACTIVE SEARCH RESULTS GRID & FILTERS                                   */}
       {/* ========================================================================= */}
       {isSearchActive && (
