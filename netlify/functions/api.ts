@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { batchCheckAvailability, lookupDomainAuthoritative } from '../../src/server/domainService';
+import { batchCheckAvailability, lookupDomainAuthoritative, checkDomainFastAvailability } from '../../src/server/domainService';
 import { 
   generateProceduralDomainSuggestions, 
   generateProceduralDomainAppraisal 
@@ -250,23 +250,22 @@ export const handler = async (event: NetlifyEvent) => {
         };
       }
 
-      const whois = await lookupDomainAuthoritative(domain);
+      const fastCheck = await checkDomainFastAvailability(domain);
       return {
         statusCode: 200,
         headers: corsHeaders,
         body: JSON.stringify({
-          domain: whois.domainName.toLowerCase(),
-          isAvailable: whois.isAvailable,
-          isBrandRegistered: whois.isBrandRegistered,
-          brandRegistrar: whois.brandRegistrar,
-          brandAccountEmail: whois.brandAccountEmail,
-          registrar: whois.registrar,
-          status: whois.status,
-          nameservers: whois.nameServers,
-          dnssec: whois.dnssec,
-          authoritativeSource: whois.authoritativeSource,
-          creationDate: whois.creationDate,
-          expirationDate: whois.expirationDate,
+          domain: fastCheck.domain.toLowerCase(),
+          isAvailable: fastCheck.isAvailable,
+          isBrandRegistered: fastCheck.isBrandRegistered,
+          brandRegistrar: fastCheck.brandRegistrar,
+          brandAccountEmail: fastCheck.ownerEmail,
+          registrar: fastCheck.registrar,
+          status: fastCheck.status,
+          nameservers: fastCheck.nameservers,
+          authoritativeSource: 'FAST_ANYCAST_DNS',
+          creationDate: fastCheck.creationDate,
+          expirationDate: fastCheck.expirationDate,
         }),
       };
     }

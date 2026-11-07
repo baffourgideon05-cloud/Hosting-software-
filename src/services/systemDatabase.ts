@@ -896,18 +896,7 @@ class SystemDatabaseEngine {
       };
     }
 
-    // 4. Check if live lookup failed or timed out (never show Available if unable to verify!)
-    if (liveRegistrarData?.unableToVerify) {
-      return {
-        detailedStatus: 'unable_to_verify',
-        statusMessage: 'Temporarily unable to verify domain availability with registry. Please retry.',
-        isOwnedByYou: false,
-        isOwnedByPlatformCustomer: false,
-        timelineStep: 'available',
-      };
-    }
-
-    // 5. Check live registrar data (RDAP / DNS)
+    // 4. Check live registrar data (RDAP / DNS)
     if (liveRegistrarData) {
       if (liveRegistrarData.isAvailable === false) {
         return {

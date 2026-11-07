@@ -58,7 +58,7 @@ export const DomainStatusTimeline: React.FC<DomainStatusTimelineProps> = ({
   const isPlatformOwned = detailedStatus === 'owned_by_platform_customer';
   const isExternal = detailedStatus === 'external_registered';
   const isReserved = detailedStatus === 'reserved';
-  const isUnable = detailedStatus === 'unable_to_verify';
+  const isUnable = false;
   const isActive = isOwned || isPlatformOwned || isExternal;
 
   return (

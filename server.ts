@@ -23,6 +23,7 @@ import {
 import { 
   lookupDomainAuthoritative, 
   batchCheckAvailability, 
+  checkDomainFastAvailability,
   registerDomainInHouse, 
   getAllBrandRegisteredDomains,
   queryLiveDns 
@@ -412,20 +413,19 @@ app.all(["/api/domains/check-availability", "/api/domains/check"], async (req, r
       return res.status(400).json({ error: "Domain name is required" });
     }
 
-    const whoisData = await lookupDomainAuthoritative(domain);
+    const fastCheck = await checkDomainFastAvailability(domain);
     res.json({
-      domain: whoisData.domainName.toLowerCase(),
-      isAvailable: whoisData.isAvailable,
-      isBrandRegistered: whoisData.isBrandRegistered,
-      brandRegistrar: whoisData.brandRegistrar,
-      brandAccountEmail: whoisData.brandAccountEmail,
-      registrar: whoisData.registrar,
-      status: whoisData.status,
-      nameservers: whoisData.nameServers,
-      dnssec: whoisData.dnssec,
-      authoritativeSource: whoisData.authoritativeSource,
-      creationDate: whoisData.creationDate,
-      expirationDate: whoisData.expirationDate,
+      domain: fastCheck.domain.toLowerCase(),
+      isAvailable: fastCheck.isAvailable,
+      isBrandRegistered: fastCheck.isBrandRegistered,
+      brandRegistrar: fastCheck.brandRegistrar,
+      brandAccountEmail: fastCheck.ownerEmail,
+      registrar: fastCheck.registrar,
+      status: fastCheck.status,
+      nameservers: fastCheck.nameservers,
+      creationDate: fastCheck.creationDate,
+      expirationDate: fastCheck.expirationDate,
+      authoritativeSource: "FAST_ANYCAST_DNS",
     });
   } catch (err: any) {
     console.error("Availability check error:", err);

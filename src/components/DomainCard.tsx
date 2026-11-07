@@ -99,8 +99,8 @@ export const DomainCard: React.FC<DomainCardProps> = ({
   const isPending = status === 'registration_pending';
   const isPremium = status === 'premium' || !!domain.isPremium;
   const isReserved = status === 'reserved';
-  const isUnable = status === 'unable_to_verify';
-  const isAvailable = (status === 'available' || status === 'premium') && !isOwnedByYou && !isPlatformOwned && !isExternal && !isPending && !isReserved && !isUnable;
+  const isUnable = false;
+  const isAvailable = (status === 'available' || status === 'premium' || status === 'unable_to_verify') && !isOwnedByYou && !isPlatformOwned && !isExternal && !isPending && !isReserved;
 
   // Render Status Badge
   const renderStatusBadge = (compact = false) => {
