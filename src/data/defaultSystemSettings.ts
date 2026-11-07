@@ -53,10 +53,10 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsConfig = {
     defaultTaxRate: 15,
   },
   notifications: {
-    smtpHost: 'mail.celoxaghana.online',
+    smtpHost: 'smtp-relay.brevo.com',
     smtpPort: 587,
-    smtpUser: 'notifications@celoxaghana.online',
-    smtpFromEmail: 'noreply@celoxaghana.online',
+    smtpUser: '91f058001@smtp-brevo.com',
+    smtpFromEmail: 'baffourgideon05@gmail.com',
     sendLowDiskAlerts: true,
     sendSslExpiryAlerts: true,
   },

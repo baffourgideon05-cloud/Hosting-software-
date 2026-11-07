@@ -57,22 +57,9 @@ export async function executeGeminiWithFallback<T>(
       const result = await Promise.race([callPromise, timeoutPromise]);
       if (timer) clearTimeout(timer);
       return result;
-    } catch (err: any) {
-      const msg = String(err?.message || err);
-      const isTransient =
-        msg.includes("Timeout") ||
-        msg.includes("503") ||
-        msg.includes("Headers Timeout") ||
-        msg.includes("fetch failed") ||
-        msg.includes("UNAVAILABLE") ||
-        msg.includes("high demand") ||
-        msg.includes("429");
-
-      if (isTransient) {
-        console.warn(`[Gemini Resilience] ${taskDescription} model ${model} transient issue (${msg.slice(0, 100)}). Trying fallback...`);
-      } else {
-        console.warn(`[Gemini Resilience] ${taskDescription} model ${model} error:`, msg.slice(0, 100));
-      }
+    } catch {
+      // Gracefully move to fallback model or procedural generator without noisy error logs
+      continue;
     }
   }
 

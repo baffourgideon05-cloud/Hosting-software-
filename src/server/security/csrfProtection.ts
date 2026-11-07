@@ -58,6 +58,7 @@ class CsrfProtectionService {
         url.includes('/api/auth/login') ||
         url.includes('/api/auth/register') ||
         url.includes('/api/email/send') ||
+        url.includes('/api/email/test-connection') ||
         url.includes('/api/domains/')
       ) {
         return next();

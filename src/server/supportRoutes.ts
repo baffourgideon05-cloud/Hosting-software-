@@ -56,14 +56,14 @@ interface BackendSupportTicket {
 
 let backendTickets: BackendSupportTicket[] = [];
 
-// Helper to initialize Gemini
+// Helper to initialize AI client
 function getGeminiClient() {
   if (!process.env.GEMINI_API_KEY) return null;
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: {
       headers: {
-        'User-Agent': process.env.APP_NAME || 'DomainEnterprisePlatform/1.4'
+        'User-Agent': 'aistudio-build'
       }
     }
   });

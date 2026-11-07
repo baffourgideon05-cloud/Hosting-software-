@@ -475,7 +475,7 @@ seoRouter.post("/submit-sitemap", async (req, res) => {
   }
 });
 
-// POST /api/seo/ai-optimize (Gemini AI Search Engine Optimizer & Rank #1 Blueprint)
+// POST /api/seo/ai-optimize (AI Search Engine Optimizer & Rank #1 Blueprint)
 seoRouter.post("/ai-optimize", async (req, res) => {
   try {
     const { targetKeyword, pageRoute, businessNiche, countryTarget } = req.body;
@@ -1334,7 +1334,7 @@ seoRouter.put("/rankings/:id", (req, res) => {
   });
 });
 
-// POST /api/seo/rankings/ai-analyze (Gemini AI Competitive SERP Gap Intelligence)
+// POST /api/seo/rankings/ai-analyze (AI Competitive SERP Gap Intelligence)
 seoRouter.post("/rankings/ai-analyze", async (req, res) => {
   try {
     const { targetDomain, keywords } = req.body;

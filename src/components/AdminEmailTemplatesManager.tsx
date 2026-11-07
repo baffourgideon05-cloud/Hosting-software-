@@ -46,20 +46,20 @@ export const AdminEmailTemplatesManager: React.FC = () => {
   const [editBody, setEditBody] = useState('');
   const [brandPreviewTemplate, setBrandPreviewTemplate] = useState<EmailTemplateId>('PASSWORD_RESET');
 
-  // --- BREVO & SMTP GATEWAY CONFIGURATION STATE ---
+  // --- BREVO & SMTP GATEWAY CONFIGURATION STATE (STACKED DEFAULTS) ---
   const [smtpConfig, setSmtpConfig] = useState({
     host: 'smtp-relay.brevo.com',
     port: 587,
     secure: false,
-    user: 'baffourgideon05@gmail.com',
-    pass: '',
-    fromName: 'Celoxa Ghana Cloud & Domain Registry',
+    user: '91f058001@smtp-brevo.com',
+    pass: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+    fromName: 'Celoxa Ghana Cloud Systems',
     fromEmail: 'baffourgideon05@gmail.com',
-    replyTo: 'support@celoxaghana.online',
-    provider: 'brevo_api' as 'brevo_api' | 'brevo_smtp' | 'gmail' | 'sendgrid' | 'mailgun' | 'custom',
-    brevoApiKey: '',
+    replyTo: 'baffourgideon05@gmail.com',
+    provider: 'brevo_smtp' as 'brevo_api' | 'brevo_smtp' | 'gmail' | 'sendgrid' | 'mailgun' | 'custom',
+    brevoApiKey: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
     brevoSenderName: 'Celoxa Ghana Cloud Systems',
-    brevoSenderEmail: 'notifications@celoxaghana.online',
+    brevoSenderEmail: 'baffourgideon05@gmail.com',
   });
   const [smtpStatus, setSmtpStatus] = useState<any>(null);
   const [smtpLoading, setSmtpLoading] = useState(false);

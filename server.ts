@@ -232,7 +232,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// AI Domain Brain & Generator API (with Gemini Cascading & Procedural Fallback)
+// AI Domain Brain & Generator API (with Multi-Tier AI Cascading & Procedural Fallback)
 app.post("/api/domains/ai-generate", async (req, res) => {
   try {
     const { keyword, category, style, count = 8 } = req.body;
@@ -312,7 +312,7 @@ For each domain, provide:
   }
 });
 
-// AI Domain Appraisal API (with Gemini Cascading & Procedural Valuation Fallback)
+// AI Domain Appraisal API (with Multi-Tier AI Cascading & Procedural Valuation Fallback)
 app.post("/api/domains/appraise", async (req, res) => {
   try {
     const domain = (req.body?.domain || "").toString().trim();

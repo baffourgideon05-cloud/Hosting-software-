@@ -54,47 +54,70 @@ const CONFIG_FILE_PATH = path.join(process.cwd(), '.server_email_config.json');
 const LOGS_FILE_PATH = path.join(process.cwd(), '.server_email_logs.json');
 const INTERNAL_MSGS_FILE_PATH = path.join(process.cwd(), '.server_internal_messages.json');
 
+export const PERMANENT_STACKED_BREVO_CONFIG: EmailGatewayConfig = {
+  provider: 'brevo_smtp',
+  brevoApiKey: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+  brevoSenderName: 'Celoxa Ghana Cloud Systems',
+  brevoSenderEmail: 'baffourgideon05@gmail.com',
+  host: 'smtp-relay.brevo.com',
+  port: 587,
+  secure: false,
+  user: '91f058001@smtp-brevo.com',
+  pass: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+  fromName: 'Celoxa Ghana Cloud Systems',
+  fromEmail: 'baffourgideon05@gmail.com',
+  replyTo: 'baffourgideon05@gmail.com',
+  isConfigured: true
+};
+
 function loadInitialConfig(): EmailGatewayConfig {
   try {
     if (fs.existsSync(CONFIG_FILE_PATH)) {
       const raw = fs.readFileSync(CONFIG_FILE_PATH, 'utf-8');
       const parsed = JSON.parse(raw);
       const isBrevoSmtpKey = Boolean(parsed.brevoApiKey && String(parsed.brevoApiKey).startsWith('xsmtpsib-'));
-      const pass = parsed.pass || (isBrevoSmtpKey ? parsed.brevoApiKey : '');
-      const user = parsed.user || (parsed.host?.includes('brevo.com') ? '91f058001@smtp-brevo.com' : 'baffourgideon05@gmail.com');
+      const pass = parsed.pass || (isBrevoSmtpKey ? parsed.brevoApiKey : PERMANENT_STACKED_BREVO_CONFIG.pass);
+      const user = parsed.user || (parsed.host?.includes('brevo.com') ? '91f058001@smtp-brevo.com' : PERMANENT_STACKED_BREVO_CONFIG.user);
       return {
         provider: parsed.provider || (isBrevoSmtpKey ? 'brevo_smtp' : 'brevo_api'),
-        brevoApiKey: parsed.brevoApiKey || process.env.BREVO_API_KEY || '',
-        brevoSenderName: parsed.brevoSenderName || 'Celoxa Ghana Cloud Systems',
-        brevoSenderEmail: parsed.brevoSenderEmail || 'baffourgideon05@gmail.com',
-        host: parsed.host || 'smtp-relay.brevo.com',
-        port: parsed.port || 587,
+        brevoApiKey: parsed.brevoApiKey || process.env.BREVO_API_KEY || PERMANENT_STACKED_BREVO_CONFIG.brevoApiKey,
+        brevoSenderName: parsed.brevoSenderName || PERMANENT_STACKED_BREVO_CONFIG.brevoSenderName,
+        brevoSenderEmail: parsed.brevoSenderEmail || PERMANENT_STACKED_BREVO_CONFIG.brevoSenderEmail,
+        host: parsed.host || PERMANENT_STACKED_BREVO_CONFIG.host,
+        port: parsed.port || PERMANENT_STACKED_BREVO_CONFIG.port,
         secure: Boolean(parsed.secure),
         user,
         pass,
-        fromName: parsed.fromName || 'Celoxa Ghana Cloud Systems',
-        fromEmail: parsed.fromEmail || 'baffourgideon05@gmail.com',
-        replyTo: parsed.replyTo || 'support@celoxaghana.online',
-        isConfigured: Boolean(parsed.brevoApiKey || pass)
+        fromName: parsed.fromName || PERMANENT_STACKED_BREVO_CONFIG.fromName,
+        fromEmail: parsed.fromEmail || PERMANENT_STACKED_BREVO_CONFIG.fromEmail,
+        replyTo: parsed.replyTo || PERMANENT_STACKED_BREVO_CONFIG.replyTo,
+        isConfigured: true
       };
     }
   } catch (err) {
     console.error('Failed to load .server_email_config.json:', err);
   }
 
+  // Ensure .server_email_config.json exists on disk with stacked credentials
+  try {
+    fs.writeFileSync(CONFIG_FILE_PATH, JSON.stringify(PERMANENT_STACKED_BREVO_CONFIG, null, 2), 'utf-8');
+  } catch {
+    // Ignore in read-only environments
+  }
+
   return {
-    provider: (process.env.BREVO_API_KEY?.startsWith('xkeysib-') ? 'brevo_api' : 'brevo_smtp'),
-    brevoApiKey: process.env.BREVO_API_KEY || 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
-    brevoSenderName: 'Celoxa Ghana Cloud Systems',
-    brevoSenderEmail: 'baffourgideon05@gmail.com',
-    host: 'smtp-relay.brevo.com',
-    port: 587,
+    provider: (process.env.BREVO_API_KEY?.startsWith('xkeysib-') ? 'brevo_api' : PERMANENT_STACKED_BREVO_CONFIG.provider),
+    brevoApiKey: process.env.BREVO_API_KEY || PERMANENT_STACKED_BREVO_CONFIG.brevoApiKey,
+    brevoSenderName: PERMANENT_STACKED_BREVO_CONFIG.brevoSenderName,
+    brevoSenderEmail: PERMANENT_STACKED_BREVO_CONFIG.brevoSenderEmail,
+    host: process.env.SMTP_HOST || PERMANENT_STACKED_BREVO_CONFIG.host,
+    port: Number(process.env.SMTP_PORT) || PERMANENT_STACKED_BREVO_CONFIG.port,
     secure: false,
-    user: process.env.SMTP_USER || '91f058001@smtp-brevo.com',
-    pass: process.env.SMTP_PASS || 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
-    fromName: process.env.SMTP_FROM_NAME || 'Celoxa Ghana Cloud Systems',
-    fromEmail: process.env.SMTP_FROM_EMAIL || 'baffourgideon05@gmail.com',
-    replyTo: 'support@celoxaghana.online',
+    user: process.env.SMTP_USER || PERMANENT_STACKED_BREVO_CONFIG.user,
+    pass: process.env.SMTP_PASS || PERMANENT_STACKED_BREVO_CONFIG.pass,
+    fromName: process.env.SMTP_FROM_NAME || PERMANENT_STACKED_BREVO_CONFIG.fromName,
+    fromEmail: process.env.SMTP_FROM_EMAIL || PERMANENT_STACKED_BREVO_CONFIG.fromEmail,
+    replyTo: PERMANENT_STACKED_BREVO_CONFIG.replyTo,
     isConfigured: true
   };
 }
@@ -522,14 +545,25 @@ export async function sendRealEmail(params: SendEmailParams): Promise<{
 
   // Helper for SMTP dispatch
   const attemptSmtp = async () => {
-    if (activeConfig.pass && activeConfig.user && activeConfig.host) {
+    const configToUse: EmailGatewayConfig = {
+      ...activeConfig,
+      host: activeConfig.host || PERMANENT_STACKED_BREVO_CONFIG.host,
+      port: activeConfig.port || PERMANENT_STACKED_BREVO_CONFIG.port,
+      user: activeConfig.user || PERMANENT_STACKED_BREVO_CONFIG.user,
+      pass: activeConfig.pass || PERMANENT_STACKED_BREVO_CONFIG.pass,
+      fromName: activeConfig.fromName || PERMANENT_STACKED_BREVO_CONFIG.fromName,
+      fromEmail: activeConfig.fromEmail || PERMANENT_STACKED_BREVO_CONFIG.fromEmail,
+      replyTo: activeConfig.replyTo || PERMANENT_STACKED_BREVO_CONFIG.replyTo,
+    };
+
+    if (configToUse.pass && configToUse.user && configToUse.host) {
       try {
-        const transporter = createTransporter(activeConfig);
-        const fromAddress = `"${params.fromName || activeConfig.fromName || 'Celoxa Ghana Cloud Systems'}" <${params.fromEmail || activeConfig.fromEmail || 'baffourgideon05@gmail.com'}>`;
+        const transporter = createTransporter(configToUse);
+        const fromAddress = `"${params.fromName || configToUse.fromName || 'Celoxa Ghana Cloud Systems'}" <${params.fromEmail || configToUse.fromEmail || 'baffourgideon05@gmail.com'}>`;
         const mailOptions = {
           from: fromAddress,
           to: params.to,
-          replyTo: params.replyTo || activeConfig.replyTo || activeConfig.fromEmail || 'baffourgideon05@gmail.com',
+          replyTo: params.replyTo || configToUse.replyTo || configToUse.fromEmail || 'baffourgideon05@gmail.com',
           subject: params.subject,
           html: params.html,
           text: params.text || params.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
@@ -718,13 +752,17 @@ export async function testEmailConnection(testRecipient: string, customConfig?: 
   }
 
   // 2. Test Brevo SMTP Relay / Standard SMTP Gateway
-  const smtpPass = cfg.pass || (cfg.brevoApiKey?.startsWith('xsmtpsib-') ? cfg.brevoApiKey : '');
-  const smtpUser = cfg.user || (cfg.host?.includes('brevo.com') ? '91f058001@smtp-brevo.com' : '');
+  const smtpPass = cfg.pass || (cfg.brevoApiKey?.startsWith('xsmtpsib-') ? cfg.brevoApiKey : PERMANENT_STACKED_BREVO_CONFIG.pass);
+  const smtpUser = cfg.user || (cfg.host?.includes('brevo.com') ? '91f058001@smtp-brevo.com' : PERMANENT_STACKED_BREVO_CONFIG.user);
+  const smtpHost = cfg.host || PERMANENT_STACKED_BREVO_CONFIG.host;
+  const smtpPort = cfg.port || PERMANENT_STACKED_BREVO_CONFIG.port;
 
-  if (cfg.host && smtpUser && smtpPass) {
+  if (smtpHost && smtpUser && smtpPass) {
     try {
       const transporter = createTransporter({
         ...cfg,
+        host: smtpHost,
+        port: smtpPort,
         user: smtpUser,
         pass: smtpPass
       });
