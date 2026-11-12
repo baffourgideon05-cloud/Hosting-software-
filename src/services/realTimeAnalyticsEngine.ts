@@ -108,15 +108,13 @@ const STORAGE_KEY_VISITOR = 'APEX_UNIQUE_VISITOR_ID';
 
 const TLD_COLORS: Record<string, string> = {
   '.com': '#3b82f6',
-  '.ai': '#8b5cf6',
-  '.gh': '#10b981',
-  '.com.gh': '#059669',
-  '.io': '#f59e0b',
-  '.org': '#ec4899',
   '.net': '#06b6d4',
-  '.africa': '#14b8a6',
+  '.org': '#ec4899',
   '.online': '#6366f1',
-  '.tech': '#84cc16',
+  '.site': '#10b981',
+  '.shop': '#f59e0b',
+  '.app': '#8b5cf6',
+  '.xyz': '#14b8a6',
 };
 
 class RealTimeAnalyticsEngine {
@@ -227,11 +225,6 @@ class RealTimeAnalyticsEngine {
 
   private extractTld(domainOrQuery: string): string {
     const clean = domainOrQuery.toLowerCase().trim();
-    if (clean.endsWith('.com.gh')) return '.com.gh';
-    if (clean.endsWith('.org.gh')) return '.org.gh';
-    if (clean.endsWith('.edu.gh')) return '.edu.gh';
-    if (clean.endsWith('.gov.gh')) return '.gov.gh';
-    
     const parts = clean.split('.');
     if (parts.length > 1) {
       return `.${parts[parts.length - 1]}`;
@@ -453,7 +446,7 @@ class RealTimeAnalyticsEngine {
 
     // 3. TLD Breakdown
     const tldMap = new Map<string, { searches: number; registrations: number }>();
-    const defaultTlds = ['.com', '.ai', '.gh', '.com.gh', '.io', '.org', '.net', '.africa'];
+    const defaultTlds = ['.com', '.net', '.org', '.online', '.site', '.shop', '.app', '.xyz'];
     defaultTlds.forEach((tld) => tldMap.set(tld, { searches: 0, registrations: 0 }));
 
     searchEvents.forEach((s) => {
@@ -637,12 +630,12 @@ class RealTimeAnalyticsEngine {
 
     const sampleQueries = [
       { q: 'fintechghana.com', tld: '.com', price: 14.99 },
-      { q: 'africabuild.gh', tld: '.gh', price: 29.99 },
-      { q: 'accraneuro.ai', tld: '.ai', price: 69.99 },
+      { q: 'africabuild.site', tld: '.site', price: 29.99 },
+      { q: 'accraneuro.app', tld: '.app', price: 69.99 },
       { q: 'solarpower.org', tld: '.org', price: 12.50 },
-      { q: 'kumasitech.io', tld: '.io', price: 34.00 },
-      { q: 'ghanapay.com.gh', tld: '.com.gh', price: 18.00 },
-      { q: 'africaspace.africa', tld: '.africa', price: 22.00 },
+      { q: 'kumasitech.xyz', tld: '.xyz', price: 34.00 },
+      { q: 'ghanapay.shop', tld: '.shop', price: 18.00 },
+      { q: 'africaspace.net', tld: '.net', price: 22.00 },
       { q: 'smartlogistics.net', tld: '.net', price: 13.99 },
       { q: 'celoxahosting.online', tld: '.online', price: 9.99 },
     ];
@@ -740,7 +733,7 @@ class RealTimeAnalyticsEngine {
 
   // Simulation / Live Testing tool for admin to immediately see live metrics update
   public simulateLiveTrafficEvent(type: 'search' | 'cart' | 'checkout' | 'visit') {
-    const testNames = ['africatechlead.com', 'ghanacloud.gh', 'accrainnovation.ai', 'westafricahost.org', 'kumasiartisans.com.gh'];
+    const testNames = ['africatechlead.com', 'ghanacloud.net', 'accrainnovation.online', 'westafricahost.org', 'kumasiartisans.site'];
     const selected = testNames[Math.floor(Math.random() * testNames.length)];
     const tld = this.extractTld(selected);
     const ghsRate = CURRENCY_RATES.GHS?.rate || 14.5;

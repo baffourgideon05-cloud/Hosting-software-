@@ -121,10 +121,10 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
   // Featured TLD pricing chips
   const popularTldChips = [
     { tld: '.com', defaultPrice: 10.99, tag: 'Most Popular', highlight: true },
-    { tld: '.com.gh', defaultPrice: 12.00, tag: 'Ghana Business', highlight: true },
+    { tld: '.site', defaultPrice: 5.87, tag: 'Global Web', highlight: true },
     { tld: '.ai', defaultPrice: 69.99, tag: 'AI Tech', highlight: true },
     { tld: '.io', defaultPrice: 32.99, tag: 'Developer', highlight: false },
-    { tld: '.gh', defaultPrice: 22.00, tag: 'Ghana Official', highlight: false },
+    { tld: '.app', defaultPrice: 10.32, tag: 'Application', highlight: false },
     { tld: '.org', defaultPrice: 11.99, tag: 'Non-Profit', highlight: false },
     { tld: '.net', defaultPrice: 12.99, tag: 'Network', highlight: false },
     { tld: '.store', defaultPrice: 4.99, tag: 'E-Commerce', highlight: false },
@@ -139,12 +139,12 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
     };
   });
 
-  // Ghana Specific Extensions
-  const ghanaExtensions = [
-    { ext: '.com.gh', name: 'Commercial Ghana', price: 12, desc: 'Ideal for local Ghanaian companies and businesses' },
-    { ext: '.gh', name: 'Official Ghana ccTLD', price: 22, desc: 'High-authority official national brand presence' },
-    { ext: '.org.gh', name: 'Non-Profit Organization', price: 12, desc: 'Trusted NGO, foundation & charity extension' },
-    { ext: '.edu.gh', name: 'Educational Institutions', price: 12, desc: 'Schools, colleges, training centers & universities' },
+  // Premier Global Extensions
+  const popularGlobalExtensions = [
+    { ext: '.com', name: 'Commercial Standard', price: 10.32, desc: 'The gold standard for international business' },
+    { ext: '.net', name: 'Network Infrastructure', price: 11.61, desc: 'High-authority tech, cloud & platform identity' },
+    { ext: '.org', name: 'Organization & Non-Profit', price: 10.00, desc: 'Trusted worldwide for communities & projects' },
+    { ext: '.online', name: 'Modern Digital Space', price: 5.81, desc: 'Dynamic identity for modern websites & platforms' },
   ].map((item) => {
     const matched = dbTlds.find((t) => t.tld.toLowerCase() === item.ext.toLowerCase());
     const rawPrice = matched ? matched.registrationPrice : item.price;
@@ -433,25 +433,25 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* 4. GHANA LOCAL (.GH) DOMAINS SHOWCASE & ADVANTAGES                        */}
+      {/* 4. PREMIER GLOBAL DOMAINS SHOWCASE & ADVANTAGES                           */}
       {/* ========================================================================= */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-gradient-to-r from-blue-900/20 via-indigo-900/20 to-slate-900/40 border border-blue-500/30 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
           <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
             <div className="space-y-3 text-center lg:text-left">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-black">
-                <Globe className="w-4 h-4" /> Official Ghana Country Extensions (.GH)
+                <Globe className="w-4 h-4" /> Premier Global Domain Extensions
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-                Establish Local Credibility with a <span className="text-blue-500 dark:text-cyan-400">.com.gh</span> Domain
+                Establish Universal Credibility with a <span className="text-blue-500 dark:text-cyan-400">.com</span> or <span className="text-indigo-500 dark:text-indigo-400">.net</span> Domain
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xl">
-                Maximize search engine rankings inside Ghana, establish localized consumer trust, and secure your brand identity with official .GH registrar delegation.
+                Maximize search engine rankings, establish international consumer trust, and secure your brand identity with official registrar delegation.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full lg:w-auto shrink-0">
-              {ghanaExtensions.map((item) => (
+              {popularGlobalExtensions.map((item) => (
                 <button
                   key={item.ext}
                   onClick={() => handleTldQuickClick(item.ext)}

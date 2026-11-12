@@ -28,7 +28,6 @@ import {
   Wallet,
   ChevronDown,
   ChevronUp,
-  Sliders,
   Clock,
   Shield,
   BadgeCheck,
@@ -70,9 +69,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const defaultFirstName = userNameParts[0] || 'Valued';
   const defaultLastName = userNameParts.slice(1).join(' ') || 'Customer';
 
-  // Checkout Mode: Express (1-Page) vs Step-by-Step (3 Steps)
-  const [checkoutMode, setCheckoutMode] = useState<'express' | 'guided'>('express');
-  const [step, setStep] = useState<number>(1);
   const [isCompleted, setIsCompleted] = useState(false);
 
   // Cart Items State
@@ -405,41 +401,10 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Order #{orderId} • Free WHOIS privacy and cloud Anycast DNS included
+                Order #{orderId} • Direct Instant Provisioning
               </p>
             </div>
           </div>
-
-          {/* Checkout Experience Selector */}
-          {!isCompleted && (
-            <div className="flex items-center gap-1.5 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl border border-slate-300/60 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setCheckoutMode('express')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
-                  checkoutMode === 'express'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Zap className="w-3.5 h-3.5 text-amber-300" />
-                <span>Express 1-Page (Recommended)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCheckoutMode('guided')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  checkoutMode === 'guided'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>3-Step Guided</span>
-              </button>
-            </div>
-          )}
 
           <button
             onClick={onClose}
@@ -449,32 +414,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
             <X className="w-5 h-5" />
           </button>
         </div>
-
-        {/* GUIDED MODE PROGRESS BAR (If Guided selected) */}
-        {checkoutMode === 'guided' && !isCompleted && (
-          <div className="px-6 py-2.5 bg-slate-100/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex items-center justify-center gap-6 text-xs font-bold">
-            <div className={`flex items-center gap-2 ${step >= 1 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`}>
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] ${step >= 1 ? 'bg-blue-600 text-white' : 'bg-slate-300 dark:bg-slate-700'}`}>
-                1
-              </div>
-              <span>Services & DNS</span>
-            </div>
-            <span className="w-8 h-[1px] bg-slate-300 dark:bg-slate-700" />
-            <div className={`flex items-center gap-2 ${step >= 2 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`}>
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] ${step >= 2 ? 'bg-blue-600 text-white' : 'bg-slate-300 dark:bg-slate-700'}`}>
-                2
-              </div>
-              <span>Registrant Details</span>
-            </div>
-            <span className="w-8 h-[1px] bg-slate-300 dark:bg-slate-700" />
-            <div className={`flex items-center gap-2 ${step >= 3 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`}>
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] ${step >= 3 ? 'bg-blue-600 text-white' : 'bg-slate-300 dark:bg-slate-700'}`}>
-                3
-              </div>
-              <span>Payment & Complete</span>
-            </div>
-          </div>
-        )}
 
         {/* MAIN BODY AREA */}
         <div className="p-5 sm:p-7 overflow-y-auto flex-1 space-y-6">
@@ -531,7 +470,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">WHOIS ID Shield:</span>
+                  <span className="text-slate-400">Domain Privacy:</span>
                   <span className="font-bold text-emerald-500">Active (Encrypted)</span>
                 </div>
               </div>
@@ -580,7 +519,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                 </button>
               </div>
             </div>
-          ) : checkoutMode === 'express' ? (
+          ) : (
             /* ========================================================================= */
             /* 2. EXPRESS 1-PAGE CHECKOUT (RECOMMENDED STREAMLINED ARCHITECTURE) */
             /* ========================================================================= */
@@ -1158,195 +1097,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
               </div>
 
-            </div>
-          ) : (
-            /* ========================================================================= */
-            /* 3. GUIDED 3-STEP MODE (CONDENSED & STREAMLINED) */
-            /* ========================================================================= */
-            <div className="space-y-6 max-w-2xl mx-auto">
-              {/* STEP 1: SERVICES & DNS */}
-              {step === 1 && (
-                <div className="space-y-4 animate-in fade-in">
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    Step 1: Services, Registration Term & DNS
-                  </h3>
-
-                  <div className="space-y-3">
-                    {items.map((item) => (
-                      <div key={item.id} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between">
-                        <div>
-                          <div className="font-extrabold text-slate-900 dark:text-white">{item.domain}</div>
-                          <div className="text-xs text-slate-400">Rate: {formatPrice(item.registrationPrice, currency)}/yr</div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <label className="text-xs font-bold text-slate-500">Duration:</label>
-                          <select
-                            value={item.years}
-                            onChange={(e) => updateItemYears(item.id, Number(e.target.value))}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"
-                          >
-                            {[1, 2, 3, 5, 10].map((yr) => (
-                              <option key={yr} value={yr}>{yr} Year{yr > 1 ? 's' : ''}</option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 text-xs space-y-1">
-                    <span className="font-extrabold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      Free WHOIS ID Shield & System Anycast DNS Active
-                    </span>
-                    <p className="text-emerald-800/80 dark:text-emerald-400">
-                      Your identity is shielded from public registries and connected to ultra-fast DNS nameservers automatically.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 2: REGISTRANT INFO */}
-              {step === 2 && (
-                <div className="space-y-4 animate-in fade-in">
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    Step 2: Registrant Legal Details
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Pre-filled with your verified profile information. You can edit any details below.
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300">First Name</label>
-                      <input
-                        type="text"
-                        value={contactInfo.firstName}
-                        onChange={(e) => setContactInfo({ ...contactInfo, firstName: e.target.value })}
-                        className="w-full px-3 py-2 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300">Last Name</label>
-                      <input
-                        type="text"
-                        value={contactInfo.lastName}
-                        onChange={(e) => setContactInfo({ ...contactInfo, lastName: e.target.value })}
-                        className="w-full px-3 py-2 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300">Email Address</label>
-                      <input
-                        type="email"
-                        value={contactInfo.email}
-                        onChange={(e) => setContactInfo({ ...contactInfo, email: e.target.value })}
-                        className="w-full px-3 py-2 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300">Phone / MoMo No.</label>
-                      <input
-                        type="text"
-                        value={contactInfo.phone}
-                        onChange={(e) => setContactInfo({ ...contactInfo, phone: e.target.value })}
-                        className="w-full px-3 py-2 mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 3: PAYMENT METHOD */}
-              {step === 3 && (
-                <div className="space-y-4 animate-in fade-in">
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    Step 3: Select Payment System & Complete Order
-                  </h3>
-
-                  <div className="space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('paystack')}
-                      className={`w-full p-4 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                        paymentMethod === 'paystack'
-                          ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 ring-2 ring-emerald-500'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800'
-                      }`}
-                    >
-                      <Smartphone className="w-5 h-5 text-emerald-600 mt-0.5" />
-                      <div>
-                        <div className="font-bold text-sm text-slate-900 dark:text-white">Paystack 1-Click Gateway</div>
-                        <p className="text-xs text-slate-500">MTN Mobile Money, Telecel Cash, AT Money & Bank Cards.</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('wallet')}
-                      className={`w-full p-4 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                        paymentMethod === 'wallet'
-                          ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-950/30 ring-2 ring-blue-500'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800'
-                      }`}
-                    >
-                      <Wallet className="w-5 h-5 text-blue-600 mt-0.5" />
-                      <div>
-                        <div className="font-bold text-sm text-slate-900 dark:text-white">Prepaid Wallet Credit (GH₵ {userWalletGhs.toFixed(2)})</div>
-                        <p className="text-xs text-slate-500">0-second immediate debit & instant activation.</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('custom_manual')}
-                      className={`w-full p-4 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                        paymentMethod === 'custom_manual'
-                          ? 'border-purple-500 bg-purple-50/60 dark:bg-purple-950/30 ring-2 ring-purple-500'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800'
-                      }`}
-                    >
-                      <Landmark className="w-5 h-5 text-purple-600 mt-0.5" />
-                      <div>
-                        <div className="font-bold text-sm text-slate-900 dark:text-white">Direct Ghana MoMo / USSD</div>
-                        <p className="text-xs text-slate-500">Transfer via *170# or *110# using Order #{orderId}.</p>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Guided Navigation Footer */}
-              <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
-                {step > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setStep(step - 1)}
-                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> Back
-                  </button>
-                ) : <div />}
-
-                {step < 3 ? (
-                  <button
-                    type="button"
-                    onClick={() => setStep(step + 1)}
-                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow-md flex items-center gap-1.5"
-                  >
-                    Next Step <ArrowRight className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleProceedToPayment}
-                    className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md flex items-center gap-1.5"
-                  >
-                    <span>Complete Payment ({formatPrice(grandTotal, currency)})</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
             </div>
           )}
 

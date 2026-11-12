@@ -93,12 +93,12 @@ class DomainTransferService {
   }
 
   /**
-   * Extract extension/TLD (e.g. .com, .com.gh, .online, .org)
+   * Extract extension/TLD (e.g. .com, .net, .online, .org)
    */
   public extractTld(domain: string): string {
     const clean = this.cleanDomainName(domain);
     const parts = clean.split('.');
-    if (parts.length >= 3 && ['com.gh', 'org.gh', 'gov.gh', 'edu.gh', 'co.uk'].some(twoPart => clean.endsWith(twoPart))) {
+    if (parts.length >= 3 && ['co.uk', 'org.uk', 'com.au', 'net.au'].some(twoPart => clean.endsWith(twoPart))) {
       return `.${parts.slice(-2).join('.')}`;
     }
     return parts.length > 1 ? `.${parts.slice(1).join('.')}` : '.com';

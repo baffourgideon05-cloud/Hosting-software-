@@ -6,7 +6,7 @@ import { verifyDomainAvailabilityBatch, LiveDomainVerificationResult } from '../
 // Currency exchange rates relative to USD (dynamically updated by liveCurrencyService)
 export const CURRENCY_RATES: Record<string, { symbol: string; rate: number; name: string; flag?: string }> = {
   USD: { symbol: '$', rate: 1.0, name: 'USD - United States Dollar' },
-  GHS: { symbol: 'GH₵', rate: 11.4134, name: 'GHS - Ghanaian Cedi' },
+  GHS: { symbol: 'GH₵', rate: 15.5, name: 'GHS - Ghanaian Cedi' },
   EUR: { symbol: '€', rate: 0.8596, name: 'EUR - Euro' },
   GBP: { symbol: '£', rate: 0.7380, name: 'GBP - British Pound' },
   JPY: { symbol: '¥', rate: 153.59, name: 'JPY - Japanese Yen' },
@@ -48,8 +48,11 @@ export function formatCurrencyAmount(amountInTargetCurrency: number, currency: s
   return `${curr.symbol}${amountInTargetCurrency.toFixed(2)}`;
 }
 
-export function formatPrice(priceInUsd: number, currency: string = 'USD'): string {
+export function formatPrice(priceInUsd: number, currency: string = 'USD', authoritativeGhs?: number): string {
   const curr = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
+  if (currency === 'GHS' && typeof authoritativeGhs === 'number' && authoritativeGhs > 0) {
+    return `${curr.symbol} ${authoritativeGhs.toFixed(2)}`;
+  }
   const converted = priceInUsd * curr.rate;
   if (currency === 'JPY') {
     return `${curr.symbol}${Math.round(converted).toLocaleString()}`;
@@ -242,16 +245,16 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
 
     const isAvail = (initialDetailedStatus === 'available' || initialDetailedStatus === 'premium') && !isKnownGlobalActive && !isBrand;
 
-    // Priority scoring: explicit search gets 100, then Ghana ccTLDs and top global TLDs
+    // Priority scoring: explicit search gets 100, then top global TLDs
     let popularityScore = 80;
     if (isExplicit) popularityScore = 100;
     else if (tldInfo.tld === '.com') popularityScore = 98;
-    else if (tldInfo.tld === '.com.gh') popularityScore = 97;
-    else if (tldInfo.tld === '.gh') popularityScore = 96;
-    else if (tldInfo.tld === '.ai') popularityScore = 95;
+    else if (tldInfo.tld === '.net') popularityScore = 96;
+    else if (tldInfo.tld === '.org') popularityScore = 95;
+    else if (tldInfo.tld === '.ai') popularityScore = 94;
     else if (tldInfo.tld === '.io') popularityScore = 93;
-    else if (tldInfo.tld === '.net' || tldInfo.tld === '.org') popularityScore = 90;
-    else if (tldInfo.tld === '.store' || tldInfo.tld === '.tech' || tldInfo.tld === '.online') popularityScore = 88;
+    else if (tldInfo.tld === '.online') popularityScore = 91;
+    else if (tldInfo.tld === '.site' || tldInfo.tld === '.store' || tldInfo.tld === '.tech') popularityScore = 88;
 
     results.push({
       id: `search-dom-${fullDomain.replace(/[^a-z0-9]/g, '-')}`,
@@ -274,14 +277,18 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       transferPrice: tldInfo.transferPrice,
       restorePrice: tldInfo.restorePrice,
       icannFee: tldInfo.icannFee,
+      priceGhs: isPremium ? Number(((tldInfo.totalPriceGhs || tldInfo.priceGhs || 160) * 25 + 499 * 15.5).toFixed(2)) : (tldInfo.totalPriceGhs || tldInfo.priceGhs),
+      renewalPriceGhs: tldInfo.renewalPriceGhs,
+      transferPriceGhs: tldInfo.transferPriceGhs,
+      totalPriceGhs: isPremium ? Number(((tldInfo.totalPriceGhs || tldInfo.priceGhs || 160) * 25 + 499 * 15.5).toFixed(2)) : (tldInfo.totalPriceGhs || tldInfo.priceGhs),
       category: tldInfo.category,
       description: isBrand 
         ? (evalStatus.isOwnedByYou ? 'Managed in your ApexDomain Account' : 'Registered in-house with ApexDomain / Celoxa Group') 
         : tldInfo.description,
-      timeEstimate: tldInfo.tld === '.com' || tldInfo.tld === '.net' || tldInfo.tld === '.com.gh' ? 'Instant' : '1-3 minutes',
+      timeEstimate: tldInfo.tld === '.com' || tldInfo.tld === '.net' || tldInfo.tld === '.org' ? 'Instant' : '1-3 minutes',
       popularityScore,
       characterLength: fullDomain.length,
-      brandScore: Math.min(99, Math.max(70, 100 - name.length * 2 + (tldInfo.tld === '.com' || tldInfo.tld === '.com.gh' ? 10 : 5))),
+      brandScore: Math.min(99, Math.max(70, 100 - name.length * 2 + (tldInfo.tld === '.com' || tldInfo.tld === '.net' ? 10 : 5))),
       hasPrivacyIncluded: true,
       isCheckingLive: true,
     });

@@ -46,7 +46,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
   const [newUserPhone, setNewUserPhone] = useState('');
 
   const [serviceType, setServiceType] = useState<'domain' | 'hosting' | 'bundle'>('bundle');
-  const [targetDomain, setTargetDomain] = useState('enterprise-client.com.gh');
+  const [targetDomain, setTargetDomain] = useState('enterprise-client.com');
   const [selectedPlanId, setSelectedPlanId] = useState(INITIAL_HOSTING_PLANS[0]?.id || 'starter');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annually' | 'triennially'>('annually');
   const [customPrice, setCustomPrice] = useState<number>(18.5);
@@ -309,7 +309,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
                       required
                       value={newUserEmail}
                       onChange={(e) => setNewUserEmail(e.target.value)}
-                      placeholder="ama@company.com.gh"
+                      placeholder="ama@company.com"
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -370,7 +370,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
                     required
                     value={targetDomain}
                     onChange={(e) => setTargetDomain(e.target.value)}
-                    placeholder="e.g. clientcorp.com.gh"
+                    placeholder="e.g. clientcorp.com"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-cyan-500"
                   />
                 </div>

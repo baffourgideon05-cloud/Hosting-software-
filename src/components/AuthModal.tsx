@@ -649,7 +649,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {mode === 'login' && 'Access domains, hosting packages, and billing'}
-                {mode === 'register' && 'Get instant access with GH₵ 500 welcome credit'}
+                {mode === 'register' && 'Get instant access to cloud domains and web hosting'}
                 {mode === 'forgot' && 'Enter your registered email to receive a 6-digit OTP code'}
                 {mode === 'profile' && 'Manage your credentials, balance, and workspace'}
               </p>
@@ -860,8 +860,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5" /> Fast Sign Up
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      + GH₵ 500 Credit
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                      Instant Access
                     </span>
                   </div>
 

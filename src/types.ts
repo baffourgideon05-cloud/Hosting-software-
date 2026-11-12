@@ -179,6 +179,10 @@ export interface DomainResult {
   brandScore: number;
   hasPrivacyIncluded: boolean;
   isCheckingLive?: boolean;
+  priceGhs?: number;
+  renewalPriceGhs?: number;
+  transferPriceGhs?: number;
+  totalPriceGhs?: number;
 }
 
 export interface TLDDetail {

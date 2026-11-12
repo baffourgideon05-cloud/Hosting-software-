@@ -16,7 +16,7 @@ export const DEFAULT_FAQS: FaqItem[] = [
   {
     id: 'faq-dom-02',
     question: 'How does the free domain name work with annual hosting plans?',
-    answer: 'When you purchase any hosting package (Shared NVMe, WordPress Cloud, or Reseller) on an Annual, 2-Year, or 3-Year billing cycle, you receive a free domain name registration (.com, .org, .online, .net, or .com.gh) for your first year. The domain is automatically bundled during checkout.',
+    answer: 'When you purchase any hosting package (Shared NVMe, WordPress Cloud, or Reseller) on an Annual, 2-Year, or 3-Year billing cycle, you receive a free domain name registration (.com, .org, .online, .net, or .site) for your first year. The domain is automatically bundled during checkout.',
     category: 'Domains & DNS',
     order: 2,
     isActive: true,
@@ -184,12 +184,12 @@ By migrating your WordPress website to a hosting environment powered by LiteSpee
 `
   },
   {
-    id: 'post-cctld-ghana-guide',
-    slug: 'the-definitive-guide-to-com-gh-and-african-cctlds',
-    title: 'The Definitive Guide to .com.gh & African Domain Name Registrations',
-    excerpt: 'Everything you need to know about registering .com.gh, .gh, .org.gh, and other African ccTLDs to protect your brand and boost local search rankings in West Africa.',
+    id: 'post-gtld-global-guide',
+    slug: 'the-definitive-guide-to-global-domain-name-registrations',
+    title: 'The Definitive Guide to .com, .net, .org & Modern Domain Name Registrations',
+    excerpt: 'Everything you need to know about registering .com, .net, .org, .online, .site and other top-tier extensions to protect your brand and boost global rankings.',
     category: 'Domain Strategy',
-    tags: ['Domains', '.com.gh', 'Branding', 'Ghana', 'SEO'],
+    tags: ['Domains', '.com', 'Branding', 'Global', 'SEO'],
     coverImage: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=1200&auto=format&fit=crop',
     author: {
       name: 'Ama Osei',
@@ -203,32 +203,32 @@ By migrating your WordPress website to a hosting environment powered by LiteSpee
     isFeatured: false,
     publishedAt: '2026-08-15T14:30:00Z',
     updatedAt: '2026-08-18T09:20:00Z',
-    seoTitle: 'The Complete Guide to .com.gh Domain Registration in Ghana',
-    seoDescription: 'Register and protect your Ghanaian business identity with .com.gh, .gh, and .edu.gh domain names.',
+    seoTitle: 'The Complete Guide to Global Domain Registration',
+    seoDescription: 'Register and protect your business identity with .com, .net, .org, and .online domain names.',
     comments: [],
     content: `
-## The Power of Local ccTLDs in African Markets
+## The Power of Global TLDs in Modern Markets
 
-Country Code Top-Level Domains (ccTLDs) such as **.com.gh**, **.gh**, **.ng**, and **.ke** signal immediate geographical relevance to search engines like Google and local customers alike.
+Top-Level Domains (TLDs) such as **.com**, **.net**, **.org**, and **.online** signal immediate universal credibility to search engines like Google and international customers alike.
 
-When a consumer in Accra or Kumasi searches for services like "web design agency" or "logistics in Ghana", Google's localized search algorithm gives inherent weight to geo-targeted ccTLD extensions.
+When a consumer searches for services like "web design agency" or "cloud software", Google's search algorithms recognize established global TLDs with exceptional authority.
 
 ---
 
-### Overview of Ghanaian Domain Extensions
+### Overview of Premier Domain Extensions
 
-* **.com.gh:** The premier commercial domain extension for businesses, startups, and e-commerce stores operating in Ghana.
-* **.gh:** The high-prestige, short national extension for national brands and tech platforms.
-* **.org.gh:** Reserved for non-profits, NGOs, foundations, and charitable bodies.
-* **.edu.gh:** Dedicated strictly to accredited educational institutions, universities, and schools.
-* **.gov.gh:** Restricted to official government ministries, departments, and agencies.
+* **.com:** The gold standard commercial domain extension for businesses, startups, and e-commerce stores worldwide.
+* **.net:** High-prestige internet infrastructure and tech network identity.
+* **.org:** Trusted globally for organizations, open-source projects, and communities.
+* **.online:** Modern, versatile digital presence for courses and web platforms.
+* **.site:** Clean, accessible extension tailored for websites and digital products.
 
 ---
 
 ### Step-by-Step Registration Checklist
 
-1. **Verify Availability:** Use the Celoxa real-time WHOIS search bar to check if your desired business name is available.
-2. **Prepare Entity Information:** For .com.gh, have your business registration name or individual contact info ready.
+1. **Verify Availability:** Use our real-time search bar to check if your desired brand name is available.
+2. **Review Term Duration:** Choose 1 to 10 years of registration to lock in current pricing.
 3. **Configure Custom DNS Nameservers:** Point your nameservers to your hosting cluster (\`ns1.celoxaghana.online\` & \`ns2.celoxaghana.online\`).
 4. **Activate DNSSEC:** Safeguard against DNS spoofing attacks by enabling DNSSEC cryptographic signing with 1 click.
 `

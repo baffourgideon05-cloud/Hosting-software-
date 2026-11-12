@@ -1119,7 +1119,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
                 type="text"
                 value={tldSearchQuery}
                 onChange={(e) => setTldSearchQuery(e.target.value)}
-                placeholder="Filter TLDs (e.g. .com, .gh)..."
+                placeholder="Filter TLDs (e.g. .com, .online)..."
                 className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>

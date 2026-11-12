@@ -348,8 +348,8 @@ export const AiDomainBrainModal: React.FC<AiDomainBrainModalProps> = ({
   }, 0);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden relative">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden animate-in fade-in">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 w-[96vw] max-w-7xl h-[94vh] flex flex-col overflow-hidden relative">
         
         {/* Header */}
         <div className="px-6 py-4.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-indigo-950 via-slate-900 to-purple-950 text-white shrink-0">
@@ -532,8 +532,8 @@ export const AiDomainBrainModal: React.FC<AiDomainBrainModalProps> = ({
                 </div>
               </div>
 
-              {/* CANDIDATES GRID */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* CANDIDATES GRID - ENLARGED VIEW */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {suggestions.map((item, idx) => {
                   const mappedDomain = mapToDomainResult(item, idx);
                   const inCart = isDomainInCart(item.domain, mappedDomain.id);

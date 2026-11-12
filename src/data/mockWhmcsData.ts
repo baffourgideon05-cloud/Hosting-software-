@@ -162,7 +162,7 @@ export const DEFAULT_WHMCS_PACKAGES: WhmcsHostingPackage[] = [
       '5 Hosted Websites',
       'Unlimited Business Mailboxes',
       'Daily Automated Backups (30 Days)',
-      'Free Domain Name Included (.com / .com.gh)',
+      'Free Domain Name Included (.com / .online)',
       'cPanel Direct SSO & Redis Caching',
       '24/7/365 VIP Support'
     ],

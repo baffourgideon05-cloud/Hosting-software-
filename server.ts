@@ -549,6 +549,77 @@ app.post("/api/domains/registrar-api/check", async (req, res) => {
   }
 });
 
+// DomainNameAPI Domain Registration Endpoint
+app.post("/api/domains/registrar-api/register", async (req, res) => {
+  try {
+    const { domain, years, customerName, customerEmail, customerPhone, customerAddress, customerCity, customerCountry, nameservers, whoisPrivacy } = req.body;
+    if (!domain) return res.status(400).json({ error: "Domain name is required" });
+
+    const result = await domainNameApiService.registerDomain({
+      domain,
+      years: Number(years) || 1,
+      customerName: customerName || "Celoxa Customer",
+      customerEmail: customerEmail || "admin@celoxaghana.online",
+      customerPhone,
+      customerAddress,
+      customerCity,
+      customerCountry,
+      nameservers: Array.isArray(nameservers) ? nameservers : ["ns1.celoxaghana.online", "ns2.celoxaghana.online"],
+      whoisPrivacy: Boolean(whoisPrivacy !== false),
+    });
+
+    res.json(result);
+  } catch (err: any) {
+    console.error("DomainNameAPI registration error:", err);
+    res.status(500).json({ success: false, error: err.message || "Domain registration failed via DomainNameAPI" });
+  }
+});
+
+// DomainNameAPI Nameservers Modification Endpoint
+app.post("/api/domains/registrar-api/nameservers", async (req, res) => {
+  try {
+    const { domain, nameservers } = req.body;
+    if (!domain || !Array.isArray(nameservers)) {
+      return res.status(400).json({ error: "Domain and nameservers array are required" });
+    }
+    const result = await domainNameApiService.modifyNameservers(domain, nameservers);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || "Failed to update nameservers via DomainNameAPI" });
+  }
+});
+
+// DomainNameAPI Domain Renewal Endpoint
+app.post("/api/domains/registrar-api/renew", async (req, res) => {
+  try {
+    const { domain, period } = req.body;
+    if (!domain) return res.status(400).json({ error: "Domain is required" });
+    const result = await domainNameApiService.renewDomain(domain, Number(period) || 1);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || "Failed to renew domain via DomainNameAPI" });
+  }
+});
+
+// DomainNameAPI Wholesale TLD Pricing & Catalog
+app.get("/api/domains/registrar-api/tlds", (req, res) => {
+  const tlds = domainNameApiService.getTldPricing();
+  res.json({ success: true, count: tlds.length, tlds });
+});
+
+// DomainNameAPI Reseller Balance
+app.get("/api/domains/registrar-api/balance", async (req, res) => {
+  const accountStatus = await domainNameApiService.testConnection();
+  res.json({
+    success: accountStatus.success,
+    balance: accountStatus.balance,
+    currency: accountStatus.currency,
+    environment: accountStatus.environment,
+    resellerId: accountStatus.resellerId,
+    status: accountStatus.status,
+  });
+});
+
 // Domain Brokerage & Acquisition Suite Endpoints
 app.post("/api/domains/broker-inquiry", async (req, res) => {
   try {

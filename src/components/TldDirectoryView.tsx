@@ -127,7 +127,7 @@ export const TldDirectoryView: React.FC<TldDirectoryViewProps> = ({ currency, on
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400 font-medium">Registration:</span>
-                <span className="font-black text-slate-900 dark:text-white">{formatPrice(tld.registrationPrice, currency)}</span>
+                <span className="font-black text-slate-900 dark:text-white">{formatPrice(tld.registrationPrice, currency, tld.priceGhs)}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -175,17 +175,17 @@ export const TldDirectoryView: React.FC<TldDirectoryViewProps> = ({ currency, on
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                   <div className="font-bold text-slate-400 text-[10px] uppercase">Registration</div>
-                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.registrationPrice, currency)}</div>
+                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.registrationPrice, currency, activeTldModal.priceGhs)}</div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                   <div className="font-bold text-slate-400 text-[10px] uppercase">Renewal</div>
-                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.renewalPrice, currency)}</div>
+                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.renewalPrice, currency, activeTldModal.renewalPriceGhs)}</div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                   <div className="font-bold text-slate-400 text-[10px] uppercase">Transfer</div>
-                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.transferPrice, currency)}</div>
+                  <div className="font-extrabold text-slate-900 dark:text-white text-sm">{formatPrice(activeTldModal.transferPrice, currency, activeTldModal.transferPriceGhs)}</div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">

@@ -174,7 +174,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
         }
         break;
       case 'tld_filter':
-        const targetTld = payload || '.com.gh';
+        const targetTld = payload || '.com';
         const term = quickSearchInput.trim() ? `${quickSearchInput.split('.')[0]}${targetTld}` : `mybrand${targetTld}`;
         onExecuteSearch(term);
         break;
@@ -254,13 +254,16 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (quickSearchInput.trim()) {
-      onExecuteSearch(quickSearchInput.trim());
+    const clean = quickSearchInput.trim().toLowerCase().replace(/https?:\/\//, '').replace(/^www\./, '');
+    if (clean) {
+      onExecuteSearch(clean);
     }
   };
 
   const handleTldChipClick = (tld: string) => {
-    const term = quickSearchInput.trim() ? `${quickSearchInput.split('.')[0]}${tld}` : `mybrand${tld}`;
+    const raw = quickSearchInput.trim().toLowerCase().replace(/https?:\/\//, '').replace(/^www\./, '');
+    const term = raw ? `${raw.split('.')[0]}${tld}` : `startup${tld}`;
+    setQuickSearchInput(term);
     onExecuteSearch(term);
   };
 
@@ -326,20 +329,20 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
         })}
 
         {/* ACTIVE SLIDE CONTENT LAYER */}
-        <div className="relative z-20 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 text-center space-y-6">
+        <div className="relative z-20 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center space-y-6">
           
           {/* Slide Badge / Eyebrow */}
           {currentSlide.badge && (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-black uppercase tracking-wider backdrop-blur-md shadow-md animate-in fade-in slide-in-from-bottom-2 duration-500">
-              <span className={`inline-flex items-center gap-1.5 ${getBadgeClasses(currentSlide.badgeColor)} px-2.5 py-0.5 rounded-full`}>
-                <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+            <div className="inline-flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-500">
+              <span className={`inline-flex items-center gap-1.5 ${getBadgeClasses(currentSlide.badgeColor)} px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-wider backdrop-blur-md shadow-md`}>
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>{currentSlide.badge}</span>
               </span>
             </div>
           )}
 
           {/* Main Slide Heading with Gradient Highlights */}
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight drop-shadow-lg max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-3 duration-500">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.15] drop-shadow-lg max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-3 duration-500">
             {currentSlide.highlightText && currentSlide.title.includes(currentSlide.highlightText) ? (
               <>
                 {currentSlide.title.split(currentSlide.highlightText)[0]}
@@ -354,13 +357,13 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
           </h1>
 
           {/* Slide Description Subtitle */}
-          <p className="text-xs sm:text-base text-slate-200 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <p className="text-sm sm:text-lg text-slate-200/90 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed animate-in fade-in slide-in-from-bottom-4 duration-500">
             {currentSlide.subtitle}
           </p>
 
           {/* INTEGRATED QUICK DOMAIN SEARCH BAR */}
-          <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full pt-1 animate-in fade-in slide-in-from-bottom-5 duration-500">
-            <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
+          <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full pt-2 animate-in fade-in slide-in-from-bottom-5 duration-500">
+            <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
               <div className="flex items-center flex-1 min-w-0">
                 <div className="pl-3 pr-2 text-slate-400 shrink-0">
                   <Search className="w-5 h-5 text-blue-500" />
@@ -370,13 +373,13 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
                   type="text"
                   value={quickSearchInput}
                   onChange={(e) => setQuickSearchInput(e.target.value)}
-                  placeholder="Search your brand or domain (e.g. startup, brand.com.gh)..."
+                  placeholder="Search your brand or domain (e.g. startup, brand.com)..."
                   className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-xs sm:text-sm font-bold outline-none py-2 px-1 min-h-[44px]"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-6 sm:px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/40 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
+                className="w-full sm:w-auto px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
               >
                 <span>Search</span>
                 <ArrowRight className="w-4 h-4" />
@@ -384,15 +387,15 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
             </div>
           </form>
 
-          {/* DYNAMIC ACTION BUTTONS (Configured per slide) */}
+          {/* DYNAMIC ACTION BUTTONS */}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             {currentSlide.primaryCtaText && (
               <button
                 type="button"
                 onClick={() => handleCtaClick(currentSlide.primaryCtaAction, currentSlide.primaryCtaPayload, currentSlide.primaryCtaText)}
-                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
               >
-                <Zap className="w-4 h-4 text-amber-300" />
+                <Zap className="w-4 h-4 text-amber-300 fill-current" />
                 <span>{currentSlide.primaryCtaText}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -402,22 +405,22 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
               <button
                 type="button"
                 onClick={() => handleCtaClick(currentSlide.secondaryCtaAction, currentSlide.secondaryCtaPayload, currentSlide.secondaryCtaText)}
-                className="px-5 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/90 text-slate-200 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md transition-all shadow-sm hover:border-slate-500"
+                className="px-6 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/90 text-slate-200 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md transition-all shadow-sm hover:border-slate-500"
               >
                 <span>{currentSlide.secondaryCtaText}</span>
               </button>
             )}
           </div>
 
-          {/* POPULAR GHANA & GLOBAL TLD QUICK CHIPS */}
-          <div className="flex items-center justify-center gap-2 flex-wrap text-xs pt-2">
-            <span className="text-slate-400 font-bold uppercase text-[10px] tracking-wider mr-1">Trending TLDs:</span>
+          {/* POPULAR GLOBAL TLD QUICK CHIPS */}
+          <div className="flex items-center justify-center gap-2 flex-wrap text-xs pt-1">
+            <span className="text-slate-400 font-bold uppercase text-[10px] tracking-wider mr-1">Popular:</span>
             {[
-              { tld: '.com.gh', price: 'GH₵ 120' },
-              { tld: '.gh', price: 'GH₵ 220' },
-              { tld: '.com', price: '$10.99' },
-              { tld: '.org', price: '$11.99' },
-              { tld: '.ai', price: '$69.99' },
+              { tld: '.com', price: 'GH₵ 160' },
+              { tld: '.net', price: 'GH₵ 180' },
+              { tld: '.org', price: 'GH₵ 155' },
+              { tld: '.online', price: 'GH₵ 90' },
+              { tld: '.site', price: 'GH₵ 91' },
             ].map((chip) => (
               <button
                 key={chip.tld}

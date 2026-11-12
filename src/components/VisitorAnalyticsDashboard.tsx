@@ -127,7 +127,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
   };
 
   const handleTriggerTestCart = () => {
-    const sampleDomains = ['venturecapital.gh', 'neuroai.io', 'accrabuild.com.gh', 'kumasiartisans.com'];
+    const sampleDomains = ['venturecapital.online', 'neurotech.net', 'accrabuild.org', 'kumasiartisans.com'];
     const chosen = sampleDomains[Math.floor(Math.random() * sampleDomains.length)];
     realTimeAnalyticsEngine.trackCartAdd({
       name: chosen,
@@ -141,7 +141,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
 
   const handleTriggerTestOrder = () => {
     const orderId = `ORD-LIVE-${Math.floor(1000 + Math.random() * 9000)}`;
-    const sampleDomains = ['africasoftware.com', 'accratech.ai', 'ghanaexport.gh'];
+    const sampleDomains = ['africasoftware.com', 'accratech.site', 'ghanaexport.shop'];
     const chosen = sampleDomains[Math.floor(Math.random() * sampleDomains.length)];
     realTimeAnalyticsEngine.trackCheckoutConversion({
       orderId,
@@ -277,7 +277,7 @@ export const VisitorAnalyticsDashboard: React.FC<VisitorAnalyticsDashboardProps>
                 type="text"
                 value={testDomainQuery}
                 onChange={(e) => setTestDomainQuery(e.target.value)}
-                placeholder="domain.gh or name.com"
+                placeholder="domain.online or name.com"
                 className="px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44"
               />
               <button

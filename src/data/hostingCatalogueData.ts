@@ -541,7 +541,7 @@ export const INITIAL_HOSTING_PLANS: HostingPlan[] = [
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01', 'srv-us-01'],
     preinstalledApps: ['WordPress', 'WooCommerce', 'Laravel', 'PrestaShop'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.online', '.site', '.org', '.com.gh']
+    freeDomainTlds: ['.com', '.online', '.site', '.org', '.shop']
   },
   {
     id: 'plan-shared-unlimited',
@@ -604,14 +604,14 @@ export const INITIAL_HOSTING_PLANS: HostingPlan[] = [
       'feat-storage-nvme': '75 GB Enterprise NVMe SSD',
       'feat-websites-hosted': 'Unlimited Hosted Websites',
       'feat-business-email': 'Unlimited Mailboxes & Forwarders',
-      'feat-free-domain': 'Free Domain (.com, .org, .com.gh)',
+      'feat-free-domain': 'Free Domain (.com, .org, .online)',
       'feat-redis-cache': 'Dedicated Redis Instance (256MB)'
     },
     controlPanels: ['cpanel', 'directadmin'],
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01', 'srv-us-01'],
     preinstalledApps: ['WordPress', 'WooCommerce', 'Laravel', 'Node.js', 'Nextcloud'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.online', '.org', '.com.gh', '.tech', '.store']
+    freeDomainTlds: ['.com', '.online', '.org', '.site', '.tech', '.store']
   },
 
   // 2. WordPress Cloud Plans
@@ -744,7 +744,7 @@ export const INITIAL_HOSTING_PLANS: HostingPlan[] = [
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01', 'srv-us-01'],
     preinstalledApps: ['WordPress', 'WooCommerce', 'Elementor'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.online', '.org', '.com.gh']
+    freeDomainTlds: ['.com', '.online', '.org', '.site']
   },
 
   // 3. Reseller Hosting Plans
@@ -808,7 +808,7 @@ export const INITIAL_HOSTING_PLANS: HostingPlan[] = [
     controlPanels: ['cpanel', 'directadmin'],
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.online', '.com.gh']
+    freeDomainTlds: ['.com', '.online', '.net']
   },
   {
     id: 'plan-reseller-platinum',
@@ -871,7 +871,7 @@ export const INITIAL_HOSTING_PLANS: HostingPlan[] = [
     controlPanels: ['cpanel', 'directadmin'],
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01', 'srv-us-01'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.org', '.com.gh', '.online']
+    freeDomainTlds: ['.com', '.org', '.site', '.online']
   },
 
   // 4. Cloud VPS Plans

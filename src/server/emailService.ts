@@ -890,7 +890,7 @@ export async function sendWelcomeVerificationEmail(options: {
             <div style="margin: 24px 0; padding: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px;">
               <strong style="color: #166534; font-size: 13px;">What you can do once verified:</strong>
               <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #15803d; font-size: 13px; line-height: 1.6;">
-                <li>Register &amp; manage .com, .gh, .org and local African domains</li>
+                <li>Register &amp; manage .com, .net, .org and global domain extensions</li>
                 <li>Deploy high-speed NVMe SSD cPanel cloud hosting in Accra</li>
                 <li>Access internal PDF invoices, receipts, and order backups</li>
                 <li>24/7 technical support desk and live DNS propagation monitoring</li>

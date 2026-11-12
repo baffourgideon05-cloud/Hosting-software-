@@ -207,7 +207,7 @@ class CentralEventEngine {
     this.on('domain.registered', (payload) => {
       const custName = payload.customerName || 'Valued Customer';
       const custEmail = payload.customerEmail || 'client@celoxaghana.online';
-      const domain = payload.domain || 'example.gh';
+      const domain = payload.domain || 'example.com';
 
       const subject = this.interpolate(STANDARD_EMAIL_TEMPLATES.DOMAIN_REGISTERED.subjectTemplate, { domain });
 

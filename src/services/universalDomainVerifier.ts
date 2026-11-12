@@ -37,8 +37,7 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
 // Check reserved registry names
 const GLOBAL_RESERVED_DOMAINS = new Set([
   'google.com', 'apple.com', 'microsoft.com', 'amazon.com', 'meta.com', 'icann.org', 
-  'nic.gh', 'nic.uk', 'root-servers.net', 'iana.org', 'example.com', 'localhost',
-  'ghana.gov.gh', 'nita.gov.gh', 'gra.gov.gh', 'bankofghana.org'
+  'nic.uk', 'root-servers.net', 'iana.org', 'example.com', 'localhost', 'bankofghana.org'
 ]);
 
 /**

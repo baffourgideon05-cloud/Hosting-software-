@@ -154,7 +154,7 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
         <div style="margin-top: 24px; padding: 16px; background: #f0fdf4; border-left: 4px solid #22c55e; border-radius: 6px;">
           <h4 style="margin: 0 0 6px 0; color: #15803d; font-size: 13px; font-weight: 700;">What you can do next:</h4>
           <ul style="margin: 0; padding-left: 18px; color: #166534; font-size: 13px; line-height: 1.6;">
-            <li>Register or transfer custom domain names (.com, .online, .org, .com.gh)</li>
+            <li>Register or transfer custom domain names (.com, .online, .org, .net)</li>
             <li>Deploy NVMe SSD Cloud Hosting with free SSL and automated backups</li>
             <li>Submit 24/7 technical support tickets directly from your dashboard</li>
           </ul>

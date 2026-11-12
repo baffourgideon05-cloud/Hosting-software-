@@ -65,12 +65,12 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
   
   const generatedSuggestions = cleanTerm
     ? [
-        { label: `${cleanTerm}.com`, type: 'Global Standard', badge: 'Popular', price: '$10.99' },
-        { label: `${cleanTerm}.com.gh`, type: 'Ghana Business', badge: 'Local Authority', price: 'GH₵ 120.00' },
-        { label: `${cleanTerm}.gh`, type: 'Official Ghana', badge: 'Premium ccTLD', price: 'GH₵ 220.00' },
-        { label: `${cleanTerm}.ai`, type: 'AI & Next-Gen', badge: 'Hot', price: '$69.99' },
-        { label: `${cleanTerm}.io`, type: 'Tech & SaaS', badge: 'Developer', price: '$32.99' },
-        { label: `${cleanTerm}.store`, type: 'E-Commerce', badge: 'Online Retail', price: '$4.99' },
+        { label: `${cleanTerm}.com`, type: 'Global Standard', badge: 'Popular', price: 'GH₵ 160.00' },
+        { label: `${cleanTerm}.net`, type: 'Network Infrastructure', badge: 'Trusted', price: 'GH₵ 180.00' },
+        { label: `${cleanTerm}.org`, type: 'Organization & Community', badge: 'Authority', price: 'GH₵ 155.00' },
+        { label: `${cleanTerm}.online`, type: 'Modern Web Presence', badge: 'Trending', price: 'GH₵ 90.00' },
+        { label: `${cleanTerm}.site`, type: 'Universal Business', badge: 'Value', price: 'GH₵ 91.00' },
+        { label: `${cleanTerm}.shop`, type: 'E-Commerce Store', badge: 'Retail', price: 'GH₵ 99.00' },
       ]
     : [];
 
@@ -299,12 +299,12 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2 animate-in fade-in">
             <span className="text-xs text-slate-400 font-medium mr-1">Matching TLD Extensions:</span>
             {[
-              { tld: '.com', price: 'GH₵ 180', category: 'Popular' },
-              { tld: '.com.gh', price: 'GH₵ 150', category: 'Ghana Local' },
-              { tld: '.io', price: 'GH₵ 420', category: 'Tech & AI' },
-              { tld: '.ai', price: 'GH₵ 950', category: 'Tech & AI' },
-              { tld: '.org', price: 'GH₵ 190', category: 'Popular' },
-              { tld: '.site', price: 'GH₵ 45', category: 'E-commerce' },
+              { tld: '.com', price: 'GH₵ 160', category: 'Popular' },
+              { tld: '.net', price: 'GH₵ 180', category: 'Popular' },
+              { tld: '.org', price: 'GH₵ 155', category: 'Popular' },
+              { tld: '.xyz', price: 'GH₵ 80', category: 'Popular' },
+              { tld: '.online', price: 'GH₵ 90', category: 'Business' },
+              { tld: '.site', price: 'GH₵ 91', category: 'Tech & Web' },
             ].map((item) => (
               <button
                 key={item.tld}

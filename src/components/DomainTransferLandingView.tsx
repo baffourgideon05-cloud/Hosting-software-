@@ -155,7 +155,7 @@ export const DomainTransferLandingView: React.FC<DomainTransferLandingViewProps>
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="e.g. yourbrand.com or company.com.gh"
+                placeholder="e.g. yourbrand.com or company.online"
                 className="w-full pl-11 pr-4 py-3.5 bg-slate-950 border border-slate-700 rounded-2xl text-white font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>

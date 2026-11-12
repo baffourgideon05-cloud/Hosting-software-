@@ -86,8 +86,8 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
 
   // Form State for Adding / Editing Slide
-  const [formTitle, setFormTitle] = useState('Supercharge Your Business with .com.gh & NVMe Cloud');
-  const [formHighlight, setFormHighlight] = useState('.com.gh & NVMe Cloud');
+  const [formTitle, setFormTitle] = useState('Supercharge Your Business with .com & NVMe Cloud');
+  const [formHighlight, setFormHighlight] = useState('.com & NVMe Cloud');
   const [formSubtitle, setFormSubtitle] = useState('Instant automated domain activation, real WHM/cPanel automation, and Paystack Mobile Money integration.');
   const [formBadge, setFormBadge] = useState('🔥 NEW PROMOTION');
   const [formBadgeColor, setFormBadgeColor] = useState<'cyan' | 'blue' | 'emerald' | 'amber' | 'purple' | 'rose'>('cyan');
@@ -811,7 +811,7 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                       >
                         <option value="search">Trigger Domain Search</option>
                         <option value="hosting">View Client Hosting Plans (hosting_packages)</option>
-                        <option value="tld_filter">Filter by TLD Extension (.com.gh, .gh)</option>
+                        <option value="tld_filter">Filter by TLD Extension (.com, .online)</option>
                         <option value="custom_view">Client Area Destination</option>
                         <option value="cart">Open Shopping Cart</option>
                         <option value="custom_url">External Link (New Tab)</option>

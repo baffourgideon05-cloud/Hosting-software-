@@ -39,8 +39,8 @@ async function runLiveEmailTests() {
     currency: 'GHS',
     channel: 'mtn_momo',
     items: [
-      { type: 'domain', domainName: 'cloudaccra.com.gh', years: 2, price: 180 },
-      { type: 'hosting', hostingPackage: 'Enterprise Cloud NVMe', domainName: 'cloudaccra.com.gh', price: 340 }
+      { type: 'domain', domainName: 'cloudaccra.com', years: 2, price: 180 },
+      { type: 'hosting', hostingPackage: 'Enterprise Cloud NVMe', domainName: 'cloudaccra.com', price: 340 }
     ]
   });
   console.log('  Order Receipt Result:', { success: orderReceiptRes.success, deliveryMethod: orderReceiptRes.deliveryMethod, messageId: orderReceiptRes.messageId });

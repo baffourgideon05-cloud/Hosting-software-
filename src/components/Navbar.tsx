@@ -269,7 +269,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     {
       id: 'tlds',
       title: 'TLD Directory Catalog',
-      subtitle: 'Browse 500+ extensions (.com, .ai, .io, .gh, .org)',
+      subtitle: 'Browse 500+ extensions (.com, .ai, .io, .online, .org)',
       icon: FolderGit2,
       badge: 'Catalog',
       color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/60',

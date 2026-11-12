@@ -791,7 +791,7 @@ class SeoEngineService {
   getDefaultConfig(): SeoClientConfig {
     return {
       siteTitle: "Celoxa Ghana Cloud Systems – Next-Gen Domain Registrar & NVMe Cloud Hosting",
-      siteDescription: "Commercial-grade domain registrar and cloud hosting in Ghana. Register .com, .gh, .ai domains with Anycast DNS, cPanel NVMe hosting, and 24/7 SLA.",
+      siteDescription: "Commercial-grade domain registrar and cloud hosting. Register .com, .net, .org, .online domains with Anycast DNS, cPanel NVMe hosting, and 24/7 SLA.",
       keywords: [
         "ghana cloud hosting",
         "buy com domain ghana",
@@ -882,7 +882,7 @@ class SeoEngineService {
           intent: "Commercial",
           suggestedAction: "Target price-conscious SME businesses looking for cheap domain registration in Accra.",
           aiOptimizedTitle: "Cheap Domain Registration in Accra, Ghana | Lowest TLD Prices",
-          aiOptimizedDescription: "Affordable domain registration in Accra. Register .com, .org, .net, .com.gh from GH₵ 85 with mobile money & Paystack."
+          aiOptimizedDescription: "Affordable domain registration in Accra. Register .com, .org, .net, .online from GH₵ 80 with mobile money & Paystack."
         },
         {
           id: "kw-4",

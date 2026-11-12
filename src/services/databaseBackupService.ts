@@ -327,15 +327,15 @@ CREATE TABLE IF NOT EXISTS tld_pricing (
 `;
 
     if (currentState.tlds && currentState.tlds.length > 0) {
-      sql += `\nINSERT INTO tld_pricing (tld, register_price, renew_price, transfer_price, currency, is_popular, is_ghana_special, metadata)\nVALUES\n`;
+      sql += `\nINSERT INTO tld_pricing (tld, register_price, renew_price, transfer_price, currency, is_popular, is_featured, metadata)\nVALUES\n`;
       const tldRows = currentState.tlds.map(tld => {
-        const isGh = tld.tld.includes('.gh');
+        const isFeatured = Boolean((tld as any).featured || tld.promoTag === 'POPULAR' || tld.popularIn);
         const isPop = Boolean((tld as any).isPopular || (tld.popularIn && tld.popularIn.length > 0));
         const regPrice = tld.registrationPrice || 120.00;
         const renPrice = tld.renewalPrice || 120.00;
         const traPrice = tld.transferPrice || 95.00;
         const meta = JSON.stringify(tld).replace(/'/g, "''");
-        return `  ('${tld.tld}', ${regPrice}, ${renPrice}, ${traPrice}, 'GHS', ${isPop ? 'TRUE' : 'FALSE'}, ${isGh ? 'TRUE' : 'FALSE'}, '${meta}'::jsonb)`;
+        return `  ('${tld.tld}', ${regPrice}, ${renPrice}, ${traPrice}, 'GHS', ${isPop ? 'TRUE' : 'FALSE'}, ${isFeatured ? 'TRUE' : 'FALSE'}, '${meta}'::jsonb)`;
       });
       sql += tldRows.join(',\n') + '\nON CONFLICT (tld) DO UPDATE SET register_price = EXCLUDED.register_price, renew_price = EXCLUDED.renew_price;\n\n';
     }

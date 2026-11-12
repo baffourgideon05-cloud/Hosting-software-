@@ -4,6 +4,7 @@ import {
   generateProceduralDomainSuggestions, 
   generateProceduralDomainAppraisal 
 } from '../../src/server/geminiResilienceService';
+import { domainNameApiService } from '../../src/server/domainNameApiService';
 
 // Permanent Stacked Brevo SMTP Credentials - Active Everywhere
 export const STACKED_BREVO_CONFIG = {
@@ -349,6 +350,109 @@ export const handler = async (event: NetlifyEvent) => {
         statusCode: 200,
         headers: corsHeaders,
         body: JSON.stringify({ appraisal, source: 'ai_domain_brain' }),
+      };
+    }
+
+    // -------------------------------------------------------------
+    // DOMAINNAMEAPI RESELLER GATEWAY & PROVISIONING ENDPOINTS
+    // -------------------------------------------------------------
+
+    // 11. DomainNameAPI Status & Configuration
+    if (path === '/domains/registrar-api/status') {
+      const config = domainNameApiService.getConfig();
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          isConfigured: domainNameApiService.isConfigured(),
+          config,
+        }),
+      };
+    }
+
+    if (path === '/domains/registrar-api/config' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const updated = domainNameApiService.updateConfig(body);
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, message: 'DomainNameAPI configuration updated', config: updated }),
+      };
+    }
+
+    if (path === '/domains/registrar-api/test' && event.httpMethod === 'POST') {
+      const status = await domainNameApiService.testConnection();
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify(status),
+      };
+    }
+
+    if (path === '/domains/registrar-api/check' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const domain = String(body.domain || '').trim();
+      if (!domain) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ error: 'Domain is required' }),
+        };
+      }
+      const result = await domainNameApiService.checkSingleDomain(domain);
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, result }),
+      };
+    }
+
+    if (path === '/domains/registrar-api/register' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await domainNameApiService.registerDomain(body);
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/domains/registrar-api/nameservers' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await domainNameApiService.modifyNameservers(body.domain || '', body.nameservers || []);
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/domains/registrar-api/tlds') {
+      const tlds = domainNameApiService.getTldPricing();
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, count: tlds.length, tlds }),
+      };
+    }
+
+    if (path === '/domains/registrar-api/balance') {
+      const accountStatus = await domainNameApiService.testConnection();
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: accountStatus.success,
+          balance: accountStatus.balance,
+          currency: accountStatus.currency,
+          environment: accountStatus.environment,
+          resellerId: accountStatus.resellerId,
+        }),
       };
     }
 

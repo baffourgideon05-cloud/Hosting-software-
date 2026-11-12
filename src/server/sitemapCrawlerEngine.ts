@@ -97,18 +97,21 @@ class AutomatedSitemapCrawlerEngine {
     // -------------------------------------------------------------
     const topTldPriorities: Record<string, number> = {
       '.com': 0.95,
-      '.gh': 0.95,
-      '.com.gh': 0.9,
-      '.ai': 0.9,
-      '.io': 0.85,
-      '.net': 0.85,
-      '.org': 0.85,
-      '.tech': 0.85,
-      '.online': 0.8,
-      '.cloud': 0.8,
-      '.app': 0.8,
-      '.store': 0.8,
-      '.africa': 0.8
+      '.net': 0.90,
+      '.org': 0.90,
+      '.online': 0.85,
+      '.site': 0.85,
+      '.app': 0.85,
+      '.shop': 0.85,
+      '.xyz': 0.80,
+      '.info': 0.80,
+      '.biz': 0.80,
+      '.co': 0.80,
+      '.me': 0.80,
+      '.us': 0.80,
+      '.uk': 0.80,
+      '.top': 0.80,
+      '.live': 0.80
     };
 
     const uniqueCategories = new Set<string>();

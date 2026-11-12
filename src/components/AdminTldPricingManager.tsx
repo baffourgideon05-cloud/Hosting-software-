@@ -91,7 +91,7 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
 
   // KPI Calculations
   const totalTlds = tlds.length;
-  const ghanaTlds = tlds.filter(t => t.tld.endsWith('.gh')).length;
+  const popularTldsCount = tlds.filter(t => t.promoTag === 'POPULAR' || Boolean(t.popularIn)).length;
   const taxedTlds = tlds.filter(t => t.applyTax !== false).length;
   
   // Average profit margin calculation
@@ -374,7 +374,7 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
             <span className="text-xs text-slate-400 font-semibold">extensions active</span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            {ghanaTlds} Ghanaian ccTLDs (.gh, .com.gh, .org.gh)
+            {popularTldsCount} Global Top-Sellers (.com, .net, .org, .online)
           </p>
         </div>
 
@@ -620,7 +620,7 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Filter by TLD extension (e.g. .gh, .com)..."
+            placeholder="Filter by TLD extension (e.g. .com, .net, .org)..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
@@ -673,12 +673,8 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
                       {/* Extension */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2.5">
-                          <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
-                            tld.tld.endsWith('.gh') 
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30' 
-                              : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                          }`}>
-                            {tld.tld.endsWith('.gh') ? '🇬🇭' : tld.tld.substring(1, 3).toUpperCase()}
+                          <div className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            {tld.tld.replace('.', '').substring(0, 3).toUpperCase()}
                           </div>
                           <div>
                             <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">

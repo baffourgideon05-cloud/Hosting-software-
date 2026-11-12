@@ -98,7 +98,7 @@ interface SeoServerConfig {
 
 let seoConfig: SeoServerConfig = {
   siteTitle: "Celoxa Ghana Cloud Systems – Next-Gen Domain Registrar & NVMe Cloud Hosting",
-  siteDescription: "Commercial-grade domain registrar and cloud hosting in Ghana. Register .com, .gh, .ai domains with Anycast DNS, cPanel NVMe hosting, and 24/7 SLA.",
+  siteDescription: "Commercial-grade domain registrar and cloud hosting. Register .com, .net, .org, .online domains with Anycast DNS, cPanel NVMe hosting, and 24/7 SLA.",
   keywords: [
     "ghana cloud hosting",
     "buy com domain ghana",
@@ -189,7 +189,7 @@ let seoConfig: SeoServerConfig = {
       intent: "Commercial",
       suggestedAction: "Target price-conscious SME businesses looking for cheap domain registration in Accra.",
       aiOptimizedTitle: "Cheap Domain Registration in Accra, Ghana | Lowest TLD Prices",
-      aiOptimizedDescription: "Affordable domain registration in Accra. Register .com, .org, .net, .com.gh from GH₵ 85 with mobile money & Paystack."
+      aiOptimizedDescription: "Affordable domain registration in Accra. Register .com, .org, .net, .online from GH₵ 80 with mobile money & Paystack."
     },
     {
       id: "kw-4",
@@ -493,7 +493,7 @@ Context:
 - Business: ${niche}
 - Country/Market: ${country}
 - Target Page: ${route}
-- Brand: Celoxa Ghana Cloud Systems (High-speed cPanel NVMe hosting, .com, .gh, .ai domain registrar with Paystack instant activation).
+- Brand: Celoxa Ghana Cloud Systems (High-speed cPanel NVMe hosting, .com, .net, .org, .online domain registrar with Paystack instant activation).
 
 Generate a comprehensive, actionable, battle-tested JSON response with the following exact structure:
 1. rankOneRoadmap: Array of 5 sequential step-by-step actions to reach Position #1 on Google (e.g. speed, content, search intent alignment, internal linking, schema).
@@ -954,9 +954,9 @@ let trackedKeywordStore: TrackedKeywordRanking[] = [
   },
   {
     id: "kw-rank-05",
-    keyword: "register .gh domain paystack",
+    keyword: "register domain paystack mobile money",
     targetDomain: "celoxaghana.online",
-    landingPageUrl: "https://celoxaghana.online/tlds/gh",
+    landingPageUrl: "https://celoxaghana.online/domains",
     currentPosition: 1,
     previousPosition: 1,
     bestPosition: 1,
@@ -1351,7 +1351,7 @@ ${kwList.join("\n")}
 Provide an ultra-sharp strategic analysis in JSON with:
 1. executiveSummary: 2-3 sentences assessing overall organic visibility and competitor vulnerability (GoDaddy, Namecheap, local registrars).
 2. quickWins: Array of 3 high-impact low-hanging fruit actions to immediately bump positions to #1.
-3. competitorVulnerabilities: Array of 3 specific weaknesses in competitor domains (e.g. lack of local currency Paystack checkout, sluggish TTFB latency, missing .gh ccTLD automation).
+3. competitorVulnerabilities: Array of 3 specific weaknesses in competitor domains (e.g. lack of local currency Paystack checkout, sluggish TTFB latency, missing instant cloud automation).
 4. featuredSnippetRecommendations: Array of 2 exact content paragraph structures that will win the Google Position Zero Featured Snippet.`;
 
     const aiAnalysisResult = await executeGeminiWithFallback<any>(
@@ -1384,13 +1384,13 @@ Provide an ultra-sharp strategic analysis in JSON with:
       executiveSummary: `Target domain "${domain}" maintains high authority across core hosting and domain queries, outperforming legacy registrars in regional latency, Mobile Money checkout convenience, and automated DNS propagation speeds.`,
       quickWins: [
         "Deploy HowTo and FAQ rich snippets on the top 3 high-volume commercial TLD pages.",
-        "Add localized breadcrumb schema linking .gh, .com, and cloud hosting landing clusters.",
+        "Add localized breadcrumb schema linking .com, .net, and cloud hosting landing clusters.",
         "Enable pre-connect DNS hints for Paystack checkout to decrease bounce rate on mobile devices."
       ],
       competitorVulnerabilities: [
         "GoDaddy and Namecheap charge foreign transaction fees and lack native Mobile Money (MTN/Telecel) checkout in West Africa.",
         "Legacy hosters average 800ms+ TTFB due to remote US/EU shared hosting without localized edge caching.",
-        "Absence of instant automated .gh and regional ccTLD zone provisioning in legacy control panels."
+        "Absence of instant automated cloud zone provisioning in legacy control panels."
       ],
       featuredSnippetRecommendations: [
         "Include a concise 45-word definition box at the top of the domain search guide addressing 'How fast can a domain be registered and activated?'",

@@ -183,7 +183,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
     controlPanels: ['cpanel', 'directadmin'],
     serverNodeIds: ['srv-gh-01', 'srv-uk-01', 'srv-de-01', 'srv-us-01'],
     freeDomainEligible: true,
-    freeDomainTlds: ['.com', '.online', '.org', '.com.gh'],
+    freeDomainTlds: ['.com', '.online', '.org', '.site'],
   });
 
   const handleOpenPlanModal = (plan?: HostingPlan) => {
@@ -267,7 +267,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
         controlPanels: ['cpanel', 'directadmin'],
         serverNodeIds: servers.map((s) => s.id),
         freeDomainEligible: true,
-        freeDomainTlds: ['.com', '.online', '.org', '.com.gh'],
+        freeDomainTlds: ['.com', '.online', '.org', '.site'],
       });
     }
     setIsPlanModalOpen(true);

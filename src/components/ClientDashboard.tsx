@@ -41,7 +41,8 @@ import {
   ChevronRight,
   AlertCircle,
   Ban,
-  Inbox
+  Inbox,
+  Smartphone
 } from 'lucide-react';
 import { 
   RegisteredDomain, 
@@ -158,6 +159,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [isPayInvoiceModalOpen, setIsPayInvoiceModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isAddFundsOpen, setIsAddFundsOpen] = useState(false);
+  const [walletDepositAmount, setWalletDepositAmount] = useState<number>(100);
+  const [isWalletPaystackModalOpen, setIsWalletPaystackModalOpen] = useState(false);
   const [isDnsCheckOpen, setIsDnsCheckOpen] = useState(false);
   const [dnsDomainQuery, setDnsDomainQuery] = useState('celoxaghana.online');
   const [dnsResults, setDnsResults] = useState<{ record: string; type: string; value: string; status: string }[]>([]);
@@ -1637,7 +1640,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         </div>
       )}
 
-      {/* Add Funds / Wallet Modal */}
+      {/* Add Funds / Wallet Modal with Real Paystack Integration */}
       {isAddFundsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6 shadow-2xl space-y-4">
@@ -1661,32 +1664,56 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="space-y-3 text-xs">
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300">Deposit Amount (GH₵)</label>
+                <div className="flex items-center gap-2 mt-1">
+                  {[50, 100, 200, 500].map(amt => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setWalletDepositAmount(amt)}
+                      className={`flex-1 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                        walletDepositAmount === amt 
+                          ? 'bg-emerald-600 text-white border-emerald-600' 
+                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      GH₵ {amt}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="number"
-                  defaultValue={100}
-                  className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold"
+                  min={10}
+                  value={walletDepositAmount}
+                  onChange={(e) => setWalletDepositAmount(Math.max(1, Number(e.target.value) || 0))}
+                  className="w-full mt-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold"
+                  placeholder="Or enter custom amount..."
                 />
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300">Payment Gateway</label>
-                <select className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-medium">
-                  <option>Paystack (MTN Mobile Money, Telecel, AT)</option>
-                  <option>Paystack (Visa, Mastercard, Verve)</option>
-                  <option>Direct Bank Wire / Instant Transfer</option>
-                </select>
+                <label className="font-bold text-slate-700 dark:text-slate-300">Live Payment Gateway</label>
+                <div className="mt-1 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-emerald-600" />
+                    <span className="font-bold text-xs text-slate-900 dark:text-white">Paystack Gateway Active</span>
+                  </div>
+                  <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded-full">
+                    Instant Credit
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Supports MTN Mobile Money, Telecel Cash, AT Money, Visa & Mastercard.</p>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={() => {
-                setWalletBalance(prev => prev + 100);
-                alert('Deposit of GH₵ 100.00 confirmed and credited to your wallet balance!');
-                setIsAddFundsOpen(false);
+                setIsWalletPaystackModalOpen(true);
               }}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-lg"
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
             >
-              Deposit Funds via Paystack
+              <Zap className="w-4 h-4 fill-current text-amber-300" />
+              <span>Deposit GH₵ {walletDepositAmount} via Paystack</span>
             </button>
           </div>
         </div>
@@ -1749,6 +1776,32 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           currency={currency}
           orderId={selectedInvoice.invoiceNumber}
           invoiceNumber={selectedInvoice.invoiceNumber}
+          />
+      )}
+
+      {/* Paystack Checkout Modal for Wallet Add Funds */}
+      {isWalletPaystackModalOpen && (
+        <PaystackCheckoutModal
+          isOpen={isWalletPaystackModalOpen}
+          onClose={() => setIsWalletPaystackModalOpen(false)}
+          amount={walletDepositAmount}
+          amountGhs={walletDepositAmount}
+          customerEmail={user.email}
+          customerName={user.fullName}
+          purpose="wallet_deposit"
+          description={`Wallet Deposit of GH₵ ${walletDepositAmount}`}
+          itemDescription={`Wallet Deposit of GH₵ ${walletDepositAmount}`}
+          onSuccess={(ref) => {
+            const depositGhs = Number(walletDepositAmount) || 100;
+            const depositUsd = Number((depositGhs / 15.5).toFixed(2));
+            systemDatabase.topUpUserWallet(user.id, depositGhs, depositUsd);
+            setWalletBalance(prev => prev + depositGhs);
+            setIsWalletPaystackModalOpen(false);
+            setIsAddFundsOpen(false);
+            alert(`Payment Confirmed! GH₵ ${depositGhs.toFixed(2)} deposited into your wallet via Paystack (Ref: ${ref}).`);
+          }}
+          currency="GHS"
+          orderId={`WAL-${Date.now().toString().slice(-6)}`}
           paystackConfig={systemDatabase.getPaymentSettings().paystack}
         />
       )}

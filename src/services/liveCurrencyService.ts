@@ -102,7 +102,7 @@ class LiveCurrencyService {
       base: 'USD',
       rates: {
         USD: 1.0,
-        GHS: 11.4134,
+        GHS: 15.5,
         EUR: 0.8596,
         GBP: 0.7380,
         JPY: 153.59,

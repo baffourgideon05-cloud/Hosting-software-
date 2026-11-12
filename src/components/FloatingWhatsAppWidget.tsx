@@ -56,8 +56,8 @@ export const FloatingWhatsAppWidget: React.FC<FloatingWhatsAppWidgetProps> = ({
     {
       id: 'domains',
       icon: Globe,
-      label: 'Domain Registration (.GH, .COM)',
-      msg: `Hello ${agentName}, I would like help registering a new domain name (.com.gh, .gh or .com) for my business.`
+      label: 'Domain Registration (.COM, .NET)',
+      msg: `Hello ${agentName}, I would like help registering a new domain name (.com, .net or .org) for my business.`
     },
     {
       id: 'hosting',

@@ -177,7 +177,7 @@ export const DomainTransferSystemPage: React.FC<DomainTransferSystemPageProps> =
                   value={domainInput}
                   onChange={(e) => setDomainInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleEvaluateDomain()}
-                  placeholder="Enter domain to transfer (e.g. mycompany.com, brand.gh)..."
+                  placeholder="Enter domain to transfer (e.g. mycompany.com, brand.online)..."
                   className="w-full bg-transparent px-3 py-3 text-white placeholder-slate-500 text-sm sm:text-base font-medium focus:outline-none"
                 />
               </div>

@@ -194,7 +194,7 @@ export const SeoSystemDashboard: React.FC<SeoSystemDashboardProps> = ({
   const [backlinksList, setBacklinksList] = useState([
     { id: 'bl-1', sourceDomain: 'techinafrica.com', url: 'https://techinafrica.com/top-ghana-registrars', targetPage: 'https://celoxaghana.online/search', anchorText: 'best cPanel hosting Ghana', authority: 74, dofollow: true, status: 'active' as const },
     { id: 'bl-2', sourceDomain: 'ghanaweb.com', url: 'https://ghanaweb.com/business/tech-infrastructure-2026', targetPage: 'https://celoxaghana.online', anchorText: 'Celoxa Ghana Cloud Systems', authority: 88, dofollow: true, status: 'active' as const },
-    { id: 'bl-3', sourceDomain: 'techgh24.com', url: 'https://techgh24.com/domains/paystack-integration', targetPage: 'https://celoxaghana.online/tlds', anchorText: 'buy .gh domains with mobile money', authority: 62, dofollow: true, status: 'active' as const },
+    { id: 'bl-3', sourceDomain: 'techgh24.com', url: 'https://techgh24.com/domains/paystack-integration', targetPage: 'https://celoxaghana.online/tlds', anchorText: 'buy domains with mobile money', authority: 62, dofollow: true, status: 'active' as const },
     { id: 'bl-4', sourceDomain: 'disruptafrica.com', url: 'https://disruptafrica.com/startups/cloud-hosting', targetPage: 'https://celoxaghana.online/hosting_packages', anchorText: 'NVMe cloud hosting Accra', authority: 79, dofollow: true, status: 'active' as const },
     { id: 'bl-5', sourceDomain: 'modernghana.com', url: 'https://modernghana.com/sci-tech/domain-registrar-launch', targetPage: 'https://celoxaghana.online', anchorText: 'official ICANN accredited registrar Ghana', authority: 82, dofollow: true, status: 'active' as const },
     { id: 'bl-6', sourceDomain: 'spamdirectory-seo.xyz', url: 'http://spamdirectory-seo.xyz/free-links', targetPage: 'https://celoxaghana.online', anchorText: 'cheap clicks', authority: 8, dofollow: false, status: 'toxic_flagged' as const }
@@ -1472,7 +1472,7 @@ export const SeoSystemDashboard: React.FC<SeoSystemDashboardProps> = ({
                   'cheap domain registration accra',
                   'cpanel nvme web hosting',
                   'ghana vps cloud server',
-                  'register .gh domain paystack'
+                  'register online domain paystack'
                 ].map(kw => (
                   <button
                     key={kw}

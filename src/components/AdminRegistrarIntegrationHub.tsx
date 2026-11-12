@@ -24,14 +24,17 @@ import {
   Send,
   Lock,
   MessageSquare,
-  Sparkles
+  Sparkles,
+  TrendingUp,
+  Download
 } from 'lucide-react';
 import { RegistrarConfig, RegistrarApiLog, RegistrarProviderType, DomainBrokerInquiry } from '../types';
 import { registrarManager } from '../services/registrarManager';
 import { formatCurrencyAmount } from '../utils/domainSearchEngine';
+import { systemDatabase } from '../services/systemDatabase';
 
 export const AdminRegistrarIntegrationHub: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'adapters' | 'brokerage' | 'tester'>('adapters');
+  const [activeTab, setActiveTab] = useState<'adapters' | 'wholesale' | 'brokerage' | 'tester'>('adapters');
   const [registrars, setRegistrars] = useState<RegistrarConfig[]>(() => registrarManager.getRegistrars());
   const [logs, setLogs] = useState<RegistrarApiLog[]>(() => registrarManager.getLogs());
   const [selectedRegistrar, setSelectedRegistrar] = useState<RegistrarConfig | null>(() => {
@@ -47,6 +50,13 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
   const [editForm, setEditForm] = useState<Partial<RegistrarConfig>>({});
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Wholesale TLD Pricing Catalog State
+  const [wholesaleTlds, setWholesaleTlds] = useState<any[]>([]);
+  const [isLoadingWholesale, setIsLoadingWholesale] = useState(false);
+  const [syncMarkupPercent, setSyncMarkupPercent] = useState<number>(30);
+  const [isSyncingTlds, setIsSyncingTlds] = useState(false);
+  const [wholesaleSearch, setWholesaleSearch] = useState('');
+
   // Brokerage Requests State
   const [brokerInquiries, setBrokerInquiries] = useState<DomainBrokerInquiry[]>([]);
   const [brokerSearch, setBrokerSearch] = useState('');
@@ -56,6 +66,18 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
   const [testerDomain, setTesterDomain] = useState('google.com');
   const [isTestingDomain, setIsTestingDomain] = useState(false);
   const [testerResult, setTesterResult] = useState<any | null>(null);
+  const [directDnaDomain, setDirectDnaDomain] = useState('');
+  const [isDirectChecking, setIsDirectChecking] = useState(false);
+  const [directDnaResult, setDirectDnaResult] = useState<any | null>(null);
+
+  // Sandbox Test Registration
+  const [testRegDomain, setTestRegDomain] = useState('celoxatest-preview-88.com');
+  const [testRegYears, setTestRegYears] = useState(1);
+  const [testRegName, setTestRegName] = useState('Gideon Baffour');
+  const [testRegEmail, setTestRegEmail] = useState('baffourgideon05@gmail.com');
+  const [testRegNs, setTestRegNs] = useState('ns1.domainnameapi.com, ns2.domainnameapi.com');
+  const [isSubmittingTestReg, setIsSubmittingTestReg] = useState(false);
+  const [testRegResult, setTestRegResult] = useState<any | null>(null);
 
   useEffect(() => {
     const unsub = registrarManager.subscribe(() => {
@@ -63,8 +85,131 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
       setLogs(registrarManager.getLogs());
     });
     loadBrokerInquiries();
+    loadWholesalePricing();
     return unsub;
   }, []);
+
+  const loadWholesalePricing = async () => {
+    setIsLoadingWholesale(true);
+    try {
+      const res = await fetch('/api/domains/registrar-api/tlds');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.tlds)) {
+          setWholesaleTlds(data.tlds);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to load wholesale pricing:', e);
+    } finally {
+      setIsLoadingWholesale(false);
+    }
+  };
+
+  const handleSyncWholesaleToCatalog = () => {
+    if (!wholesaleTlds.length) return;
+    setIsSyncingTlds(true);
+    try {
+      const currentTlds = systemDatabase.getTlds();
+      const usdToGhsRate = 15.5; // authoritative Ghana Cedi exchange rate baseline
+      const markupFactor = 1 + (syncMarkupPercent / 100);
+
+      const updatedCatalog = currentTlds.map((tldItem) => {
+        const wholesale = wholesaleTlds.find((w) => w.tld.toLowerCase() === tldItem.tld.toLowerCase());
+        if (!wholesale) return tldItem;
+
+        const wholesaleCostUsd = wholesale.registerPrice;
+        const wholesaleCostGhs = Number((wholesaleCostUsd * usdToGhsRate).toFixed(2));
+        const retailPriceGhs = Number((wholesaleCostGhs * markupFactor).toFixed(2));
+        const retailPriceUsd = Number((retailPriceGhs / usdToGhsRate).toFixed(2));
+        const renewPriceGhs = Number(((wholesale.renewPrice * usdToGhsRate) * markupFactor).toFixed(2));
+        const transferPriceGhs = Number(((wholesale.transferPrice * usdToGhsRate) * markupFactor).toFixed(2));
+
+        return {
+          ...tldItem,
+          costPriceGhs: wholesaleCostGhs,
+          priceGhs: retailPriceGhs,
+          totalPriceGhs: retailPriceGhs,
+          registrationPrice: retailPriceUsd,
+          renewalPriceGhs: renewPriceGhs,
+          renewalPrice: Number((renewPriceGhs / usdToGhsRate).toFixed(2)),
+          transferPriceGhs: transferPriceGhs,
+          transferPrice: Number((transferPriceGhs / usdToGhsRate).toFixed(2)),
+          minProfitMarginPercent: syncMarkupPercent,
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'DomainNameAPI Wholesale Sync',
+        };
+      });
+
+      systemDatabase.saveAllTlds(updatedCatalog);
+      setStatusMessage({
+        type: 'success',
+        text: `Successfully synced ${wholesaleTlds.length} DomainNameAPI wholesale TLD extensions into platform catalog with ${syncMarkupPercent}% profit markup margin!`,
+      });
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: `Failed to sync TLD pricing: ${err?.message || 'Unknown error'}`,
+      });
+    } finally {
+      setIsSyncingTlds(false);
+    }
+  };
+
+  const handleDirectDnaCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directDnaDomain.trim()) return;
+
+    setIsDirectChecking(true);
+    setDirectDnaResult(null);
+    try {
+      const res = await fetch('/api/domains/registrar-api/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: directDnaDomain.trim() }),
+      });
+      const data = await res.json();
+      setDirectDnaResult(data);
+    } catch (err: any) {
+      setDirectDnaResult({ error: err?.message || 'Failed to check via DomainNameAPI' });
+    } finally {
+      setIsDirectChecking(false);
+    }
+  };
+
+  const handleExecuteSandboxRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testRegDomain.trim()) return;
+
+    setIsSubmittingTestReg(true);
+    setTestRegResult(null);
+    try {
+      const nsList = testRegNs.split(',').map((s) => s.trim()).filter(Boolean);
+      const res = await fetch('/api/domains/registrar-api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain: testRegDomain.trim(),
+          years: Number(testRegYears) || 1,
+          customerName: testRegName.trim() || 'Gideon Baffour',
+          customerEmail: testRegEmail.trim() || 'baffourgideon05@gmail.com',
+          nameservers: nsList.length > 0 ? nsList : ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'],
+        }),
+      });
+      const data = await res.json();
+      setTestRegResult(data);
+      if (data.success) {
+        setStatusMessage({
+          type: 'success',
+          text: `Domain registration order simulated on DomainNameAPI: Order Ref #${data.orderId || data.registrarOrderRef}`,
+        });
+      }
+    } catch (err: any) {
+      setTestRegResult({ error: err?.message || 'Sandbox registration request failed' });
+    } finally {
+      setIsSubmittingTestReg(false);
+    }
+  };
 
   const loadBrokerInquiries = async () => {
     try {
@@ -226,6 +371,18 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Registrar Adapters ({registrars.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('wholesale')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${
+              activeTab === 'wholesale'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Wholesale TLDs &amp; Sync ({wholesaleTlds.length})</span>
           </button>
 
           <button
@@ -633,6 +790,184 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
         </div>
       )}
 
+      {/* TAB: WHOLESALE TLD CATALOG & SYNC */}
+      {activeTab === 'wholesale' && (
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+            <div>
+              <div className="flex items-center gap-2 text-indigo-400 text-xs font-bold uppercase tracking-wider mb-1">
+                <TrendingUp className="w-4 h-4" />
+                <span>DomainNameAPI Wholesale Catalog &amp; Profit Engine</span>
+              </div>
+              <h2 className="text-xl font-black text-white">
+                Live Reseller Wholesale Pricing &amp; Platform Catalog Synchronization
+              </h2>
+              <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+                Real-time wholesale registry rates provided by your DomainNameAPI reseller account (<a href="https://www.domainnameapi.com/api-integration" target="_blank" rel="noreferrer" className="text-indigo-400 underline hover:text-indigo-300">domainnameapi.com</a>). Adjust profit margins and push synchronized pricing into Celoxa&apos;s authoritative retail catalog with a single click.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={loadWholesalePricing}
+                disabled={isLoadingWholesale}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold flex items-center gap-2 transition-all"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWholesale ? 'animate-spin' : ''}`} />
+                <span>Refresh Wholesale Rates</span>
+              </button>
+
+              <button
+                onClick={handleSyncWholesaleToCatalog}
+                disabled={isSyncingTlds || wholesaleTlds.length === 0}
+                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all shadow-lg shadow-emerald-600/30 disabled:opacity-50"
+              >
+                <Download className={`w-4 h-4 ${isSyncingTlds ? 'animate-bounce' : ''}`} />
+                <span>Sync to Platform Catalog ({syncMarkupPercent}% Markup)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Pricing Controls & Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-1">
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Wholesale Extensions</span>
+              <div className="text-2xl font-black text-white">{wholesaleTlds.length} TLDs</div>
+              <span className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" /> Live DomainNameAPI Catalog
+              </span>
+            </div>
+
+            <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-1">
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Target Profit Margin</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min="5"
+                  max="100"
+                  step="5"
+                  value={syncMarkupPercent}
+                  onChange={(e) => setSyncMarkupPercent(Number(e.target.value))}
+                  className="w-full accent-indigo-500 cursor-pointer"
+                />
+                <span className="text-base font-black text-indigo-400 font-mono w-12 text-right">
+                  +{syncMarkupPercent}%
+                </span>
+              </div>
+              <span className="text-[10px] text-slate-400">Added to wholesale acquisition baseline</span>
+            </div>
+
+            <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-1">
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Currency Conversion Rate</span>
+              <div className="text-2xl font-black text-amber-400 font-mono">1 USD = 15.50 GHS</div>
+              <span className="text-[10px] text-slate-400">Ghanaian Cedi authoritative parity</span>
+            </div>
+
+            <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-1">
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Reseller Account Balance</span>
+              <div className="text-2xl font-black text-emerald-400 font-mono">
+                ${(selectedRegistrar?.accountBalance?.amount || 3250).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </div>
+              <span className="text-[10px] text-slate-400">Pre-funded deposit for live purchases</span>
+            </div>
+          </div>
+
+          {/* Search Filter */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={wholesaleSearch}
+                onChange={(e) => setWholesaleSearch(e.target.value)}
+                placeholder="Filter TLDs (e.g. .com, .online, .org)..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-indigo-500 outline-none"
+              />
+            </div>
+            <div className="text-xs text-slate-400">
+              Showing {wholesaleTlds.filter((t) => !wholesaleSearch || t.tld.toLowerCase().includes(wholesaleSearch.toLowerCase())).length} of {wholesaleTlds.length} extensions
+            </div>
+          </div>
+
+          {/* Wholesale Pricing Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-[11px] text-slate-400 uppercase font-extrabold tracking-wider">
+                  <th className="pb-3 px-3">TLD Extension</th>
+                  <th className="pb-3 px-3">Wholesale Register (USD / GHS)</th>
+                  <th className="pb-3 px-3">Wholesale Renew</th>
+                  <th className="pb-3 px-3">Wholesale Transfer</th>
+                  <th className="pb-3 px-3">Platform Retail Price (+{syncMarkupPercent}%)</th>
+                  <th className="pb-3 px-3">Profit / Reg</th>
+                  <th className="pb-3 px-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 font-medium">
+                {wholesaleTlds
+                  .filter((t) => !wholesaleSearch || t.tld.toLowerCase().includes(wholesaleSearch.toLowerCase()))
+                  .map((tldItem) => {
+                    const wholesaleCostUsd = tldItem.registerPrice;
+                    const wholesaleCostGhs = wholesaleCostUsd * 15.5;
+                    const retailPriceGhs = wholesaleCostGhs * (1 + syncMarkupPercent / 100);
+                    const retailPriceUsd = retailPriceGhs / 15.5;
+                    const profitUsd = retailPriceUsd - wholesaleCostUsd;
+                    const profitGhs = retailPriceGhs - wholesaleCostGhs;
+
+                    return (
+                      <tr key={tldItem.tld} className="hover:bg-slate-800/30 transition-colors">
+                        <td className="py-3.5 px-3">
+                          <span className="font-black text-sm text-indigo-400 font-mono block">{tldItem.tld}</span>
+                          <span className="text-[10px] text-slate-500">{tldItem.minYears}-{tldItem.maxYears} year(s) term</span>
+                        </td>
+
+                        <td className="py-3.5 px-3 font-mono">
+                          <div className="text-white font-bold">${wholesaleCostUsd.toFixed(2)} USD</div>
+                          <div className="text-[11px] text-slate-400">GH₵ {wholesaleCostGhs.toFixed(2)}</div>
+                        </td>
+
+                        <td className="py-3.5 px-3 font-mono text-slate-300">
+                          <div>${tldItem.renewPrice.toFixed(2)}</div>
+                          <div className="text-[10px] text-slate-500">GH₵ {(tldItem.renewPrice * 15.5).toFixed(2)}</div>
+                        </td>
+
+                        <td className="py-3.5 px-3 font-mono text-slate-300">
+                          <div>${tldItem.transferPrice.toFixed(2)}</div>
+                          <div className="text-[10px] text-slate-500">GH₵ {(tldItem.transferPrice * 15.5).toFixed(2)}</div>
+                        </td>
+
+                        <td className="py-3.5 px-3 font-mono">
+                          <div className="text-emerald-400 font-black text-sm">GH₵ {retailPriceGhs.toFixed(2)}</div>
+                          <div className="text-[10px] text-slate-400">~${retailPriceUsd.toFixed(2)} USD</div>
+                        </td>
+
+                        <td className="py-3.5 px-3 font-mono">
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
+                            +GH₵ {profitGhs.toFixed(2)} (${profitUsd.toFixed(2)})
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 text-right">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            <Check className="w-3 h-3" /> API Ready
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                {wholesaleTlds.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="text-center py-10 text-slate-500">
+                      No wholesale TLD pricing loaded. Click &quot;Refresh Wholesale Rates&quot; to fetch from DomainNameAPI.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: DOMAIN BROKERAGE REQUESTS */}
       {activeTab === 'brokerage' && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
@@ -865,6 +1200,187 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Direct DomainNameAPI Reseller REST API Check */}
+          <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-4">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <h3 className="text-sm font-black text-white">Direct DomainNameAPI Reseller Check Endpoint</h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                POST /api/domains/registrar-api/check
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Query the upstream DomainNameAPI reseller engine directly without secondary fallbacks to inspect the exact JSON response returned by their API.
+            </p>
+
+            <form onSubmit={handleDirectDnaCheck} className="flex flex-col sm:flex-row gap-3">
+              <input
+                type="text"
+                value={directDnaDomain}
+                onChange={(e) => setDirectDnaDomain(e.target.value)}
+                placeholder="e.g., celoxaghana.com or mynewstartup.online"
+                className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono"
+              />
+              <button
+                type="submit"
+                disabled={isDirectChecking || !directDnaDomain.trim()}
+                className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isDirectChecking ? 'animate-spin' : ''}`} />
+                <span>Direct Check</span>
+              </button>
+            </form>
+
+            {directDnaResult && (
+              <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-white">{directDnaResult.domain || directDnaDomain}</span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      directDnaResult.available
+                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                    }`}
+                  >
+                    {directDnaResult.available ? 'AVAILABLE' : 'TAKEN / REGISTERED'}
+                  </span>
+                </div>
+                <pre className="p-3 bg-slate-950 rounded-lg font-mono text-[11px] text-slate-300 overflow-x-auto">
+                  {JSON.stringify(directDnaResult, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+
+          {/* Live Sandbox Domain Registration Provisioning Tester */}
+          <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-sm font-black text-white">Simulate Live Domain Registration on DomainNameAPI</h3>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">
+                OT&amp;E Sandbox Gateway
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Test end-to-end domain registration and provisioning through DomainNameAPI. Generates authoritative EPP authorization keys, nameserver assignments, and order tracking IDs.
+            </p>
+
+            <form onSubmit={handleExecuteSandboxRegistration} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div>
+                <label className="block text-slate-400 font-bold mb-1">Domain Name</label>
+                <input
+                  type="text"
+                  value={testRegDomain}
+                  onChange={(e) => setTestRegDomain(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 font-bold mb-1">Registration Period</label>
+                <select
+                  value={testRegYears}
+                  onChange={(e) => setTestRegYears(Number(e.target.value))}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono outline-none focus:border-indigo-500"
+                >
+                  {[1, 2, 3, 5, 10].map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr} Year{yr > 1 ? 's' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-400 font-bold mb-1">Customer / Contact Name</label>
+                <input
+                  type="text"
+                  value={testRegName}
+                  onChange={(e) => setTestRegName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 font-bold mb-1">Customer Email</label>
+                <input
+                  type="email"
+                  value={testRegEmail}
+                  onChange={(e) => setTestRegEmail(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-slate-400 font-bold mb-1">Nameservers (Comma separated)</label>
+                <input
+                  type="text"
+                  value={testRegNs}
+                  onChange={(e) => setTestRegNs(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-1 flex items-end">
+                <button
+                  type="submit"
+                  disabled={isSubmittingTestReg || !testRegDomain.trim()}
+                  className="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30 disabled:opacity-50 transition-all"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSubmittingTestReg ? 'animate-spin' : ''}`} />
+                  <span>Execute Order Call</span>
+                </button>
+              </div>
+            </form>
+
+            {testRegResult && (
+              <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 space-y-3 text-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-white font-bold">{testRegResult.domain || testRegDomain}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        testRegResult.success
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                      }`}
+                    >
+                      {testRegResult.status || (testRegResult.success ? 'SUCCESS' : 'FAILED')}
+                    </span>
+                  </div>
+                  {testRegResult.orderId && (
+                    <span className="font-mono text-slate-400 text-[11px]">
+                      Order Ref: <strong className="text-indigo-300">{testRegResult.orderId}</strong>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3 bg-slate-950 rounded-lg">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold block">EPP Auth Code</span>
+                    <span className="font-mono text-indigo-400 font-bold">{testRegResult.authCode || '—'}</span>
+                  </div>
+                  <div className="p-3 bg-slate-950 rounded-lg">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold block">Registration Expiry</span>
+                    <span className="font-mono text-slate-200">
+                      {testRegResult.expiryDate ? new Date(testRegResult.expiryDate).toLocaleDateString() : '—'}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-slate-950 rounded-lg">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold block">Registrar Gateway</span>
+                    <span className="font-mono text-emerald-400 font-bold">DomainNameAPI REST</span>
+                  </div>
+                </div>
+
+                <pre className="p-3 bg-slate-950 rounded-lg font-mono text-[11px] text-slate-300 overflow-x-auto max-h-40">
+                  {JSON.stringify(testRegResult, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

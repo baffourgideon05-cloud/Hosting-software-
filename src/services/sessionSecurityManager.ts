@@ -248,7 +248,7 @@ class SessionSecurityManager {
     const domainParts = parts[1].split('.');
     const tld = domainParts[domainParts.length - 1];
     if (!tld || tld.length < 2) {
-      return { clean, isValid: false, error: 'Email domain must have a valid extension (e.g., .com, .gh, .org, .online).' };
+      return { clean, isValid: false, error: 'Email domain must have a valid extension (e.g., .com, .net, .org, .online).' };
     }
 
     return { clean, isValid: true };

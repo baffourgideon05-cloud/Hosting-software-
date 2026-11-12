@@ -419,6 +419,21 @@ class SystemDatabaseEngine {
         blogPosts: (parsed.blogPosts && parsed.blogPosts.length > 0) ? parsed.blogPosts : DEFAULT_BLOG_POSTS,
         cannedResponses: (parsed.cannedResponses && parsed.cannedResponses.length > 0) ? parsed.cannedResponses : DEFAULT_CANNED_RESPONSES,
         slaRules: (parsed.slaRules && parsed.slaRules.length > 0) ? parsed.slaRules : DEFAULT_SLA_RULES,
+        tlds: (() => {
+          const rawTlds = (parsed.tlds && Array.isArray(parsed.tlds)) ? parsed.tlds : [];
+          const tldMap = new Map<string, TLDDetail>();
+          // Authoritative catalog takes precedence for base prices and tax matrix
+          TLD_CATALOG.forEach((catTld) => {
+            tldMap.set(catTld.tld.toLowerCase(), { ...catTld });
+          });
+          // Preserve any custom admin-added TLDs
+          rawTlds.forEach((t) => {
+            if (!tldMap.has(t.tld.toLowerCase())) {
+              tldMap.set(t.tld.toLowerCase(), t);
+            }
+          });
+          return Array.from(tldMap.values());
+        })(),
         domainOwnership: (() => {
           const rawDomains = (parsed.domainOwnership && Array.isArray(parsed.domainOwnership)) ? parsed.domainOwnership : [];
           const demoUnpaidDomains = [
@@ -884,7 +899,7 @@ class SystemDatabaseEngine {
     // 3. Check reserved / restricted names
     const reservedNames = [
       'google.com', 'apple.com', 'microsoft.com', 'amazon.com', 'meta.com', 'icann.org', 
-      'nic.gh', 'nic.uk', 'root-servers.net', 'iana.org', 'example.com', 'localhost'
+      'nic.uk', 'root-servers.net', 'iana.org', 'example.com', 'localhost'
     ];
     if (reservedNames.includes(clean)) {
       return {
@@ -1545,8 +1560,8 @@ class SystemDatabaseEngine {
       phone: '+233 266842517',
       country: 'Ghana',
       avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop',
-      walletBalanceGhs: 500.00,
-      walletBalanceUsd: 35.00,
+      walletBalanceGhs: 0.00,
+      walletBalanceUsd: 0.00,
       twoFactorEnabled: true,
       mfaSecret: 'JBSWY3DPEHPK3PXP',
       mfaBackupCodes: ['9910-2391', '4019-2019', '8812-4019'],
@@ -1733,8 +1748,8 @@ class SystemDatabaseEngine {
       phone: userData.phone || '',
       country: userData.country || 'Ghana',
       avatarUrl: userData.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop',
-      walletBalanceGhs: userData.walletBalanceGhs || 500.00,
-      walletBalanceUsd: userData.walletBalanceUsd || 35.00,
+      walletBalanceGhs: userData.walletBalanceGhs ?? 0.00,
+      walletBalanceUsd: userData.walletBalanceUsd ?? 0.00,
       twoFactorEnabled: userData.twoFactorEnabled ?? false,
       permissions: userData.permissions || DEFAULT_CLIENT_PERMISSIONS,
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -1854,8 +1869,8 @@ class SystemDatabaseEngine {
         phone: '+233 (0) 24 000 0000',
         country: 'Ghana',
         avatarUrl: googleProfile.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleProfile.fullName)}`,
-        walletBalanceGhs: (isAdminEmail && isOAuthVerified) ? 25000.00 : 500.00,
-        walletBalanceUsd: (isAdminEmail && isOAuthVerified) ? 1850.00 : 35.00,
+        walletBalanceGhs: (isAdminEmail && isOAuthVerified) ? 25000.00 : 0.00,
+        walletBalanceUsd: (isAdminEmail && isOAuthVerified) ? 1850.00 : 0.00,
         twoFactorEnabled: false,
         permissions: (isAdminEmail && isOAuthVerified) ? DEFAULT_SUPER_ADMIN_PERMISSIONS : DEFAULT_CLIENT_PERMISSIONS,
         createdAt: now,

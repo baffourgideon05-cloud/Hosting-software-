@@ -125,7 +125,7 @@ export const DomainTransferModal: React.FC<DomainTransferModalProps> = ({
                 type="text"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="e.g. yourdomain.com, brand.gh..."
+                placeholder="e.g. yourdomain.com, brand.online..."
                 className="flex-1 px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono"
               />
               <button

@@ -304,7 +304,7 @@ Location: Accra Digital Center, Ring Road West, Accra, Ghana
               <p>We collect and process personal data solely when necessary for delivering commercial domain registration, cPanel NVMe hosting, and billing operations:</p>
               <ul className="list-disc pl-5 space-y-2 text-xs text-slate-300">
                 <li><strong className="text-white">Account Identification:</strong> Full legal name, business organization name, verified primary email address, Ghanaian or international mobile contact number, and encrypted password hash (Argon2 / bcrypt).</li>
-                <li><strong className="text-white">Domain Registrant Information:</strong> Physical mailing address, administrative contact, technical contact, and phone number required by ICANN and top-level registry operators (e.g. Verisign for .com, GH Registry for .gh, Identity Digital, Nominet).</li>
+                <li><strong className="text-white">Domain Registrant Information:</strong> Physical mailing address, administrative contact, technical contact, and phone number required by ICANN and top-level registry operators (e.g. Verisign for .com, PIR for .org, Identity Digital, Nominet).</li>
                 <li><strong className="text-white">Payment &amp; Transaction Identifiers:</strong> Mobile money phone numbers (MTN, Telecel, AT Money), Paystack reference tokens, transaction receipt numbers, and invoice billing records. Raw card numbers are NEVER stored on our servers.</li>
                 <li><strong className="text-white">Server &amp; Network Diagnostics:</strong> Public IP address, user-agent string, DNS query timestamps, SSL handshake metadata, and server resource usage metrics (RAM, CPU, NVMe disk I/O).</li>
               </ul>
@@ -329,7 +329,7 @@ Location: Accra Digital Center, Ring Road West, Accra, Ghana
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Certain country-code TLDs (such as .gh or .us) may have specific regulatory restrictions requiring transparent public registrant data as mandated by local national telecom authorities (NITA/NCA).
+                Certain country-code TLDs (such as .us) may have specific regulatory restrictions requiring transparent public registrant data as mandated by local national telecom authorities.
               </p>
             </div>
           </section>
