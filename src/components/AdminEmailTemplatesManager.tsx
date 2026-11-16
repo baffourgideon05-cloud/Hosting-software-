@@ -46,20 +46,20 @@ export const AdminEmailTemplatesManager: React.FC = () => {
   const [editBody, setEditBody] = useState('');
   const [brandPreviewTemplate, setBrandPreviewTemplate] = useState<EmailTemplateId>('PASSWORD_RESET');
 
-  // --- BREVO & SMTP GATEWAY CONFIGURATION STATE (STACKED DEFAULTS) ---
+  // --- BREVO & SMTP GATEWAY CONFIGURATION STATE ---
   const [smtpConfig, setSmtpConfig] = useState({
     host: 'smtp-relay.brevo.com',
     port: 587,
     secure: false,
-    user: '91f058001@smtp-brevo.com',
-    pass: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+    user: '',
+    pass: '',
     fromName: 'Celoxa Ghana Cloud Systems',
-    fromEmail: 'baffourgideon05@gmail.com',
-    replyTo: 'baffourgideon05@gmail.com',
+    fromEmail: 'admin@celoxaghana.online',
+    replyTo: 'admin@celoxaghana.online',
     provider: 'brevo_smtp' as 'brevo_api' | 'brevo_smtp' | 'gmail' | 'sendgrid' | 'mailgun' | 'custom',
-    brevoApiKey: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+    brevoApiKey: '',
     brevoSenderName: 'Celoxa Ghana Cloud Systems',
-    brevoSenderEmail: 'baffourgideon05@gmail.com',
+    brevoSenderEmail: 'admin@celoxaghana.online',
   });
   const [smtpStatus, setSmtpStatus] = useState<any>(null);
   const [smtpLoading, setSmtpLoading] = useState(false);
@@ -347,7 +347,7 @@ export const AdminEmailTemplatesManager: React.FC = () => {
 
   const handleExecuteLiveTestEmail = async () => {
     if (!testSmtpEmail || !testSmtpEmail.includes('@')) {
-      alert('Please enter a valid target email address.');
+      setTestSmtpResult({ success: false, error: 'Please enter a valid target email address.' } as any);
       return;
     }
     setTestSmtpLoading(true);
@@ -2125,10 +2125,19 @@ export const AdminEmailTemplatesManager: React.FC = () => {
               </span>
               {outbox.length > 0 && (
                 <button
-                  onClick={() => {
-                    if (window.confirm('Clear all outbox delivery logs?')) {
-                      emailTemplateEngine.clearOutbox();
+                  onClick={(e) => {
+                    const btn = e.currentTarget;
+                    if (btn.dataset.armed !== '1') {
+                      btn.dataset.armed = '1';
+                      const label = btn.querySelector('span');
+                      if (label) label.textContent = 'Confirm Clear Logs?';
+                      setTimeout(() => {
+                        btn.dataset.armed = '0';
+                        if (label) label.textContent = 'Clear Logs';
+                      }, 4000);
+                      return;
                     }
+                    emailTemplateEngine.clearOutbox();
                   }}
                   className="px-3 py-1 bg-slate-800 hover:bg-rose-950/60 hover:text-rose-400 text-slate-400 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
                 >

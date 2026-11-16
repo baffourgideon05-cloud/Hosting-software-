@@ -388,3 +388,30 @@ paymentRouter.get('/idempotency/stats', requireRoles(['super_admin', 'administra
   }
 });
 
+// 14. GET /api/payments/wallet/ledger - Server-verified Paystack wallet deposits (filtered by customer email if provided)
+paymentRouter.get('/wallet/ledger', (req: Request, res: Response) => {
+  try {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    const records = paymentSecurityService
+      .getLedgerRecords()
+      .filter((r) => {
+        const isWallet =
+          r.purpose === 'wallet' ||
+          String(r.orderId || '').startsWith('WAL') ||
+          String(r.invoiceMarkedPaid || '').toLowerCase().includes('wallet');
+        if (!isWallet || r.gatewayStatus !== 'success') return false;
+        if (email) {
+          return String(r.customerEmail || '').trim().toLowerCase() === email;
+        }
+        return true;
+      });
+    res.json({
+      success: true,
+      records,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'Failed to read wallet ledger' });
+  }
+});
+
+

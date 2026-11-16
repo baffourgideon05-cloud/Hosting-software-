@@ -33,6 +33,8 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
   const [newTarget, setNewTarget] = useState<string>('');
   const [newTargetType, setNewTargetType] = useState<'IP_ADDRESS' | 'USER_ACCOUNT'>('IP_ADDRESS');
   const [toast, setToast] = useState<string | null>(null);
+  const [showMaintReasonPrompt, setShowMaintReasonPrompt] = useState<boolean>(false);
+  const [maintReasonInput, setMaintReasonInput] = useState<string>('Emergency security maintenance');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -136,11 +138,15 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
     }
   };
 
-  const handleToggleMaintenance = async () => {
+  const handleToggleMaintenance = async (confirmedReason?: string) => {
     if (!maintenance) return;
     const targetState = !maintenance.enabled;
-    const reason = targetState ? prompt('Enter reason for emergency maintenance mode:') || 'Emergency security maintenance' : '';
-    if (targetState && !reason) return;
+    if (targetState && typeof confirmedReason !== 'string') {
+      setShowMaintReasonPrompt(true);
+      return;
+    }
+    const reason = targetState ? (confirmedReason?.trim() || 'Emergency security maintenance') : '';
+    setShowMaintReasonPrompt(false);
 
     try {
       const res = await fetch('/api/security/maintenance-mode', {
@@ -201,7 +207,7 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
         </div>
 
         <button
-          onClick={handleToggleMaintenance}
+          onClick={() => handleToggleMaintenance()}
           className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all ${
             maintenance?.enabled
               ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -212,6 +218,34 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
           <span>{maintenance?.enabled ? 'LIFT MAINTENANCE MODE' : 'ENGAGE MAINTENANCE MODE'}</span>
         </button>
       </div>
+
+      {showMaintReasonPrompt && (
+        <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <input
+            type="text"
+            value={maintReasonInput}
+            onChange={(e) => setMaintReasonInput(e.target.value)}
+            placeholder="Enter reason for emergency maintenance mode..."
+            className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleToggleMaintenance(maintReasonInput)}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+            >
+              Confirm Engage
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMaintReasonPrompt(false)}
+              className="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Security Correlation Engine (Item 71 & 72) */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">

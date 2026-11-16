@@ -66,8 +66,16 @@ export const ClientInboundTransfersView: React.FC<ClientInboundTransfersViewProp
     }
   };
 
+  const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
+
   const handleCancelTransfer = (transferId: string) => {
-    if (!window.confirm('Are you sure you want to cancel this inbound transfer?')) return;
+    if (pendingCancelId !== transferId) {
+      setPendingCancelId(transferId);
+      setActionFeedback('Click "Confirm Cancel Transfer" again to permanently cancel this inbound transfer.');
+      setTimeout(() => setPendingCancelId((prev) => (prev === transferId ? null : prev)), 5000);
+      return;
+    }
+    setPendingCancelId(null);
     domainTransferService.cancelTransfer(transferId, 'Cancelled by user from client dashboard.');
     setActionFeedback('Transfer has been cancelled.');
     loadTransfers();
@@ -212,9 +220,13 @@ export const ClientInboundTransfersView: React.FC<ClientInboundTransfersViewProp
                   {selectedTransfer.status !== 'completed' && selectedTransfer.status !== 'cancelled' && (
                     <button
                       onClick={() => handleCancelTransfer(selectedTransfer.id)}
-                      className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-lg text-xs font-semibold transition-all"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+                        pendingCancelId === selectedTransfer.id
+                          ? 'bg-rose-600 text-white border-rose-500'
+                          : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border-rose-500/30'
+                      }`}
                     >
-                      Cancel Transfer
+                      {pendingCancelId === selectedTransfer.id ? 'Confirm Cancel Transfer' : 'Cancel Transfer'}
                     </button>
                   )}
                 </div>

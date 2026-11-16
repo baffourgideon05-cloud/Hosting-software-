@@ -250,6 +250,10 @@ export interface CartItem {
   nameserverConfig?: NameserverConfig;
   registrarProvider?: RegistrarProviderType;
   hostingServerId?: string;
+  priceGhs?: number;
+  renewalPriceGhs?: number;
+  transferPriceGhs?: number;
+  totalPriceGhs?: number;
 }
 
 export interface DNSRecord {
@@ -539,13 +543,24 @@ export interface Invoice {
 // Wallet & Credit System
 export interface WalletTransaction {
   id: string;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
   type: 'credit' | 'debit';
   amount: number;
+  amountGhs?: number;
+  amountUsd?: number;
   currency: Currency;
   description: string;
   reference: string;
   date: string;
   balanceAfter: number;
+  status?: 'completed' | 'pending_approval' | 'rejected';
+  paymentChannel?: 'Paystack' | 'In-Person Cash' | 'Direct Bank / MoMo' | 'Wallet Checkout' | 'Admin Credit' | (string & {});
+  cityOrBranch?: string;
+  note?: string;
+  approvedBy?: string;
+  approvedAt?: string;
 }
 
 export interface CustomerWallet {

@@ -87,6 +87,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   const [selectedCatFilter, setSelectedCatFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
 
   // Modal States
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
@@ -353,10 +354,16 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   };
 
   const handleDeletePlan = (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to permanently delete plan "${name}"?`)) {
-      systemDatabase.deleteHostingPlan(id);
-      showNotification(`Plan "${name}" removed from catalogue.`);
+    const key = `plan:${id}`;
+    if (pendingDeleteKey !== key) {
+      setPendingDeleteKey(key);
+      showNotification(`Click delete again within 5 seconds to confirm permanently deleting plan "${name}".`, 'error');
+      setTimeout(() => setPendingDeleteKey((p) => (p === key ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteKey(null);
+    systemDatabase.deleteHostingPlan(id);
+    showNotification(`Plan "${name}" removed from catalogue.`);
   };
 
   const handleTogglePlanStatus = (plan: HostingPlan) => {
@@ -460,14 +467,20 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   };
 
   const handleDeleteCategory = (id: string, name: string) => {
+    const key = `cat:${id}`;
     const plansInCat = plans.filter((p) => p.categoryId === id);
-    if (plansInCat.length > 0) {
-      if (!window.confirm(`Warning: There are ${plansInCat.length} plan(s) assigned to "${name}". Deleting the category will unlink these plans. Proceed?`)) {
-        return;
-      }
-    } else {
-      if (!window.confirm(`Delete category "${name}"?`)) return;
+    if (pendingDeleteKey !== key) {
+      setPendingDeleteKey(key);
+      showNotification(
+        plansInCat.length > 0
+          ? `Warning: ${plansInCat.length} plan(s) assigned to "${name}" will be unlinked. Click delete again to confirm.`
+          : `Click delete again within 5 seconds to confirm deleting category "${name}".`,
+        'error'
+      );
+      setTimeout(() => setPendingDeleteKey((p) => (p === key ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteKey(null);
     systemDatabase.deleteHostingCategory(id);
     showNotification(`Category "${name}" deleted.`);
   };
@@ -527,10 +540,16 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   };
 
   const handleDeleteFeature = (id: string, name: string) => {
-    if (window.confirm(`Delete feature "${name}" from the reusable library?`)) {
-      systemDatabase.deleteHostingFeature(id);
-      showNotification(`Feature "${name}" deleted.`);
+    const key = `feat:${id}`;
+    if (pendingDeleteKey !== key) {
+      setPendingDeleteKey(key);
+      showNotification(`Click delete again within 5 seconds to confirm removing feature "${name}".`, 'error');
+      setTimeout(() => setPendingDeleteKey((p) => (p === key ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteKey(null);
+    systemDatabase.deleteHostingFeature(id);
+    showNotification(`Feature "${name}" deleted.`);
   };
 
   // ==========================================
@@ -615,10 +634,16 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   };
 
   const handleDeleteServer = (id: string, name: string) => {
-    if (window.confirm(`Delete server node "${name}"?`)) {
-      systemDatabase.deleteHostingServer(id);
-      showNotification(`Server node "${name}" removed.`);
+    const key = `srv:${id}`;
+    if (pendingDeleteKey !== key) {
+      setPendingDeleteKey(key);
+      showNotification(`Click delete again within 5 seconds to confirm deleting server node "${name}".`, 'error');
+      setTimeout(() => setPendingDeleteKey((p) => (p === key ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteKey(null);
+    systemDatabase.deleteHostingServer(id);
+    showNotification(`Server node "${name}" removed.`);
   };
 
   // ==========================================
@@ -694,10 +719,16 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
   };
 
   const handleDeletePromotion = (id: string, code: string) => {
-    if (window.confirm(`Delete promotion code "${code}"?`)) {
-      systemDatabase.deleteHostingPromotion(id);
-      showNotification(`Coupon "${code}" deleted.`);
+    const key = `promo:${id}`;
+    if (pendingDeleteKey !== key) {
+      setPendingDeleteKey(key);
+      showNotification(`Click delete again within 5 seconds to confirm deleting promo code "${code}".`, 'error');
+      setTimeout(() => setPendingDeleteKey((p) => (p === key ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteKey(null);
+    systemDatabase.deleteHostingPromotion(id);
+    showNotification(`Coupon "${code}" deleted.`);
   };
 
   // Filtered Plans List

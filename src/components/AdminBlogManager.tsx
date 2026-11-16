@@ -58,6 +58,7 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [commentsModalPost, setCommentsModalPost] = useState<BlogPost | null>(null);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const loadData = () => {
     setPosts(systemDatabase.getBlogPosts());
@@ -133,9 +134,10 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
   const handleSavePost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPost || !editingPost.title?.trim() || !editingPost.content?.trim()) {
-      alert('Please provide a title and content for the blog post.');
+      setFormError('Please provide a title and content for the blog post.');
       return;
     }
+    setFormError(null);
 
     const saved = systemDatabase.saveBlogPost(editingPost);
     setIsEditModalOpen(false);
@@ -579,6 +581,12 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
             </div>
 
             <form onSubmit={handleSavePost} className="p-6 space-y-6">
+              {formError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center justify-between">
+                  <span>{formError}</span>
+                  <button type="button" onClick={() => setFormError(null)} className="ml-2 font-black">✕</button>
+                </div>
+              )}
               {previewTab === 'editor' ? (
                 <>
                   {/* Title & Slug */}

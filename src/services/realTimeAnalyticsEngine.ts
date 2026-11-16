@@ -144,20 +144,20 @@ class RealTimeAnalyticsEngine {
     if (this.isInitialized) return;
     this.isInitialized = true;
 
-    // Load persisted events
+    // Load persisted real events (strip any legacy synthetic evt_hist_ seed events)
     if (typeof localStorage !== 'undefined') {
       try {
         const raw = localStorage.getItem(STORAGE_KEY_EVENTS);
         if (raw) {
-          this.events = JSON.parse(raw);
+          const parsed: AnalyticsEvent[] = JSON.parse(raw);
+          this.events = Array.isArray(parsed)
+            ? parsed.filter((ev) => !String(ev?.id || '').startsWith('evt_hist_'))
+            : [];
+          if (Array.isArray(parsed) && this.events.length !== parsed.length) {
+            this.persistEvents();
+          }
         }
       } catch {}
-    }
-
-    // If completely empty, seed a realistic historical telemetry baseline
-    if (this.events.length === 0) {
-      this.events = this.generateHistoricalTelemetryBaseline();
-      this.persistEvents();
     }
   }
 

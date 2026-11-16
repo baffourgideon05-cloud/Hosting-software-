@@ -24,6 +24,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<string | null>(null);
 
   // Create Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -101,7 +102,14 @@ export const AdminSecureBackupsHub: React.FC = () => {
   };
 
   const handleRestoreBackup = async (backupId: string) => {
-    if (!window.confirm('Are you sure you want to restore system state from this backup? A safety snapshot will be taken first.')) return;
+    const key = `restore:${backupId}`;
+    if (pendingConfirm !== key) {
+      setPendingConfirm(key);
+      setMessage({ type: 'error', text: 'Click Restore again within 5 seconds to confirm restoring this backup (a safety snapshot will be taken first).' });
+      setTimeout(() => setPendingConfirm((p) => (p === key ? null : p)), 5000);
+      return;
+    }
+    setPendingConfirm(null);
     setActionLoading(true);
     setMessage(null);
     try {
@@ -121,7 +129,14 @@ export const AdminSecureBackupsHub: React.FC = () => {
   };
 
   const handleDeleteBackup = async (backupId: string) => {
-    if (!window.confirm('Delete this backup snapshot from vault permanently?')) return;
+    const key = `delete:${backupId}`;
+    if (pendingConfirm !== key) {
+      setPendingConfirm(key);
+      setMessage({ type: 'error', text: 'Click Delete again within 5 seconds to permanently delete this backup snapshot.' });
+      setTimeout(() => setPendingConfirm((p) => (p === key ? null : p)), 5000);
+      return;
+    }
+    setPendingConfirm(null);
     setActionLoading(true);
     try {
       const res = await fetch(`/api/security/backups/${backupId}`, { method: 'DELETE' });

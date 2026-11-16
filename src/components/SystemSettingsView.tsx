@@ -79,6 +79,8 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
   const [config, setConfig] = useState<SystemSettingsConfig>(initialSettings || systemDatabase.getSettings());
   const [activeTab, setActiveTab] = useState<'general' | 'custom_domain' | 'google_sso' | 'database' | 'hosting' | 'domains' | 'security' | 'billing' | 'payment_gateways' | 'mail' | 'faq' | 'blog'>('general');
   const [isSaved, setIsSaved] = useState(false);
+  const [pendingResetConfirm, setPendingResetConfirm] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [testEmailSending, setTestEmailSending] = useState(false);
   const [testEmailSuccess, setTestEmailSuccess] = useState(false);
   const [newIpAddress, setNewIpAddress] = useState('');
@@ -184,15 +186,19 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
   };
 
   const handleReset = () => {
-    if (window.confirm('Reset all system settings and database store to enterprise default configuration?')) {
-      systemDatabase.resetToFactoryDefaults();
-      setConfig(systemDatabase.getSettings());
-      if (onSaveSettings) {
-        onSaveSettings(systemDatabase.getSettings());
-      }
-      setIsSaved(true);
-      setTimeout(() => setIsSaved(false), 3000);
+    if (!pendingResetConfirm) {
+      setPendingResetConfirm(true);
+      setTimeout(() => setPendingResetConfirm(false), 5000);
+      return;
     }
+    setPendingResetConfirm(false);
+    systemDatabase.resetToFactoryDefaults();
+    setConfig(systemDatabase.getSettings());
+    if (onSaveSettings) {
+      onSaveSettings(systemDatabase.getSettings());
+    }
+    setIsSaved(true);
+    setTimeout(() => setIsSaved(false), 3000);
   };
 
   const handleSendTestEmail = () => {
@@ -255,10 +261,14 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={handleReset}
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold rounded-xl border border-slate-700 transition-colors flex items-center gap-2"
+            className={`px-4 py-2.5 text-xs font-bold rounded-xl border transition-colors flex items-center gap-2 ${
+              pendingResetConfirm
+                ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border-slate-700'
+            }`}
           >
             <RefreshCw className="w-4 h-4 text-slate-400" />
-            <span>Restore Defaults</span>
+            <span>{pendingResetConfirm ? 'Confirm Restore Defaults?' : 'Restore Defaults'}</span>
           </button>
 
           <button
@@ -1017,13 +1027,23 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
                     </button>
                     <button
                       onClick={() => {
-                        if (confirm(`Are you sure you want to delete package '${pkg.name}'?`)) {
-                          systemDatabase.deleteHostingPackage(pkg.id);
+                        const key = `pkg:${pkg.id}`;
+                        if (pendingDeleteId !== key) {
+                          setPendingDeleteId(key);
+                          setTimeout(() => setPendingDeleteId((p) => (p === key ? null : p)), 4000);
+                          return;
                         }
+                        setPendingDeleteId(null);
+                        systemDatabase.deleteHostingPackage(pkg.id);
                       }}
-                      className="px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-600 text-rose-600 dark:text-rose-400 hover:text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
+                        pendingDeleteId === `pkg:${pkg.id}`
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-600 text-rose-600 dark:text-rose-400 hover:text-white'
+                      }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
+                      {pendingDeleteId === `pkg:${pkg.id}` && <span>Confirm</span>}
                     </button>
                   </div>
                 </div>
@@ -1171,13 +1191,23 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({
                             </button>
                             <button
                               onClick={() => {
-                                if (confirm(`Are you sure you want to delete TLD extension '${tldItem.tld}'?`)) {
-                                  systemDatabase.deleteTld(tldItem.tld);
+                                const key = `tld:${tldItem.tld}`;
+                                if (pendingDeleteId !== key) {
+                                  setPendingDeleteId(key);
+                                  setTimeout(() => setPendingDeleteId((p) => (p === key ? null : p)), 4000);
+                                  return;
                                 }
+                                setPendingDeleteId(null);
+                                systemDatabase.deleteTld(tldItem.tld);
                               }}
-                              className="p-1 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg transition-all"
+                              className={`p-1 px-2 rounded-lg transition-all text-[10px] font-bold flex items-center gap-1 ${
+                                pendingDeleteId === `tld:${tldItem.tld}`
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-600 text-rose-600 hover:text-white'
+                              }`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              {pendingDeleteId === `tld:${tldItem.tld}` && <span>Confirm</span>}
                             </button>
                           </div>
                         </td>

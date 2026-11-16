@@ -6,7 +6,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsConfig = {
     companyName: 'Celoxa Technologies Ltd',
     contactEmail: 'admin@celoxaghana.online',
     supportPhone: '+233 266842517',
-    logoUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=100&auto=format&fit=crop',
+    logoUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%25" stop-color="%232563eb"/><stop offset="100%25" stop-color="%2310b981"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(%23g)"/><path d="M22 32a10 10 0 1 1 17 7l-3-3a6 6 0 1 0-8-8 6 6 0 0 0 0 8l3 3A10 10 0 0 1 22 32z" fill="white"/></svg>',
     defaultCurrency: 'USD',
     defaultLanguage: 'en',
     timezone: 'UTC+00:00 (Accra / Greenwich)',

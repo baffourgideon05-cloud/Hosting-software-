@@ -111,7 +111,7 @@ export const DEFAULT_BLOG_POSTS: BlogPost[] = [
     author: {
       name: 'Kwame Mensah',
       role: 'Chief Infrastructure Architect',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop'
+      avatar: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='48' fill='%230f172a'/%3E%3Ctext x='48' y='56' font-family='system-ui,sans-serif' font-size='32' font-weight='800' fill='%2338bdf8' text-anchor='middle'%3EKM%3C/text%3E%3C/svg%3E"
     },
     readTimeMinutes: 5,
     views: 1840,
@@ -194,7 +194,7 @@ By migrating your WordPress website to a hosting environment powered by LiteSpee
     author: {
       name: 'Ama Osei',
       role: 'Domain Registrar Specialist',
-      avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop'
+      avatar: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='48' fill='%231e1b4b'/%3E%3Ctext x='48' y='56' font-family='system-ui,sans-serif' font-size='32' font-weight='800' fill='%23a5b4fc' text-anchor='middle'%3EAO%3C/text%3E%3C/svg%3E"
     },
     readTimeMinutes: 6,
     views: 1210,
@@ -244,7 +244,7 @@ When a consumer searches for services like "web design agency" or "cloud softwar
     author: {
       name: 'Kofi Mensah',
       role: 'Senior Support Engineer',
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop'
+      avatar: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='48' fill='%23064e3b'/%3E%3Ctext x='48' y='56' font-family='system-ui,sans-serif' font-size='32' font-weight='800' fill='%236ee7b7' text-anchor='middle'%3EKM%3C/text%3E%3C/svg%3E"
     },
     readTimeMinutes: 7,
     views: 1450,
@@ -292,7 +292,7 @@ For over two decades, **cPanel** has remained the undisputed gold standard for s
     author: {
       name: 'Kwame Mensah',
       role: 'Chief Infrastructure Architect',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop'
+      avatar: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='48' fill='%230f172a'/%3E%3Ctext x='48' y='56' font-family='system-ui,sans-serif' font-size='32' font-weight='800' fill='%2338bdf8' text-anchor='middle'%3EKM%3C/text%3E%3C/svg%3E"
     },
     readTimeMinutes: 6,
     views: 2310,

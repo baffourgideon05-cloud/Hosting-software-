@@ -102,7 +102,7 @@ export const DomainComparisonModal: React.FC<DomainComparisonModalProps> = ({
                   <td className="py-3 px-4 font-bold text-slate-500">1st Year Price</td>
                   {compareList.map((item) => (
                     <td key={item.id} className="py-3 px-4 text-sm font-extrabold text-blue-600 dark:text-blue-400">
-                      {formatPrice(item.registrationPrice, currency)}
+                      {formatPrice(item.registrationPrice, currency, item.totalPriceGhs ?? item.priceGhs)}
                     </td>
                   ))}
                 </tr>
@@ -112,7 +112,7 @@ export const DomainComparisonModal: React.FC<DomainComparisonModalProps> = ({
                   <td className="py-3 px-4 font-bold text-slate-500">Renewal Price</td>
                   {compareList.map((item) => (
                     <td key={item.id} className="py-3 px-4">
-                      {formatPrice(item.renewalPrice, currency)} / yr
+                      {formatPrice(item.renewalPrice, currency, item.renewalPriceGhs)} / yr
                     </td>
                   ))}
                 </tr>
@@ -122,7 +122,7 @@ export const DomainComparisonModal: React.FC<DomainComparisonModalProps> = ({
                   <td className="py-3 px-4 font-bold text-slate-500">Transfer Cost</td>
                   {compareList.map((item) => (
                     <td key={item.id} className="py-3 px-4">
-                      {formatPrice(item.transferPrice, currency)}
+                      {formatPrice(item.transferPrice, currency, item.transferPriceGhs)}
                     </td>
                   ))}
                 </tr>

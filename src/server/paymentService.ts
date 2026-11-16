@@ -103,6 +103,11 @@ function decryptSecretKey(encryptedHex: string, ivHex: string, authTagHex: strin
   }
 }
 
+function cleanPaystackKey(raw?: string): string {
+  if (!raw) return '';
+  return String(raw).replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s]/g, '').trim();
+}
+
 class PaystackService {
   private configCache: PaystackStoredConfig | null = null;
   private processedReferences: Set<string> = new Set();
@@ -125,15 +130,12 @@ class PaystackService {
       console.warn('[PaystackService] Could not read config file, initializing defaults:', err);
     }
 
-    // If no file config exists or fallback, bootstrap with the configured Live Paystack credentials
-    const DEFAULT_LIVE_PUBLIC_KEY = 'pk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b';
-    const DEFAULT_LIVE_SECRET_KEY = 'sk_live_1a5c6f59c88c52262c2a1e2b38935c5c859edfbd';
+    // Bootstrap from environment variables only when no persisted encrypted config exists on disk
+    const envPublic = cleanPaystackKey(process.env.PAYSTACK_PUBLIC_KEY);
+    const envSecret = cleanPaystackKey(process.env.PAYSTACK_SECRET_KEY);
 
-    if (!this.configCache) {
-      const envSecret = process.env.PAYSTACK_SECRET_KEY || DEFAULT_LIVE_SECRET_KEY;
-      const envPublic = process.env.PAYSTACK_PUBLIC_KEY || DEFAULT_LIVE_PUBLIC_KEY;
+    if (!this.configCache && envSecret && envPublic) {
       const isTest = envSecret.startsWith('sk_test_') || envPublic.startsWith('pk_test_');
-
       const encrypted = encryptSecretKey(envSecret);
       this.configCache = {
         enabled: true,
@@ -142,32 +144,19 @@ class PaystackService {
         encryptedSecretKey: encrypted.encrypted,
         secretKeyIv: encrypted.iv,
         secretKeyAuthTag: encrypted.authTag,
-        merchantName: 'Celoxa Ghana / ApexDomain Enterprise (Live Paystack)',
+        merchantName: 'Celoxa Ghana / ApexDomain Enterprise',
         currencyPreference: 'GHS',
         allowedChannels: ['card', 'mobile_money', 'bank_transfer', 'ussd'],
         lastUpdated: new Date().toISOString(),
-        lastUpdatedBy: 'Live Paystack Bootstrap Key Injector',
+        lastUpdatedBy: 'Environment Configuration',
       };
       this.persistConfig();
-    } else if (
-      !this.configCache.publicKey ||
-      this.configCache.publicKey.startsWith('pk_test_') ||
-      this.configCache.publicKey.includes('apexdomain_ghana')
-    ) {
-      // Upgrade from placeholder/test key to user's provided live keys
-      const encrypted = encryptSecretKey(DEFAULT_LIVE_SECRET_KEY);
-      this.configCache = {
-        ...this.configCache,
-        enabled: true,
-        environment: 'live',
-        publicKey: DEFAULT_LIVE_PUBLIC_KEY,
-        encryptedSecretKey: encrypted.encrypted,
-        secretKeyIv: encrypted.iv,
-        secretKeyAuthTag: encrypted.authTag,
-        lastUpdated: new Date().toISOString(),
-        lastUpdatedBy: 'Live Paystack Key Upgrade',
-      };
-      this.persistConfig();
+    } else if (this.configCache) {
+      const sanitizedPub = cleanPaystackKey(this.configCache.publicKey);
+      if (sanitizedPub && sanitizedPub !== this.configCache.publicKey) {
+        this.configCache.publicKey = sanitizedPub;
+        this.persistConfig();
+      }
     }
   }
 
@@ -254,15 +243,15 @@ class PaystackService {
   // Get raw active secret key for server-side API execution only
   public getActiveSecretKey(): string {
     if (!this.configCache) {
-      return process.env.PAYSTACK_SECRET_KEY || '';
+      return cleanPaystackKey(process.env.PAYSTACK_SECRET_KEY);
     }
-    const decrypted = decryptSecretKey(
+    const decrypted = cleanPaystackKey(decryptSecretKey(
       this.configCache.encryptedSecretKey,
       this.configCache.secretKeyIv,
       this.configCache.secretKeyAuthTag
-    );
-    if (!decrypted && process.env.PAYSTACK_SECRET_KEY) {
-      return process.env.PAYSTACK_SECRET_KEY;
+    ));
+    if (!decrypted) {
+      return cleanPaystackKey(process.env.PAYSTACK_SECRET_KEY);
     }
     return decrypted;
   }
@@ -277,7 +266,7 @@ class PaystackService {
       return {
         enabled: false,
         environment: 'test',
-        publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+        publicKey: cleanPaystackKey(process.env.PAYSTACK_PUBLIC_KEY),
         isSecretKeyConfigured: hasSecretKey,
         maskedSecretKey: hasSecretKey ? '••••••••••••••••••••••••••••••••' : '',
         merchantName: 'ApexDomain Enterprise',
@@ -290,12 +279,13 @@ class PaystackService {
       };
     }
 
-    const isHealthy = this.configCache.enabled && hasSecretKey && Boolean(this.configCache.publicKey);
+    const sanitizedPub = cleanPaystackKey(this.configCache.publicKey);
+    const isHealthy = this.configCache.enabled && hasSecretKey && Boolean(sanitizedPub);
 
     return {
       enabled: this.configCache.enabled,
       environment: this.configCache.environment,
-      publicKey: this.configCache.publicKey || '',
+      publicKey: sanitizedPub,
       isSecretKeyConfigured: hasSecretKey,
       maskedSecretKey: hasSecretKey ? '••••••••••••••••••••••••••••••••' : '',
       merchantName: this.configCache.merchantName || 'ApexDomain Enterprise',
@@ -325,7 +315,7 @@ class PaystackService {
     const { enabled, environment, publicKey, secretKey, merchantName, currencyPreference, allowedChannels, callbackUrl, webhookUrl, updatedBy, ipAddress } = payload;
 
     // 1. Validate Public Key format
-    const cleanPublicKey = (publicKey || '').trim();
+    const cleanPublicKey = cleanPaystackKey(publicKey);
     if (enabled && !cleanPublicKey) {
       throw new Error('Public Key is required when Paystack gateway is enabled.');
     }
@@ -345,8 +335,9 @@ class PaystackService {
     let finalAuthTag = this.configCache?.secretKeyAuthTag || '';
     let secretKeyToTest = '';
 
-    if (secretKey && secretKey.trim().length > 0) {
-      const cleanSecretKey = secretKey.trim();
+    const cleanInputSecret = cleanPaystackKey(secretKey);
+    if (cleanInputSecret.length > 0) {
+      const cleanSecretKey = cleanInputSecret;
 
       // Check format
       if (environment === 'test' && !cleanSecretKey.startsWith('sk_test_')) {
@@ -587,12 +578,22 @@ class PaystackService {
       throw new Error('Paystack secret key is not configured on the server.');
     }
 
-    const cleanCurrency = currency.toUpperCase();
-    const amountSubunits = Math.round(amount * 100);
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)
+      ? cleanEmail
+      : 'customer@celoxaghana.online';
+
+    const cleanCurrency = (currency || 'GHS').toUpperCase();
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount < 1) {
+      throw new Error(`Minimum Paystack payment amount is 1.00 ${cleanCurrency}.`);
+    }
+
+    const amountSubunits = Math.round(numericAmount * 100);
     const uniqueRef = reference || `PAY-APX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const paystackPayload: any = {
-      email,
+      email: safeEmail,
       amount: amountSubunits,
       currency: cleanCurrency,
       reference: uniqueRef,
@@ -625,9 +626,9 @@ class PaystackService {
 
     if (response.ok && data.status) {
       this.logAudit(
-        email,
+        safeEmail,
         'Initialize Paystack Transaction',
-        `Transaction initialized: ${uniqueRef} for ${cleanCurrency} ${amount.toFixed(2)}`,
+        `Transaction initialized: ${uniqueRef} for ${cleanCurrency} ${numericAmount.toFixed(2)}`,
         'success'
       );
 
@@ -636,14 +637,14 @@ class PaystackService {
         authorization_url: data.data.authorization_url,
         access_code: data.data.access_code,
         reference: data.data.reference || uniqueRef,
-        publicKey: this.configCache?.publicKey || process.env.PAYSTACK_PUBLIC_KEY || '',
+        publicKey: cleanPaystackKey(this.configCache?.publicKey || process.env.PAYSTACK_PUBLIC_KEY),
         amountSubunits,
         currency: cleanCurrency,
       };
     } else {
       const errMsg = data.message || 'Failed to initialize Paystack transaction.';
       this.logAudit(
-        email,
+        safeEmail,
         'Initialize Paystack Transaction Failed',
         `Failed to initialize transaction ${uniqueRef}: ${errMsg}`,
         'failed'

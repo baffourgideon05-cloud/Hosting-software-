@@ -306,13 +306,20 @@ export const AdminSupportDeskHub: React.FC<AdminSupportDeskHubProps> = ({
     showToast(`Assigned ticket #${activeTicket.ticketNumber} to ${agent}`);
   };
 
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
   // Delete Ticket
   const handleDeleteTicket = (ticketId: string) => {
-    if (confirm('Permanently delete this support ticket from the system? This action is irreversible.')) {
-      systemDatabase.deleteSupportTicket(ticketId);
-      setSelectedTicketId(null);
-      showToast('Support ticket deleted.');
+    if (pendingDeleteId !== ticketId) {
+      setPendingDeleteId(ticketId);
+      showToast('Click Delete again within 5 seconds to permanently delete this ticket.');
+      setTimeout(() => setPendingDeleteId((p) => (p === ticketId ? null : p)), 5000);
+      return;
     }
+    setPendingDeleteId(null);
+    systemDatabase.deleteSupportTicket(ticketId);
+    setSelectedTicketId(null);
+    showToast('Support ticket deleted.');
   };
 
   // Insert Canned Response

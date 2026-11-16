@@ -16,9 +16,10 @@ import {
   ExternalLink,
   Plus
 } from 'lucide-react';
-import { Currency } from '../types';
+import { Currency, TLDDetail } from '../types';
 import { homepageMediaService, HomepageSlide, SliderSettings } from '../services/homepageMediaService';
 import { systemDatabase } from '../services/systemDatabase';
+import { formatPrice, getActiveTldCatalog, getAuthoritativeTldDetail } from '../utils/domainSearchEngine';
 
 export interface FrontendImageSliderProps {
   onExecuteSearch: (query: string) => void;
@@ -42,13 +43,15 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [progress, setProgress] = useState(0);
   const [quickSearchInput, setQuickSearchInput] = useState('');
+  const [catalogTlds, setCatalogTlds] = useState<TLDDetail[]>(() => getActiveTldCatalog());
 
   // Touch swipe support for mobile
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
   const progressIntervalRef = useRef<any>(null);
+  const tldSliderRef = useRef<HTMLDivElement>(null);
 
-  // Sync with service updates
+  // Sync with service & TLD database updates
   useEffect(() => {
     const unsub = homepageMediaService.subscribe((cfg) => {
       const active = (cfg.slides || []).filter(s => s.isActive);
@@ -56,8 +59,19 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
       setSettings(cfg.sliderSettings);
       setIsPlaying(cfg.sliderSettings.autoPlay);
     });
-    return unsub;
+    const unsubDb = systemDatabase.subscribe(() => {
+      setCatalogTlds(getActiveTldCatalog());
+    });
+    return () => {
+      unsub();
+      unsubDb();
+    };
   }, []);
+
+  const scrollTldSlider = (dir: 'left' | 'right') => {
+    if (!tldSliderRef.current) return;
+    tldSliderRef.current.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
 
   const totalSlides = slides.length;
   const currentSlide = slides[currentIndex] || slides[0];
@@ -240,7 +254,13 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
               onOpenHostingModal();
             }
           } else {
-            window.open(payload, '_blank', 'noopener,noreferrer');
+            const link = document.createElement('a');
+            link.href = payload;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
           }
         }
         break;
@@ -290,7 +310,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
 
   return (
     <section 
-      className="relative overflow-hidden text-white border-b border-slate-800 select-none"
+      className="relative overflow-hidden text-white border-b border-slate-800 select-none w-full max-w-full"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onTouchStart={handleTouchStart}
@@ -299,7 +319,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
       aria-label="Promotional Image Slider"
     >
       {/* BACKGROUND IMAGE SLIDER ENGINE */}
-      <div className="relative w-full min-h-[500px] sm:min-h-[540px] lg:min-h-[580px] flex items-center justify-center">
+      <div className="relative w-full min-h-[440px] sm:min-h-[500px] lg:min-h-[560px] flex items-center justify-center overflow-hidden">
         {slides.map((slide, idx) => {
           const isActive = idx === currentIndex;
           return (
@@ -329,20 +349,20 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
         })}
 
         {/* ACTIVE SLIDE CONTENT LAYER */}
-        <div className="relative z-20 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center space-y-6">
+        <div className="relative z-20 w-full min-w-0 max-w-5xl mx-auto px-3 sm:px-14 lg:px-16 pt-8 pb-16 sm:py-20 text-center space-y-3.5 sm:space-y-6">
           
           {/* Slide Badge / Eyebrow */}
           {currentSlide.badge && (
-            <div className="inline-flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-500">
-              <span className={`inline-flex items-center gap-1.5 ${getBadgeClasses(currentSlide.badgeColor)} px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-wider backdrop-blur-md shadow-md`}>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{currentSlide.badge}</span>
+            <div className="inline-flex items-center justify-center max-w-full animate-in fade-in slide-in-from-bottom-2 duration-500">
+              <span className={`inline-flex items-center gap-1.5 ${getBadgeClasses(currentSlide.badgeColor)} px-3 py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider backdrop-blur-md shadow-md max-w-full truncate`}>
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="truncate">{currentSlide.badge}</span>
               </span>
             </div>
           )}
 
           {/* Main Slide Heading with Gradient Highlights */}
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.15] drop-shadow-lg max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-3 duration-500">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl xl:text-6xl font-black tracking-tight text-white leading-[1.15] drop-shadow-lg max-w-4xl mx-auto break-words animate-in fade-in slide-in-from-bottom-3 duration-500">
             {currentSlide.highlightText && currentSlide.title.includes(currentSlide.highlightText) ? (
               <>
                 {currentSlide.title.split(currentSlide.highlightText)[0]}
@@ -357,92 +377,127 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
           </h1>
 
           {/* Slide Description Subtitle */}
-          <p className="text-sm sm:text-lg text-slate-200/90 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <p className="text-xs sm:text-base lg:text-lg text-slate-200/90 max-w-2xl mx-auto font-normal drop-shadow leading-relaxed px-1 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {currentSlide.subtitle}
           </p>
 
           {/* INTEGRATED QUICK DOMAIN SEARCH BAR */}
-          <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full pt-2 animate-in fade-in slide-in-from-bottom-5 duration-500">
-            <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
+          <form onSubmit={handleSearchSubmit} className="w-full min-w-0 max-w-full sm:max-w-xl lg:max-w-2xl mx-auto pt-1 sm:pt-2 animate-in fade-in slide-in-from-bottom-5 duration-500">
+            <div className="relative flex items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all w-full min-w-0 overflow-hidden gap-1 sm:gap-2">
               <div className="flex items-center flex-1 min-w-0">
-                <div className="pl-3 pr-2 text-slate-400 shrink-0">
-                  <Search className="w-5 h-5 text-blue-500" />
+                <div className="pl-2 sm:pl-3 pr-1 sm:pr-2 text-slate-400 shrink-0">
+                  <Search className="w-4 h-4 sm:w-5 sm:h-5 text-blue-500" />
                 </div>
                 <input
                   id="slider-domain-input"
                   type="text"
                   value={quickSearchInput}
                   onChange={(e) => setQuickSearchInput(e.target.value)}
-                  placeholder="Search your brand or domain (e.g. startup, brand.com)..."
-                  className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-xs sm:text-sm font-bold outline-none py-2 px-1 min-h-[44px]"
+                  placeholder="Search domain (e.g. mybrand.com)..."
+                  className="w-full min-w-0 bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-base sm:text-sm md:text-base font-bold outline-none py-1.5 sm:py-2 px-1 min-h-[40px] sm:min-h-[44px]"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full sm:w-auto px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
+                className="px-3.5 sm:px-6 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm rounded-lg sm:rounded-xl shadow-lg shadow-blue-600/30 flex items-center justify-center gap-1.5 transition-all shrink-0 hover:scale-[1.02] min-h-[40px] sm:min-h-[44px]"
               >
                 <span>Search</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             </div>
           </form>
 
           {/* DYNAMIC ACTION BUTTONS */}
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-1">
             {currentSlide.primaryCtaText && (
               <button
                 type="button"
                 onClick={() => handleCtaClick(currentSlide.primaryCtaAction, currentSlide.primaryCtaPayload, currentSlide.primaryCtaText)}
-                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
               >
-                <Zap className="w-4 h-4 text-amber-300 fill-current" />
+                <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 fill-current shrink-0" />
                 <span>{currentSlide.primaryCtaText}</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               </button>
             )}
 
-            {currentSlide.secondaryCtaText && (
-              <button
-                type="button"
-                onClick={() => handleCtaClick(currentSlide.secondaryCtaAction, currentSlide.secondaryCtaPayload, currentSlide.secondaryCtaText)}
-                className="px-6 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/90 text-slate-200 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md transition-all shadow-sm hover:border-slate-500"
-              >
-                <span>{currentSlide.secondaryCtaText}</span>
-              </button>
-            )}
+            {currentSlide.secondaryCtaText && (() => {
+              let resolvedSecondaryLabel = currentSlide.secondaryCtaText;
+              if (currentSlide.secondaryCtaAction === 'tld_filter' && currentSlide.secondaryCtaPayload) {
+                const matchedCtaTld = getAuthoritativeTldDetail(currentSlide.secondaryCtaPayload);
+                if (matchedCtaTld) {
+                  resolvedSecondaryLabel = `Explore ${matchedCtaTld.tld} (${formatPrice(matchedCtaTld.registrationPrice, currency, matchedCtaTld.totalPriceGhs ?? matchedCtaTld.priceGhs)})`;
+                }
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => handleCtaClick(currentSlide.secondaryCtaAction, currentSlide.secondaryCtaPayload, currentSlide.secondaryCtaText)}
+                  className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/90 text-slate-200 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 backdrop-blur-md transition-all shadow-sm hover:border-slate-500"
+                >
+                  <span>{resolvedSecondaryLabel}</span>
+                </button>
+              );
+            })()}
           </div>
 
-          {/* POPULAR GLOBAL TLD QUICK CHIPS */}
-          <div className="flex items-center justify-center gap-2 flex-wrap text-xs pt-1">
-            <span className="text-slate-400 font-bold uppercase text-[10px] tracking-wider mr-1">Popular:</span>
-            {[
-              { tld: '.com', price: 'GH₵ 160' },
-              { tld: '.net', price: 'GH₵ 180' },
-              { tld: '.org', price: 'GH₵ 155' },
-              { tld: '.online', price: 'GH₵ 90' },
-              { tld: '.site', price: 'GH₵ 91' },
-            ].map((chip) => (
+          {/* AUTHORITATIVE DOMAIN EXTENSIONS PRICE SLIDER */}
+          <div className="w-full min-w-0 max-w-4xl mx-auto pt-1 sm:pt-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-xl sm:rounded-2xl px-2 sm:px-2.5 py-1.5 sm:py-2 shadow-xl w-full min-w-0 overflow-hidden">
+              <span className="hidden md:inline-block text-slate-400 font-black uppercase text-[10px] tracking-wider px-2 shrink-0">
+                Extensions:
+              </span>
               <button
-                key={chip.tld}
                 type="button"
-                onClick={() => handleTldChipClick(chip.tld)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 hover:text-white font-bold flex items-center gap-1.5 transition-all shadow-sm backdrop-blur-sm group"
+                onClick={() => scrollTldSlider('left')}
+                className="w-7 h-7 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                aria-label="Scroll extensions left"
               >
-                <span className="text-cyan-300 font-black group-hover:text-cyan-200">{chip.tld}</span>
-                <span className="text-[10px] text-slate-400 font-mono">{chip.price}</span>
+                <ChevronLeft className="w-4 h-4" />
               </button>
-            ))}
+              <div
+                ref={tldSliderRef}
+                className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-smooth flex-1 min-w-0 py-0.5"
+              >
+                {catalogTlds.map((tldItem) => {
+                  const priceLabel = formatPrice(
+                    tldItem.registrationPrice,
+                    currency,
+                    tldItem.totalPriceGhs ?? tldItem.priceGhs
+                  );
+                  return (
+                    <button
+                      key={tldItem.tld}
+                      type="button"
+                      onClick={() => handleTldChipClick(tldItem.tld)}
+                      className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 hover:border-cyan-400/50 text-slate-200 hover:text-white font-bold flex items-center gap-1.5 transition-all shadow-sm shrink-0 group text-xs"
+                    >
+                      <span className="text-cyan-300 font-black group-hover:text-cyan-200">{tldItem.tld}</span>
+                      <span className="text-[11px] text-slate-300 font-mono">{priceLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => scrollTldSlider('right')}
+                className="w-7 h-7 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                aria-label="Scroll extensions right"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
         </div>
 
-        {/* NAVIGATION CONTROLS: PREVIOUS / NEXT ARROWS */}
+        {/* NAVIGATION CONTROLS: PREVIOUS / NEXT ARROWS (Tablet & Desktop side rails) */}
         {settings.showArrows && totalSlides > 1 && (
           <>
             <button
               type="button"
               onClick={handlePrev}
-              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 text-white/80 hover:text-white border border-white/10 hover:border-white/30 backdrop-blur-md flex items-center justify-center transition-all shadow-lg hover:scale-105 active:scale-95"
+              className="hidden sm:flex absolute left-3 lg:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 lg:w-12 lg:h-12 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 text-white/80 hover:text-white border border-white/10 hover:border-white/30 backdrop-blur-md items-center justify-center transition-all shadow-lg hover:scale-105 active:scale-95"
               aria-label="Previous Slide"
             >
               <ChevronLeft className="w-6 h-6" />
@@ -451,7 +506,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
             <button
               type="button"
               onClick={handleNext}
-              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 text-white/80 hover:text-white border border-white/10 hover:border-white/30 backdrop-blur-md flex items-center justify-center transition-all shadow-lg hover:scale-105 active:scale-95"
+              className="hidden sm:flex absolute right-3 lg:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 lg:w-12 lg:h-12 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 text-white/80 hover:text-white border border-white/10 hover:border-white/30 backdrop-blur-md items-center justify-center transition-all shadow-lg hover:scale-105 active:scale-95"
               aria-label="Next Slide"
             >
               <ChevronRight className="w-6 h-6" />
@@ -459,22 +514,43 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
           </>
         )}
 
-        {/* BOTTOM CONTROLS: DOTS, AUTO-PLAY TOGGLE & ADMIN CUSTOMIZER SHORTCUT */}
-        <div className="absolute bottom-4 left-0 right-0 z-30 px-4 flex flex-wrap items-center justify-between gap-3 max-w-5xl mx-auto">
+        {/* BOTTOM CONTROLS: DOTS, MOBILE SLIDE ARROWS & AUTO-PLAY TOGGLE */}
+        <div className="absolute bottom-3 sm:bottom-4 left-0 right-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-2 max-w-5xl mx-auto">
           
           {/* Play / Pause Toggle & Slide Count */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setIsPlaying(!isPlaying)}
-              className="w-8 h-8 rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors backdrop-blur-md"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-900/70 hover:bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors backdrop-blur-md"
               title={isPlaying ? 'Pause Slider Auto-play' : 'Play Slider Auto-play'}
               aria-label={isPlaying ? 'Pause Auto-play' : 'Resume Auto-play'}
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             </button>
 
-            <span className="text-[11px] font-mono text-slate-400 bg-slate-900/70 px-2.5 py-1 rounded-lg border border-slate-800 backdrop-blur-md">
+            {settings.showArrows && totalSlides > 1 && (
+              <div className="flex sm:hidden items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  className="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center backdrop-blur-md"
+                  aria-label="Previous Slide"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center backdrop-blur-md"
+                  aria-label="Next Slide"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <span className="text-[11px] font-mono text-slate-400 bg-slate-900/70 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-800 backdrop-blur-md">
               {currentIndex + 1} / {totalSlides}
             </span>
 
@@ -488,7 +564,7 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
 
           {/* DOT / PILL INDICATORS */}
           {settings.showDots && totalSlides > 1 && (
-            <div className="flex items-center gap-2 bg-slate-900/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10">
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-900/60 backdrop-blur-md px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full border border-white/10">
               {slides.map((slide, idx) => {
                 const isActive = idx === currentIndex;
                 return (
@@ -498,8 +574,8 @@ export const FrontendImageSlider: React.FC<FrontendImageSliderProps> = ({
                     onClick={() => goToSlide(idx)}
                     className={`transition-all rounded-full ${
                       isActive 
-                        ? 'w-7 h-2.5 bg-gradient-to-r from-blue-400 to-cyan-400 shadow-sm' 
-                        : 'w-2.5 h-2.5 bg-slate-600 hover:bg-slate-400'
+                        ? 'w-5 sm:w-7 h-2 sm:h-2.5 bg-gradient-to-r from-blue-400 to-cyan-400 shadow-sm' 
+                        : 'w-2 sm:w-2.5 h-2 sm:h-2.5 bg-slate-600 hover:bg-slate-400'
                     }`}
                     aria-label={`Go to Slide ${idx + 1}: ${slide.title}`}
                     title={slide.title}

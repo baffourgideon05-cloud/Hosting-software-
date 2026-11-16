@@ -79,6 +79,7 @@ export const CustomerSecurityCenter: React.FC = () => {
   const [totpVerifyCode, setTotpVerifyCode] = useState('');
   const [mfaLoading, setMfaLoading] = useState(false);
   const [mfaMessage, setMfaMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmDisableMfa, setConfirmDisableMfa] = useState(false);
 
   useEffect(() => {
     fetchSecurityProfile();
@@ -259,7 +260,13 @@ export const CustomerSecurityCenter: React.FC = () => {
   };
 
   const handleDisableMfa = async () => {
-    if (!window.confirm('Are you sure you want to deactivate 2FA? This will decrease your account security.')) return;
+    if (!confirmDisableMfa) {
+      setConfirmDisableMfa(true);
+      setMfaMessage({ type: 'error', text: 'Click "Confirm Deactivate 2FA" to deactivate multi-factor protection.' });
+      setTimeout(() => setConfirmDisableMfa(false), 5000);
+      return;
+    }
+    setConfirmDisableMfa(false);
     setMfaLoading(true);
     try {
       const res = await fetch('/api/auth/mfa/disable', { method: 'POST' });
@@ -547,9 +554,13 @@ export const CustomerSecurityCenter: React.FC = () => {
                 <button
                   onClick={handleDisableMfa}
                   disabled={mfaLoading}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-rose-600/20"
+                  className={`px-4 py-2 text-white rounded-xl text-xs font-bold transition-all shadow-md ${
+                    confirmDisableMfa
+                      ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
+                      : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'
+                  }`}
                 >
-                  Deactivate 2FA
+                  {confirmDisableMfa ? 'Confirm Deactivate 2FA' : 'Deactivate 2FA'}
                 </button>
               ) : (
                 <button

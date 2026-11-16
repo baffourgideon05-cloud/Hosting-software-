@@ -28,6 +28,7 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [testEmail, setTestEmail] = useState('');
   const [testingAlert, setTestingAlert] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     fetchConfig();
@@ -75,7 +76,13 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
   };
 
   const handleReset = async () => {
-    if (!window.confirm('Reset all security policies to baseline enterprise defaults?')) return;
+    if (!confirmReset) {
+      setConfirmReset(true);
+      setMessage({ type: 'error', text: 'Click "Confirm Reset Baseline" again to restore baseline defaults.' });
+      setTimeout(() => setConfirmReset(false), 5000);
+      return;
+    }
+    setConfirmReset(false);
     setSaving(true);
     try {
       const res = await fetch('/api/security/configuration/reset', { method: 'POST' });
@@ -135,10 +142,14 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
           <button
             onClick={handleReset}
             disabled={saving}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl border border-slate-700 flex items-center gap-1.5 transition-all"
+            className={`px-3.5 py-2 text-xs font-bold rounded-xl border flex items-center gap-1.5 transition-all ${
+              confirmReset
+                ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+            }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset to Baseline</span>
+            <span>{confirmReset ? 'Confirm Reset Baseline' : 'Reset to Baseline'}</span>
           </button>
 
           <button

@@ -54,6 +54,7 @@ export const AdminServiceLifecycleManager: React.FC<AdminServiceLifecycleManager
   const [newExpiryDate, setNewExpiryDate] = useState('');
 
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const [pendingTerminateId, setPendingTerminateId] = useState<string | null>(null);
 
   const loadData = () => {
     setServices(serviceLifecycleEngine.getServices());
@@ -126,20 +127,25 @@ export const AdminServiceLifecycleManager: React.FC<AdminServiceLifecycleManager
   };
 
   const handleTerminate = async (service: HostingService) => {
-    if (window.confirm(`⚠️ PERMANENT TERMINATION WARNING\n\nAre you sure you want to permanently terminate the hosting account for "${service.domain}" (${service.cpanelUser})? This will lock the account and reclaim server resources.`)) {
-      try {
-        const res = await serviceLifecycleEngine.updateServiceStatus(
-          service.id,
-          'terminated',
-          'Administrative manual termination',
-          'admin'
-        );
-        if (res.success) {
-          showNotification(`Account for ${service.domain} marked as terminated.`);
-        }
-      } catch (e: any) {
-        showNotification(`Error terminating: ${e.message}`, 'error');
+    if (pendingTerminateId !== service.id) {
+      setPendingTerminateId(service.id);
+      showNotification(`Click Terminate again within 5 seconds to permanently terminate "${service.domain}".`, 'error');
+      setTimeout(() => setPendingTerminateId((p) => (p === service.id ? null : p)), 5000);
+      return;
+    }
+    setPendingTerminateId(null);
+    try {
+      const res = await serviceLifecycleEngine.updateServiceStatus(
+        service.id,
+        'terminated',
+        'Administrative manual termination',
+        'admin'
+      );
+      if (res.success) {
+        showNotification(`Account for ${service.domain} marked as terminated.`);
       }
+    } catch (e: any) {
+      showNotification(`Error terminating: ${e.message}`, 'error');
     }
   };
 

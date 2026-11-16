@@ -5,20 +5,24 @@ import {
   generateProceduralDomainAppraisal 
 } from '../../src/server/geminiResilienceService';
 import { domainNameApiService } from '../../src/server/domainNameApiService';
+import { cPanelService } from '../../src/server/cPanelService';
 
-// Permanent Stacked Brevo SMTP Credentials - Active Everywhere
+// Brevo SMTP Credentials (read from environment variables)
+const BREVO_ENV_KEY = (process.env.BREVO_API_KEY || '').trim();
+const SMTP_ENV_PASS = (process.env.SMTP_PASS || BREVO_ENV_KEY || '').trim();
+
 export const STACKED_BREVO_CONFIG = {
   provider: 'brevo_smtp',
   host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
   port: parseInt(process.env.SMTP_PORT || '587', 10),
   secure: false,
-  user: process.env.SMTP_USER || '91f058001@smtp-brevo.com',
-  pass: process.env.SMTP_PASS || process.env.BREVO_API_KEY || 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
-  brevoApiKey: process.env.BREVO_API_KEY || 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
+  user: process.env.SMTP_USER || '',
+  pass: SMTP_ENV_PASS,
+  brevoApiKey: BREVO_ENV_KEY,
   fromName: process.env.SMTP_FROM_NAME || 'Celoxa Ghana Cloud Systems',
-  fromEmail: process.env.SMTP_FROM_EMAIL || 'baffourgideon05@gmail.com',
-  replyTo: process.env.SMTP_REPLY_TO || 'baffourgideon05@gmail.com',
-  isConfigured: true,
+  fromEmail: process.env.SMTP_FROM_EMAIL || 'admin@celoxaghana.online',
+  replyTo: process.env.SMTP_REPLY_TO || 'admin@celoxaghana.online',
+  isConfigured: Boolean(SMTP_ENV_PASS && (process.env.SMTP_USER || '')),
 };
 
 let pooledTransporter: nodemailer.Transporter | null = null;
@@ -123,10 +127,12 @@ export const handler = async (event: NetlifyEvent) => {
             fromName: STACKED_BREVO_CONFIG.fromName,
             fromEmail: STACKED_BREVO_CONFIG.fromEmail,
             replyTo: STACKED_BREVO_CONFIG.replyTo,
-            isConfigured: true,
-            hasPassword: true,
-            hasBrevoApiKey: true,
-            maskedBrevoApiKey: 'xsmtps••••••••x9ie',
+            isConfigured: STACKED_BREVO_CONFIG.isConfigured,
+            hasPassword: Boolean(STACKED_BREVO_CONFIG.pass),
+            hasBrevoApiKey: Boolean(STACKED_BREVO_CONFIG.brevoApiKey),
+            maskedBrevoApiKey: STACKED_BREVO_CONFIG.brevoApiKey
+              ? `${STACKED_BREVO_CONFIG.brevoApiKey.slice(0, 6)}••••••••${STACKED_BREVO_CONFIG.brevoApiKey.slice(-4)}`
+              : '',
           },
         }),
       };
@@ -147,6 +153,14 @@ export const handler = async (event: NetlifyEvent) => {
           statusCode: 400,
           headers: corsHeaders,
           body: JSON.stringify({ error: 'Missing required parameters: "to", "subject", and "html" are required.' }),
+        };
+      }
+
+      if (!STACKED_BREVO_CONFIG.pass || !STACKED_BREVO_CONFIG.user) {
+        return {
+          statusCode: 503,
+          headers: corsHeaders,
+          body: JSON.stringify({ error: 'SMTP/Brevo environment variables (SMTP_USER, SMTP_PASS/BREVO_API_KEY) are not configured.' }),
         };
       }
 
@@ -453,6 +467,365 @@ export const handler = async (event: NetlifyEvent) => {
           environment: accountStatus.environment,
           resellerId: accountStatus.resellerId,
         }),
+      };
+    }
+
+    // -------------------------------------------------------------
+    // PAYSTACK PAYMENT & WALLET ENDPOINTS (NETLIFY SERVERLESS)
+    // -------------------------------------------------------------
+    const PAYSTACK_SECRET = (process.env.PAYSTACK_SECRET_KEY || '').replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s]/g, '');
+    const PAYSTACK_PUBLIC = (process.env.PAYSTACK_PUBLIC_KEY || '').replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s]/g, '');
+
+    if (path === '/payments/paystack/config') {
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          config: {
+            enabled: Boolean(PAYSTACK_SECRET && PAYSTACK_PUBLIC),
+            environment: PAYSTACK_SECRET.startsWith('sk_live_') ? 'live' : 'test',
+            publicKey: PAYSTACK_PUBLIC,
+            isSecretKeyConfigured: Boolean(PAYSTACK_SECRET),
+            merchantName: 'Celoxa Ghana / ApexDomain Enterprise (Live Paystack)',
+            currencyPreference: 'GHS',
+            allowedChannels: ['card', 'mobile_money', 'bank_transfer', 'ussd'],
+            healthStatus: (PAYSTACK_SECRET && PAYSTACK_PUBLIC) ? 'healthy' : 'unconfigured',
+          },
+        }),
+      };
+    }
+
+    if (path === '/payments/paystack/initialize' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const cleanEmail = String(body.email || 'customer@celoxaghana.online').trim().toLowerCase();
+      const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ? cleanEmail : 'customer@celoxaghana.online';
+      const numericAmount = Number(body.amount);
+      const cleanCurrency = String(body.currency || 'GHS').toUpperCase();
+
+      if (!Number.isFinite(numericAmount) || numericAmount < 1) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: `Minimum payment amount is 1.00 ${cleanCurrency}.` }),
+        };
+      }
+
+      if (!PAYSTACK_SECRET) {
+        return {
+          statusCode: 503,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, error: 'Paystack secret key environment variable (PAYSTACK_SECRET_KEY) is not configured.' }),
+        };
+      }
+
+      const reference = body.reference || `PSTK-WAL-${Date.now()}`;
+      const paystackRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PAYSTACK_SECRET}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: safeEmail,
+          amount: Math.round(numericAmount * 100),
+          currency: cleanCurrency,
+          reference,
+          metadata: body.metadata || {},
+          callback_url: body.callbackUrl || undefined,
+          channels: body.channels || ['card', 'mobile_money', 'bank_transfer', 'ussd'],
+        }),
+      });
+      const paystackData = await paystackRes.json();
+      if (paystackRes.ok && paystackData.status) {
+        return {
+          statusCode: 200,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: true,
+            authorization_url: paystackData.data.authorization_url,
+            access_code: paystackData.data.access_code,
+            reference: paystackData.data.reference || reference,
+            publicKey: PAYSTACK_PUBLIC,
+            amountSubunits: Math.round(numericAmount * 100),
+            currency: cleanCurrency,
+          }),
+        };
+      }
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: false, error: paystackData.message || 'Paystack initialization failed.' }),
+      };
+    }
+
+    if (path.startsWith('/payments/paystack/verify/')) {
+      const ref = decodeURIComponent(path.replace('/payments/paystack/verify/', '').trim());
+      const paystackRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(ref)}`, {
+        headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` },
+      });
+      const data = await paystackRes.json();
+      const verified = Boolean(paystackRes.ok && data.status && data.data?.status === 'success');
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: Boolean(paystackRes.ok && data.status),
+          verified,
+          status: data.data?.status || 'failed',
+          amount: (data.data?.amount || 0) / 100,
+          currency: data.data?.currency || 'GHS',
+          channel: data.data?.channel || 'paystack',
+          reference: data.data?.reference || ref,
+          error: verified ? undefined : (data.message || 'Transaction not successful'),
+        }),
+      };
+    }
+
+    if (path === '/payments/wallet/ledger' && event.httpMethod === 'GET') {
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, records: [] }),
+      };
+    }
+
+    if (path === '/payments/verify-and-fulfill' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const ref = String(body.reference || '').trim();
+      const expectedAmount = Number(body.expectedAmount || 0);
+      if (!ref) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({ success: false, verified: false, message: 'Transaction reference is required.' }),
+        };
+      }
+      const paystackRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(ref)}`, {
+        headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` },
+      });
+      const data = await paystackRes.json();
+      if (!paystackRes.ok || !data.status || !data.data || data.data.status !== 'success') {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            verified: false,
+            message: data?.message || `Transaction status is ${data?.data?.status || 'unverified'}.`,
+          }),
+        };
+      }
+      const paidUnits = (data.data.amount || 0) / 100;
+      if (paidUnits < expectedAmount * 0.99) {
+        return {
+          statusCode: 400,
+          headers: corsHeaders,
+          body: JSON.stringify({
+            success: false,
+            verified: false,
+            message: `Payment amount insufficient: expected ${expectedAmount}, received ${paidUnits}.`,
+          }),
+        };
+      }
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          verified: true,
+          message: 'Payment verified and fulfilled successfully.',
+          record: {
+            reference: data.data.reference,
+            paidAmount: paidUnits,
+            currency: data.data.currency,
+            channel: data.data.channel,
+          },
+        }),
+      };
+    }
+
+    // -------------------------------------------------------------
+    // AUTHENTIC WHM & CPANEL API ENDPOINTS (NETLIFY SERVERLESS)
+    // -------------------------------------------------------------
+    if (path === '/whm/public-config') {
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: true, ...cPanelService.getPublicConfig() }),
+      };
+    }
+
+    if (path === '/whm/servers' && event.httpMethod === 'GET') {
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: true,
+          isConfigured: cPanelService.isConfigured(),
+          servers: cPanelService.getServers(),
+        }),
+      };
+    }
+
+    if (path === '/whm/save-server' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = cPanelService.saveServer(body);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path.startsWith('/whm/servers/') && event.httpMethod === 'DELETE') {
+      const serverId = decodeURIComponent(path.replace('/whm/servers/', '').trim());
+      const deleted = cPanelService.deleteServer(serverId);
+      return {
+        statusCode: deleted ? 200 : 404,
+        headers: corsHeaders,
+        body: JSON.stringify({ success: deleted }),
+      };
+    }
+
+    if (path === '/whm/test-connection' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.testConnection(body);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/listaccts' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.listAccounts(body.search, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/listpkgs' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.listPackages(body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/accountsummary' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.getAccountSummary(body.cpanelUser || body.user || '', body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/create-user-session' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const service = body.service === 'webmaild' || body.service === 'whostmgrd' ? body.service : 'cpaneld';
+      const result = await cPanelService.createUserSession({
+        user: String(body.cpanelUser || body.user || body.username || '').trim(),
+        service,
+        app: body.app ? String(body.app).trim() : undefined,
+        serverId: body.serverId ? String(body.serverId).trim() : undefined,
+      });
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/createacct' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.createAccount(body);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/suspendacct' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.suspendAccount(body.user, body.reason, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/unsuspendacct' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.unsuspendAccount(body.user, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/changepackage' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.changePackage(body.user, body.pkg, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/passwd' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.changePassword(body.cpanelUser || body.user, body.newPassword || body.password, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/whm/terminateacct' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.terminateAccount(body.user, body.keepdns || 0, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
+      };
+    }
+
+    if (path === '/cpanel/uapi' && event.httpMethod === 'POST') {
+      let body: any = {};
+      try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
+      const result = await cPanelService.executeUapi(body.cpanelUser || body.user || '', body.module, body.func, body.params || {}, body.serverId);
+      return {
+        statusCode: result.success ? 200 : 400,
+        headers: corsHeaders,
+        body: JSON.stringify(result),
       };
     }
 

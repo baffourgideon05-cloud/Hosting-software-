@@ -73,8 +73,8 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
   // Sandbox Test Registration
   const [testRegDomain, setTestRegDomain] = useState('celoxatest-preview-88.com');
   const [testRegYears, setTestRegYears] = useState(1);
-  const [testRegName, setTestRegName] = useState('Gideon Baffour');
-  const [testRegEmail, setTestRegEmail] = useState('baffourgideon05@gmail.com');
+  const [testRegName, setTestRegName] = useState(() => systemDatabase.getCurrentUser()?.fullName || '');
+  const [testRegEmail, setTestRegEmail] = useState(() => systemDatabase.getCurrentUser()?.email || '');
   const [testRegNs, setTestRegNs] = useState('ns1.domainnameapi.com, ns2.domainnameapi.com');
   const [isSubmittingTestReg, setIsSubmittingTestReg] = useState(false);
   const [testRegResult, setTestRegResult] = useState<any | null>(null);
@@ -191,8 +191,8 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
         body: JSON.stringify({
           domain: testRegDomain.trim(),
           years: Number(testRegYears) || 1,
-          customerName: testRegName.trim() || 'Gideon Baffour',
-          customerEmail: testRegEmail.trim() || 'baffourgideon05@gmail.com',
+          customerName: testRegName.trim() || systemDatabase.getCurrentUser()?.fullName || 'Account Holder',
+          customerEmail: testRegEmail.trim() || systemDatabase.getCurrentUser()?.email || 'billing@celoxaghana.online',
           nameservers: nsList.length > 0 ? nsList : ['ns1.domainnameapi.com', 'ns2.domainnameapi.com'],
         }),
       });
@@ -866,7 +866,7 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
             <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-1">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Reseller Account Balance</span>
               <div className="text-2xl font-black text-emerald-400 font-mono">
-                ${(selectedRegistrar?.accountBalance?.amount || 3250).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                ${(selectedRegistrar?.accountBalance?.amount ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </div>
               <span className="text-[10px] text-slate-400">Pre-funded deposit for live purchases</span>
             </div>

@@ -1,4 +1,4 @@
-import { DomainResult } from '../types';
+import { DomainResult, TLDDetail } from '../types';
 import { TLD_CATALOG } from '../data/tlds';
 import { systemDatabase } from '../services/systemDatabase';
 import { verifyDomainAvailabilityBatch, LiveDomainVerificationResult } from '../services/universalDomainVerifier';
@@ -50,7 +50,7 @@ export function formatCurrencyAmount(amountInTargetCurrency: number, currency: s
 
 export function formatPrice(priceInUsd: number, currency: string = 'USD', authoritativeGhs?: number): string {
   const curr = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
-  if (currency === 'GHS' && typeof authoritativeGhs === 'number' && authoritativeGhs > 0) {
+  if (currency === 'GHS' && typeof authoritativeGhs === 'number' && !isNaN(authoritativeGhs) && authoritativeGhs > 0) {
     return `${curr.symbol} ${authoritativeGhs.toFixed(2)}`;
   }
   const converted = priceInUsd * curr.rate;
@@ -61,6 +61,116 @@ export function formatPrice(priceInUsd: number, currency: string = 'USD', author
     return `${curr.symbol} ${converted.toFixed(2)}`;
   }
   return `${curr.symbol}${converted.toFixed(2)}`;
+}
+
+/**
+ * Single authoritative TLD catalog getter (filters out unsupported extensions)
+ */
+export function getActiveTldCatalog(): TLDDetail[] {
+  const raw =
+    systemDatabase && typeof systemDatabase.getTlds === 'function'
+      ? systemDatabase.getTlds()
+      : TLD_CATALOG;
+  const list = Array.isArray(raw) && raw.length > 0 ? raw : TLD_CATALOG;
+  return list.filter((t) => t && t.tld && !t.tld.toLowerCase().endsWith('.gh') && t.status !== 'hidden');
+}
+
+/**
+ * Normalize an extension (e.g. "com", ".com", "example.com", "shop.co.uk")
+ * and resolve its authoritative TLDDetail record.
+ */
+export function getAuthoritativeTldDetail(tldOrDomain: string): TLDDetail | undefined {
+  if (!tldOrDomain) return undefined;
+  const clean = tldOrDomain.toLowerCase().trim();
+  const catalog = getActiveTldCatalog();
+
+  // Direct extension match (e.g. ".com" or "com")
+  const normalizedExt = clean.startsWith('.') && !clean.slice(1).includes('.') ? clean : undefined;
+  if (normalizedExt) {
+    const exact = catalog.find((t) => t.tld.toLowerCase() === normalizedExt);
+    if (exact) return exact;
+  }
+
+  // Sort by longest TLD first so ".co.uk" matches before ".uk"
+  const sortedByLen = [...catalog].sort((a, b) => b.tld.length - a.tld.length);
+  for (const entry of sortedByLen) {
+    const ext = entry.tld.toLowerCase();
+    if (clean === ext || clean === ext.replace(/^\./, '') || clean.endsWith(ext)) {
+      return entry;
+    }
+  }
+  return undefined;
+}
+
+export function getTldAuthoritativeGhs(tldOrDomain: string): number | undefined {
+  const entry = getAuthoritativeTldDetail(tldOrDomain);
+  if (!entry) return undefined;
+  const val = entry.totalPriceGhs ?? entry.priceGhs ?? Number((entry.registrationPrice * 15.5).toFixed(2));
+  return typeof val === 'number' && !isNaN(val) ? Number(val.toFixed(2)) : undefined;
+}
+
+export function getTldRenewalGhs(tldOrDomain: string): number | undefined {
+  const entry = getAuthoritativeTldDetail(tldOrDomain);
+  if (!entry) return undefined;
+  const val = entry.renewalPriceGhs ?? Number((entry.renewalPrice * 15.5).toFixed(2));
+  return typeof val === 'number' && !isNaN(val) ? Number(val.toFixed(2)) : undefined;
+}
+
+export function getTldTransferGhs(tldOrDomain: string): number | undefined {
+  const entry = getAuthoritativeTldDetail(tldOrDomain);
+  if (!entry) return undefined;
+  const val = entry.transferPriceGhs ?? Number((entry.transferPrice * 15.5).toFixed(2));
+  return typeof val === 'number' && !isNaN(val) ? Number(val.toFixed(2)) : undefined;
+}
+
+/**
+ * Resolve exact unit GHS price for any cart/search item so Cart & Checkout always
+ * match the exact GHS extension price displayed on sliders & search cards.
+ */
+export function getCartItemUnitGhs(item: {
+  itemType?: string;
+  tld?: string;
+  domain?: string;
+  registrationPrice: number;
+  priceGhs?: number;
+  totalPriceGhs?: number;
+  isPremium?: boolean;
+}): number {
+  if (typeof item.totalPriceGhs === 'number' && !isNaN(item.totalPriceGhs) && item.totalPriceGhs > 0) {
+    return Number(item.totalPriceGhs.toFixed(2));
+  }
+  if (typeof item.priceGhs === 'number' && !isNaN(item.priceGhs) && item.priceGhs > 0) {
+    return Number(item.priceGhs.toFixed(2));
+  }
+  if (item.itemType !== 'hosting' && !item.isPremium) {
+    const authGhs = getTldAuthoritativeGhs(item.domain || item.tld || '');
+    if (typeof authGhs === 'number' && authGhs > 0) {
+      return authGhs;
+    }
+  }
+  const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+  return Number(((Number(item.registrationPrice) || 0) * ghsRate).toFixed(2));
+}
+
+export function getCartItemLineGhs(item: {
+  itemType?: string;
+  tld?: string;
+  domain?: string;
+  registrationPrice: number;
+  priceGhs?: number;
+  totalPriceGhs?: number;
+  isPremium?: boolean;
+  years?: number;
+  hostingAddon?: boolean;
+}): number {
+  const unitGhs = getCartItemUnitGhs(item);
+  if (item.itemType === 'hosting') {
+    return unitGhs;
+  }
+  const years = typeof item.years === 'number' && !isNaN(item.years) ? item.years : 1;
+  const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+  const addonGhs = item.hostingAddon ? Number((4.99 * 12 * ghsRate).toFixed(2)) : 0;
+  return Number((unitGhs * years + addonGhs).toFixed(2));
 }
 
 /**
@@ -138,6 +248,9 @@ export function calculateTaxBreakdown(params: {
   taxRatePercent?: number;
   discountUsd?: number;
   icannFeeUsd?: number;
+  authoritativeSubtotalGhs?: number;
+  authoritativeDiscountGhs?: number;
+  authoritativeIcannGhs?: number;
 }): TaxBreakdown {
   const currency = params.currency || 'USD';
   const subtotalUsd = (typeof params.subtotalUsd === 'number' && !isNaN(params.subtotalUsd)) ? Math.max(0, params.subtotalUsd) : 0;
@@ -150,6 +263,38 @@ export function calculateTaxBreakdown(params: {
   const grandTotalUsd = Number(Math.max(0, taxableAmountUsd + taxAmountUsd + icannFeeUsd).toFixed(2));
   const curr = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
   const rate = (curr && typeof curr.rate === 'number' && !isNaN(curr.rate)) ? curr.rate : 1;
+
+  if (currency === 'GHS' && typeof params.authoritativeSubtotalGhs === 'number' && params.authoritativeSubtotalGhs >= 0) {
+    const subGhs = Number(params.authoritativeSubtotalGhs.toFixed(2));
+    const discGhs = typeof params.authoritativeDiscountGhs === 'number'
+      ? Number(params.authoritativeDiscountGhs.toFixed(2))
+      : Number((discountUsd * rate).toFixed(2));
+    const icannGhs = typeof params.authoritativeIcannGhs === 'number'
+      ? Number(params.authoritativeIcannGhs.toFixed(2))
+      : Number((icannFeeUsd * rate).toFixed(2));
+    const taxableGhs = Math.max(0, subGhs - discGhs);
+    const taxGhs = Number(((taxableGhs * taxRate) / 100).toFixed(2));
+    const grandTotalGhs = Number(Math.max(0, taxableGhs + taxGhs + icannGhs).toFixed(2));
+
+    return {
+      subtotalUsd,
+      subtotalFormatted: formatPrice(subtotalUsd, currency, subGhs),
+      discountUsd,
+      discountFormatted: formatPrice(discountUsd, currency, discGhs),
+      taxableAmountUsd,
+      taxRatePercent: taxRate,
+      taxAmountUsd,
+      taxAmountFormatted: formatPrice(taxAmountUsd, currency, taxGhs),
+      icannFeeUsd,
+      icannFeeFormatted: formatPrice(icannFeeUsd, currency, icannGhs),
+      grandTotalUsd,
+      grandTotalFormatted: formatPrice(grandTotalUsd, currency, grandTotalGhs),
+      grandTotalInTargetCurrency: grandTotalGhs,
+      currency,
+      currencySymbol: curr?.symbol || 'GH₵',
+    };
+  }
+
   const grandTotalInTargetCurrency = Number((grandTotalUsd * rate).toFixed(2));
 
   return {
@@ -256,6 +401,11 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
     else if (tldInfo.tld === '.online') popularityScore = 91;
     else if (tldInfo.tld === '.site' || tldInfo.tld === '.store' || tldInfo.tld === '.tech') popularityScore = 88;
 
+    const standardPriceGhs = tldInfo.totalPriceGhs || tldInfo.priceGhs || Number((tldInfo.registrationPrice * 15.5).toFixed(2));
+    const resolvedPriceGhs = isPremium
+      ? Number((standardPriceGhs * 25 + 499 * 15.5).toFixed(2))
+      : standardPriceGhs;
+
     results.push({
       id: `search-dom-${fullDomain.replace(/[^a-z0-9]/g, '-')}`,
       domain: fullDomain,
@@ -277,10 +427,10 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       transferPrice: tldInfo.transferPrice,
       restorePrice: tldInfo.restorePrice,
       icannFee: tldInfo.icannFee,
-      priceGhs: isPremium ? Number(((tldInfo.totalPriceGhs || tldInfo.priceGhs || 160) * 25 + 499 * 15.5).toFixed(2)) : (tldInfo.totalPriceGhs || tldInfo.priceGhs),
-      renewalPriceGhs: tldInfo.renewalPriceGhs,
-      transferPriceGhs: tldInfo.transferPriceGhs,
-      totalPriceGhs: isPremium ? Number(((tldInfo.totalPriceGhs || tldInfo.priceGhs || 160) * 25 + 499 * 15.5).toFixed(2)) : (tldInfo.totalPriceGhs || tldInfo.priceGhs),
+      priceGhs: resolvedPriceGhs,
+      renewalPriceGhs: tldInfo.renewalPriceGhs ?? Number((tldInfo.renewalPrice * 15.5).toFixed(2)),
+      transferPriceGhs: tldInfo.transferPriceGhs ?? Number((tldInfo.transferPrice * 15.5).toFixed(2)),
+      totalPriceGhs: resolvedPriceGhs,
       category: tldInfo.category,
       description: isBrand 
         ? (evalStatus.isOwnedByYou ? 'Managed in your ApexDomain Account' : 'Registered in-house with ApexDomain / Celoxa Group') 

@@ -119,6 +119,15 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
   const [isScanning, setIsScanning] = useState(false);
   const [isVacuuming, setIsVacuuming] = useState(false);
   const [repairSuccessMsg, setRepairSuccessMsg] = useState<string | null>(null);
+  const [hubNotice, setHubNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmEmergencyRollback, setConfirmEmergencyRollback] = useState(false);
+  const [pendingRestoreSnapId, setPendingRestoreSnapId] = useState<string | null>(null);
+  const [pendingDeleteSnapId, setPendingDeleteSnapId] = useState<string | null>(null);
+
+  const showHubNotice = (type: 'success' | 'error', text: string) => {
+    setHubNotice({ type, text });
+    setTimeout(() => setHubNotice((prev) => (prev?.text === text ? null : prev)), 5000);
+  };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -224,7 +233,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
       }
     } catch (e: any) {
       console.error(e);
-      alert('Error generating backup: ' + e.message);
+      showHubNotice('error', 'Error generating backup: ' + e.message);
     } finally {
       setIsExporting(false);
     }
@@ -262,7 +271,12 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
   // Rollback to last safety snapshot
   const handleEmergencyRollback = () => {
     if (!lastSafetySnapshotId) return;
-    if (!window.confirm('Are you sure you want to perform an Emergency Rollback to the pre-restore state?')) return;
+    if (!confirmEmergencyRollback) {
+      setConfirmEmergencyRollback(true);
+      setTimeout(() => setConfirmEmergencyRollback(false), 5000);
+      return;
+    }
+    setConfirmEmergencyRollback(false);
 
     try {
       databaseBackupService.restoreSnapshotById(lastSafetySnapshotId);
@@ -270,7 +284,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
       setLastSafetySnapshotId(null);
       setSnapshots(databaseBackupService.getSnapshots());
     } catch (e: any) {
-      alert('Rollback failed: ' + e.message);
+      showHubNotice('error', 'Rollback failed: ' + e.message);
     }
   };
 
@@ -279,7 +293,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
     e.preventDefault();
     if (!newSnapshotName.trim()) return;
 
-    const snap = databaseBackupService.createSafetySnapshot(
+    databaseBackupService.createSafetySnapshot(
       newSnapshotName.trim(),
       newSnapshotDesc.trim() || 'Manual administrator snapshot checkpoint',
       'manual'
@@ -287,19 +301,25 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
     setSnapshots(databaseBackupService.getSnapshots());
     setNewSnapshotName('');
     setNewSnapshotDesc('');
+    showHubNotice('success', 'Point-in-time snapshot created.');
   };
 
   // Restore Snapshot
   const handleRestoreSnapshot = (id: string) => {
-    if (!window.confirm('Restore this point-in-time snapshot? Current state will be backed up automatically before rollback.')) return;
+    if (pendingRestoreSnapId !== id) {
+      setPendingRestoreSnapId(id);
+      setTimeout(() => setPendingRestoreSnapId((p) => (p === id ? null : p)), 5000);
+      return;
+    }
+    setPendingRestoreSnapId(null);
     setSnapshotLoadingId(id);
     try {
       databaseBackupService.restoreSnapshotById(id);
       setSnapshots(databaseBackupService.getSnapshots());
       setIntegrityResult(databaseBackupService.runRelationalIntegrityCheck());
-      alert('Snapshot restored successfully!');
+      showHubNotice('success', 'Snapshot restored successfully!');
     } catch (e: any) {
-      alert('Failed to restore snapshot: ' + e.message);
+      showHubNotice('error', 'Failed to restore snapshot: ' + e.message);
     } finally {
       setSnapshotLoadingId(null);
     }
@@ -307,9 +327,15 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
 
   // Delete Snapshot
   const handleDeleteSnapshot = (id: string) => {
-    if (!window.confirm('Delete this point-in-time snapshot permanently?')) return;
+    if (pendingDeleteSnapId !== id) {
+      setPendingDeleteSnapId(id);
+      setTimeout(() => setPendingDeleteSnapId((p) => (p === id ? null : p)), 5000);
+      return;
+    }
+    setPendingDeleteSnapId(null);
     databaseBackupService.deleteSnapshot(id);
     setSnapshots(databaseBackupService.getSnapshots());
+    showHubNotice('success', 'Snapshot permanently deleted.');
   };
 
   // Run Integrity Scan
@@ -335,7 +361,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
     setIsVacuuming(true);
     setTimeout(() => {
       const res = databaseBackupService.vacuumAndCompactDatabase();
-      alert(res.message);
+      showHubNotice('success', res.message);
       setIsVacuuming(false);
     }, 500);
   };
@@ -405,6 +431,20 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
           )}
         </div>
       </div>
+
+      {hubNotice && (
+        <div className={`mx-6 mt-4 p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+          hubNotice.type === 'success'
+            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+            : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+        }`}>
+          <div className="flex items-center gap-2">
+            {hubNotice.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            <span>{hubNotice.text}</span>
+          </div>
+          <button onClick={() => setHubNotice(null)} className="px-2 hover:text-white">✕</button>
+        </div>
+      )}
 
       {/* NAVIGATION TABS */}
       <div className="flex items-center gap-2 px-6 pt-4 border-b border-slate-800/80 bg-slate-950 overflow-x-auto">
@@ -707,7 +747,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
                       const name = `Manual Checkpoint (${new Date().toLocaleTimeString()})`;
                       databaseBackupService.createSafetySnapshot(name, 'Quick administrator safety checkpoint', 'manual');
                       setSnapshots(databaseBackupService.getSnapshots());
-                      alert('Snapshot created successfully!');
+                      showHubNotice('success', 'Snapshot created successfully!');
                     }}
                     className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-amber-600/20 transition-all"
                   >
@@ -733,10 +773,12 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
                 {lastSafetySnapshotId && (
                   <button
                     onClick={handleEmergencyRollback}
-                    className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-black rounded-lg shadow flex items-center gap-1.5"
+                    className={`px-3 py-1 text-white text-[11px] font-black rounded-lg shadow flex items-center gap-1.5 ${
+                      confirmEmergencyRollback ? 'bg-rose-600 hover:bg-rose-500' : 'bg-amber-600 hover:bg-amber-500'
+                    }`}
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Emergency Rollback</span>
+                    <span>{confirmEmergencyRollback ? 'Confirm Rollback?' : 'Emergency Rollback'}</span>
                   </button>
                 )}
               </div>
@@ -1094,22 +1136,30 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
                         <button
                           onClick={() => handleRestoreSnapshot(snap.id)}
                           disabled={snapshotLoadingId === snap.id}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-xl shadow flex items-center gap-1.5 transition-all disabled:opacity-50"
+                          className={`px-3 py-1.5 text-white text-xs font-extrabold rounded-xl shadow flex items-center gap-1.5 transition-all disabled:opacity-50 ${
+                            pendingRestoreSnapId === snap.id
+                              ? 'bg-amber-600 hover:bg-amber-500'
+                              : 'bg-emerald-600 hover:bg-emerald-500'
+                          }`}
                         >
                           {snapshotLoadingId === snap.id ? (
                             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                           ) : (
                             <RotateCcw className="w-3.5 h-3.5" />
                           )}
-                          <span>Rollback</span>
+                          <span>{pendingRestoreSnapId === snap.id ? 'Confirm?' : 'Rollback'}</span>
                         </button>
 
                         <button
                           onClick={() => handleDeleteSnapshot(snap.id)}
-                          className="p-1.5 hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 rounded-xl transition-all"
+                          className={`p-1.5 rounded-xl font-bold text-xs transition-all ${
+                            pendingDeleteSnapId === snap.id
+                              ? 'bg-rose-600 text-white px-2.5'
+                              : 'hover:bg-rose-500/20 text-slate-500 hover:text-rose-400'
+                          }`}
                           title="Delete Snapshot"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {pendingDeleteSnapId === snap.id ? 'Confirm?' : <Trash2 className="w-4 h-4" />}
                         </button>
                       </div>
                     </div>
@@ -1616,7 +1666,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
                 onClick={() => {
                   databaseBackupService.saveScheduleConfig(scheduleConfig);
                   setShowScheduleModal(false);
-                  alert('Backup schedule policy saved!');
+                  showHubNotice('success', 'Backup schedule policy saved!');
                 }}
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black rounded-xl shadow-lg shadow-indigo-600/30"
               >

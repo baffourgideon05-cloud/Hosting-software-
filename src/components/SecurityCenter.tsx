@@ -122,14 +122,20 @@ export const SecurityCenter: React.FC<SecurityCenterProps> = ({ user: initialUse
     }
   };
 
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+
   // Log Out All Other Sessions
   const handleRevokeAllOtherSessions = () => {
     if (!currentUser) return;
-    if (confirm('Are you sure you want to log out all other active web sessions across all devices?')) {
-      systemDatabase.revokeAllOtherSessions(currentUser.id);
-      refreshData();
-      if (onSecurityUpdate) onSecurityUpdate();
+    if (!confirmRevokeAll) {
+      setConfirmRevokeAll(true);
+      setTimeout(() => setConfirmRevokeAll(false), 4000);
+      return;
     }
+    setConfirmRevokeAll(false);
+    systemDatabase.revokeAllOtherSessions(currentUser.id);
+    refreshData();
+    if (onSecurityUpdate) onSecurityUpdate();
   };
 
   // Revoke Specific Session
@@ -324,9 +330,14 @@ export const SecurityCenter: React.FC<SecurityCenterProps> = ({ user: initialUse
                 <button
                   type="button"
                   onClick={handleRevokeAllOtherSessions}
-                  className="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all"
+                  className={`px-3 py-1.5 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all border ${
+                    confirmRevokeAll
+                      ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                      : 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border-rose-500/30'
+                  }`}
                 >
-                  <LogOut className="w-3.5 h-3.5" /> Log Out All Other Sessions
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{confirmRevokeAll ? 'Confirm Log Out All' : 'Log Out All Other Sessions'}</span>
                 </button>
               )}
             </div>

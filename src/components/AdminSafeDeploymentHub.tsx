@@ -24,6 +24,7 @@ export const AdminSafeDeploymentHub: React.FC = () => {
   const [newCommit, setNewCommit] = useState<string>('f7b2c91');
   const [changelogInput, setChangelogInput] = useState<string>('Edge WAF rate-limiting tune, safe migration validation');
   const [toast, setToast] = useState<string | null>(null);
+  const [pendingRollbackId, setPendingRollbackId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -77,7 +78,13 @@ export const AdminSafeDeploymentHub: React.FC = () => {
   };
 
   const handleRollback = async (deploymentId: string) => {
-    if (!confirm('Initiate safe rollback? Application code will revert while preserving customer database state.')) return;
+    if (pendingRollbackId !== deploymentId) {
+      setPendingRollbackId(deploymentId);
+      showToast('Click Rollback again within 5 seconds to confirm safe rollback.');
+      setTimeout(() => setPendingRollbackId((p) => (p === deploymentId ? null : p)), 5000);
+      return;
+    }
+    setPendingRollbackId(null);
     try {
       const res = await fetch('/api/security/deployments/rollback', {
         method: 'POST',

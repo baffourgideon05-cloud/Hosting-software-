@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { secretManager } from './secretManager.js';
+import { paystackService } from '../paymentService.js';
 import { registerDomainInHouse } from '../domainService.js';
 import { iamStore } from '../iamStore.js';
 import { sendOrderReceiptEmail } from '../emailService.js';
@@ -30,6 +31,7 @@ export interface PaymentFulfillmentRecord {
   hostingProvisioned?: string;
   invoiceMarkedPaid?: string;
   duplicateAttemptsBlocked: number;
+  purpose?: 'wallet' | 'order';
   auditTrail: string[];
 }
 
@@ -102,7 +104,7 @@ class PaymentSecurityService {
    */
   public verifyWebhookSignature(rawBody: string, signature?: string): boolean {
     if (!rawBody || !signature) return false;
-    const secretKey = secretManager.getSecret('PAYSTACK_SECRET_KEY') || process.env.PAYSTACK_SECRET_KEY || '';
+    const secretKey = paystackService.getActiveSecretKey() || secretManager.getSecret('PAYSTACK_SECRET_KEY') || process.env.PAYSTACK_SECRET_KEY || '';
     if (!secretKey) return false;
 
     try {
@@ -184,7 +186,7 @@ class PaymentSecurityService {
     }
 
     try {
-      const secretKey = secretManager.getSecret('PAYSTACK_SECRET_KEY') || process.env.PAYSTACK_SECRET_KEY || '';
+      const secretKey = paystackService.getActiveSecretKey() || secretManager.getSecret('PAYSTACK_SECRET_KEY') || process.env.PAYSTACK_SECRET_KEY || '';
       if (!secretKey) {
         throw new Error('Server Paystack Secret Key is unconfigured.');
       }
@@ -251,10 +253,11 @@ class PaymentSecurityService {
         };
       }
 
-      // 7. Execute Idempotent Order Fulfillment (Domain Registration, Hosting, Invoice)
+      // 7. Execute Idempotent Order Fulfillment (Domain Registration, Hosting, Invoice, Prepaid Wallet)
       let domainRegResult: string | undefined;
       let hostingResult: string | undefined;
       let invoiceResult: string | undefined;
+      let walletResult: string | undefined;
 
       for (const item of items) {
         if (item.type === 'domain' && item.domainName) {
@@ -287,6 +290,10 @@ class PaymentSecurityService {
         if (item.type === 'invoice' && item.invoiceId) {
           invoiceResult = `Invoice #${item.invoiceId} marked PAID in financial ledger.`;
         }
+
+        if (item.type === 'wallet') {
+          walletResult = `Prepaid wallet credited with ${paidCurrency} ${paidUnits.toFixed(2)} for future domain & hosting purchases.`;
+        }
       }
 
       // 8. Construct & Store Completed Record
@@ -302,9 +309,10 @@ class PaymentSecurityService {
         verificationSource,
         verifiedAt: new Date().toISOString(),
         channel: txData.channel || 'card/momo',
+        purpose: items.some((i) => i.type === 'wallet') || orderId.startsWith('WAL') ? 'wallet' : 'order',
         domainRegistered: domainRegResult,
         hostingProvisioned: hostingResult,
-        invoiceMarkedPaid: invoiceResult,
+        invoiceMarkedPaid: invoiceResult || walletResult,
         duplicateAttemptsBlocked: 0,
         auditTrail: [
           `[${new Date().toISOString()}] Server queried Paystack API for ${reference}. Gateway status: SUCCESS.`,

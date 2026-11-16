@@ -38,7 +38,8 @@ import {
   TicketStatus,
   TicketWaitingFor,
   ClientNameserverRequest,
-  RegistrarProviderType
+  RegistrarProviderType,
+  WalletTransaction
 } from '../types';
 import { DEFAULT_SYSTEM_SETTINGS } from '../data/defaultSystemSettings';
 import { DEFAULT_PAYMENT_SETTINGS, INITIAL_PAYMENT_SUBMISSIONS } from '../data/paymentSettings';
@@ -222,6 +223,7 @@ export interface SystemDatabaseState {
   cannedResponses: CannedResponseTemplate[];
   slaRules: SlaRule[];
   purchasedDomainsLedger: PurchasedDomainRecord[];
+  walletTransactions?: WalletTransaction[];
 }
 
 const STORAGE_KEY = 'CELOXA_SYSTEM_DATABASE_V1';
@@ -242,8 +244,8 @@ const DEFAULT_USERS: SystemUser[] = [
     phone: '+233 (0) 24 123 4567',
     country: 'Ghana',
     avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=Gideon%20Baffour',
-    walletBalanceGhs: 25000.00,
-    walletBalanceUsd: 1850.00,
+    walletBalanceGhs: 0.00,
+    walletBalanceUsd: 0.00,
     twoFactorEnabled: false,
     permissions: DEFAULT_SUPER_ADMIN_PERMISSIONS,
     createdAt: '2025-01-01 00:00:00',
@@ -346,6 +348,7 @@ const INITIAL_DB_STATE: SystemDatabaseState = {
   cannedResponses: DEFAULT_CANNED_RESPONSES,
   slaRules: DEFAULT_SLA_RULES,
   purchasedDomainsLedger: [],
+  walletTransactions: [],
 };
 
 type DatabaseChangeListener = (state: SystemDatabaseState) => void;
@@ -390,9 +393,12 @@ class SystemDatabaseEngine {
           paystack: {
             ...DEFAULT_PAYMENT_SETTINGS.paystack,
             ...(parsed.paymentSettings?.paystack || {}),
-            publicKey: (parsed.paymentSettings?.paystack?.publicKey?.includes('apexdomain_ghana') || !parsed.paymentSettings?.paystack?.publicKey)
-              ? DEFAULT_PAYMENT_SETTINGS.paystack.publicKey
-              : parsed.paymentSettings.paystack.publicKey,
+            publicKey: (() => {
+              const rawKey = (parsed.paymentSettings?.paystack?.publicKey || '').replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s]/g, '').trim();
+              return (rawKey.includes('apexdomain_ghana') || !rawKey)
+                ? DEFAULT_PAYMENT_SETTINGS.paystack.publicKey
+                : rawKey;
+            })(),
             environment: parsed.paymentSettings?.paystack?.publicKey?.includes('apexdomain_ghana')
               ? 'live'
               : (parsed.paymentSettings?.paystack?.environment || 'live'),
@@ -405,6 +411,7 @@ class SystemDatabaseEngine {
             ...(parsed.paymentSettings?.customPayment || {}),
           },
         },
+        walletTransactions: Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [],
         paymentSubmissions: (parsed.paymentSubmissions && parsed.paymentSubmissions.length > 0) ? parsed.paymentSubmissions : INITIAL_PAYMENT_SUBMISSIONS,
         clientNameserverRequests: (parsed.clientNameserverRequests && parsed.clientNameserverRequests.length > 0) ? parsed.clientNameserverRequests : DEFAULT_CLIENT_NAMESERVER_REQUESTS,
         hostingCategories: (parsed.hostingCategories && parsed.hostingCategories.length > 0) ? parsed.hostingCategories : INITIAL_HOSTING_CATEGORIES,
@@ -426,10 +433,11 @@ class SystemDatabaseEngine {
           TLD_CATALOG.forEach((catTld) => {
             tldMap.set(catTld.tld.toLowerCase(), { ...catTld });
           });
-          // Preserve any custom admin-added TLDs
+          // Preserve any custom admin-added non-.gh TLDs
           rawTlds.forEach((t) => {
-            if (!tldMap.has(t.tld.toLowerCase())) {
-              tldMap.set(t.tld.toLowerCase(), t);
+            const low = (t?.tld || '').toLowerCase();
+            if (low && !low.endsWith('.gh') && !tldMap.has(low)) {
+              tldMap.set(low, t);
             }
           });
           return Array.from(tldMap.values());
@@ -456,6 +464,7 @@ class SystemDatabaseEngine {
         })(),
         users: (() => {
           const rawUsers: SystemUser[] = (parsed.users && Array.isArray(parsed.users) && parsed.users.length > 0) ? parsed.users : DEFAULT_USERS;
+          const rawTxs: WalletTransaction[] = Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [];
           const sanitized = rawUsers.filter(u => 
             !u.email.includes('admin@celoxaghana.online') && 
             !u.email.includes('ops@celoxaghana.online') && 
@@ -484,18 +493,68 @@ class SystemDatabaseEngine {
           } else {
             sanitized.unshift(DEFAULT_USERS[0]);
           }
-          return sanitized;
+          // Reconcile every user's wallet balance strictly from verified completed transactions (zero until verified payment)
+          return sanitized.map((u) => {
+            const uEmail = (u.email || '').toLowerCase().trim();
+            const userTxs = rawTxs.filter(
+              (tx) =>
+                (tx.userId === u.id || (uEmail && tx.userEmail?.toLowerCase().trim() === uEmail)) &&
+                (tx.status || 'completed') === 'completed'
+            );
+            let netGhs = 0;
+            let netUsd = 0;
+            for (const tx of userTxs) {
+              const ghsVal = Number(tx.amountGhs ?? tx.amount ?? 0);
+              const usdVal = Number(tx.amountUsd ?? Number((ghsVal / 15.5).toFixed(2)));
+              if (tx.type === 'debit') {
+                netGhs -= ghsVal;
+                netUsd -= usdVal;
+              } else {
+                netGhs += ghsVal;
+                netUsd += usdVal;
+              }
+            }
+            return {
+              ...u,
+              walletBalanceGhs: Number(Math.max(0, netGhs).toFixed(2)),
+              walletBalanceUsd: Number(Math.max(0, netUsd).toFixed(2)),
+            };
+          });
         })(),
         currentUser: (() => {
           const curr = parsed.currentUser || null;
-          if (curr && (
+          if (!curr || (
             curr.email?.includes('admin@celoxaghana.online') || 
             curr.email?.includes('ops@celoxaghana.online') || 
             curr.email?.includes('ziziexpressonline@gmail.com')
           )) {
             return null;
           }
-          return curr;
+          const currTxs: WalletTransaction[] = Array.isArray(parsed.walletTransactions) ? parsed.walletTransactions : [];
+          const cEmail = (curr.email || '').toLowerCase().trim();
+          const matchedTxs = currTxs.filter(
+            (tx) =>
+              (tx.userId === curr.id || (cEmail && tx.userEmail?.toLowerCase().trim() === cEmail)) &&
+              (tx.status || 'completed') === 'completed'
+          );
+          let netGhs = 0;
+          let netUsd = 0;
+          for (const tx of matchedTxs) {
+            const ghsVal = Number(tx.amountGhs ?? tx.amount ?? 0);
+            const usdVal = Number(tx.amountUsd ?? Number((ghsVal / 15.5).toFixed(2)));
+            if (tx.type === 'debit') {
+              netGhs -= ghsVal;
+              netUsd -= usdVal;
+            } else {
+              netGhs += ghsVal;
+              netUsd += usdVal;
+            }
+          }
+          return {
+            ...curr,
+            walletBalanceGhs: Number(Math.max(0, netGhs).toFixed(2)),
+            walletBalanceUsd: Number(Math.max(0, netUsd).toFixed(2)),
+          };
         })(),
         loginActivity: (() => {
           const rawAct = parsed.loginActivity && Array.isArray(parsed.loginActivity) ? parsed.loginActivity : DEFAULT_LOGIN_ACTIVITY;
@@ -1111,6 +1170,16 @@ class SystemDatabaseEngine {
       activeSessions: [newSession, ...(this.state.activeSessions || []).map(s => s.userId === found.id ? { ...s, isCurrent: false } : s)],
     }, 'USER_LOGIN', updatedUser.email, `Authenticated as ${found.role.toUpperCase()} -> Routed to ${targetPortal.toUpperCase()}`);
 
+    // Sync Express HTTP-only session cookie so privileged backend API routes authenticate seamlessly
+    if (typeof fetch !== 'undefined') {
+      fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: updatedUser.email, password }),
+      }).catch(() => {});
+    }
+
     return { success: true, user: updatedUser, targetPortal };
   }
 
@@ -1147,8 +1216,8 @@ class SystemDatabaseEngine {
       phone: userData.phone || '',
       companyName: userData.companyName || '',
       country: userData.country || 'Ghana',
-      walletBalanceGhs: 100.00,
-      walletBalanceUsd: 10.00,
+      walletBalanceGhs: 0.00,
+      walletBalanceUsd: 0.00,
       twoFactorEnabled: false,
       permissions: DEFAULT_CLIENT_PERMISSIONS,
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -1559,7 +1628,7 @@ class SystemDatabaseEngine {
       companyName: 'Celoxa Technologies Ltd',
       phone: '+233 266842517',
       country: 'Ghana',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop',
+      avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(invite.fullName)}`,
       walletBalanceGhs: 0.00,
       walletBalanceUsd: 0.00,
       twoFactorEnabled: true,
@@ -1747,9 +1816,9 @@ class SystemDatabaseEngine {
       companyName: userData.companyName || '',
       phone: userData.phone || '',
       country: userData.country || 'Ghana',
-      avatarUrl: userData.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop',
-      walletBalanceGhs: userData.walletBalanceGhs ?? 0.00,
-      walletBalanceUsd: userData.walletBalanceUsd ?? 0.00,
+      avatarUrl: userData.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userData.fullName || cleanEmail)}`,
+      walletBalanceGhs: 0.00,
+      walletBalanceUsd: 0.00,
       twoFactorEnabled: userData.twoFactorEnabled ?? false,
       permissions: userData.permissions || DEFAULT_CLIENT_PERMISSIONS,
       createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -1869,8 +1938,8 @@ class SystemDatabaseEngine {
         phone: '+233 (0) 24 000 0000',
         country: 'Ghana',
         avatarUrl: googleProfile.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleProfile.fullName)}`,
-        walletBalanceGhs: (isAdminEmail && isOAuthVerified) ? 25000.00 : 0.00,
-        walletBalanceUsd: (isAdminEmail && isOAuthVerified) ? 1850.00 : 0.00,
+        walletBalanceGhs: 0.00,
+        walletBalanceUsd: 0.00,
         twoFactorEnabled: false,
         permissions: (isAdminEmail && isOAuthVerified) ? DEFAULT_SUPER_ADMIN_PERMISSIONS : DEFAULT_CLIENT_PERMISSIONS,
         createdAt: now,
@@ -1961,13 +2030,39 @@ class SystemDatabaseEngine {
     }, 'UPDATE_USER_PROFILE', userId, 'Account profile details updated');
   }
 
-  public topUpUserWallet(userId: string, amountGhs: number, amountUsd: number): void {
+  public topUpUserWallet(
+    userId: string,
+    amountGhs: number,
+    amountUsd: number,
+    meta?: {
+      paymentChannel?: string;
+      reference?: string;
+      cityOrBranch?: string;
+      note?: string;
+      description?: string;
+      approvedBy?: string;
+    }
+  ): void {
+    const cleanGhs = Number((Number(amountGhs) || 0).toFixed(2));
+    const cleanUsd = Number((Number(amountUsd) || Number((cleanGhs / 15.5).toFixed(2))).toFixed(2));
+    if (cleanGhs <= 0) return;
+
+    const existingTxs = this.state.walletTransactions || [];
+    const cleanRef = meta?.reference?.trim();
+    if (cleanRef && existingTxs.some((t) => t.reference === cleanRef && t.type === 'credit' && (t.status || 'completed') === 'completed')) {
+      return;
+    }
+
+    const targetUser = (this.state.users || DEFAULT_USERS).find((u) => u.id === userId);
+    const newGhsBalance = Number((((targetUser?.walletBalanceGhs || 0) + cleanGhs)).toFixed(2));
+    const newUsdBalance = Number((((targetUser?.walletBalanceUsd || 0) + cleanUsd)).toFixed(2));
+
     const updatedUsers = (this.state.users || DEFAULT_USERS).map((u) => {
       if (u.id === userId) {
         return {
           ...u,
-          walletBalanceGhs: u.walletBalanceGhs + amountGhs,
-          walletBalanceUsd: u.walletBalanceUsd + amountUsd,
+          walletBalanceGhs: Number((((u.walletBalanceGhs || 0) + cleanGhs)).toFixed(2)),
+          walletBalanceUsd: Number((((u.walletBalanceUsd || 0) + cleanUsd)).toFixed(2)),
         };
       }
       return u;
@@ -1978,19 +2073,100 @@ class SystemDatabaseEngine {
     if (isCurrent && updatedCurrent) {
       updatedCurrent = {
         ...updatedCurrent,
-        walletBalanceGhs: updatedCurrent.walletBalanceGhs + amountGhs,
-        walletBalanceUsd: updatedCurrent.walletBalanceUsd + amountUsd,
+        walletBalanceGhs: Number((((updatedCurrent.walletBalanceGhs || 0) + cleanGhs)).toFixed(2)),
+        walletBalanceUsd: Number((((updatedCurrent.walletBalanceUsd || 0) + cleanUsd)).toFixed(2)),
       };
     }
+
+    const nowIso = new Date().toISOString();
+    const txRecord: WalletTransaction = {
+      id: `wtx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId,
+      userEmail: targetUser?.email,
+      userName: targetUser?.fullName,
+      type: 'credit',
+      amount: cleanGhs,
+      amountGhs: cleanGhs,
+      amountUsd: cleanUsd,
+      currency: 'GHS',
+      description:
+        meta?.description ||
+        `Prepaid Wallet Deposit (${meta?.paymentChannel || 'Paystack'}${meta?.cityOrBranch ? ` • ${meta.cityOrBranch}` : ''})`,
+      reference: cleanRef || `WAL-${Date.now().toString().slice(-8)}`,
+      date: nowIso,
+      balanceAfter: newGhsBalance,
+      status: 'completed',
+      paymentChannel: meta?.paymentChannel || 'Paystack',
+      cityOrBranch: meta?.cityOrBranch,
+      note: meta?.note,
+      approvedBy: meta?.approvedBy,
+      approvedAt: meta?.approvedBy ? nowIso : undefined,
+    };
 
     this.commit({
       ...this.state,
       users: updatedUsers,
       currentUser: updatedCurrent,
-    }, 'WALLET_TOPUP', userId, `Added GH₵${amountGhs} / $${amountUsd} to wallet`);
+      walletTransactions: [txRecord, ...existingTxs].slice(0, 500),
+    }, 'WALLET_TOPUP', targetUser?.email || userId, `Credited GH₵ ${cleanGhs.toFixed(2)} ($${cleanUsd.toFixed(2)}) via ${meta?.paymentChannel || 'Paystack'}`);
   }
 
-  public deductUserWallet(userId: string, amountGhs: number, amountUsd: number): boolean {
+  public reconcileServerVerifiedWalletDeposits(
+    userId: string,
+    email: string,
+    serverRecords: Array<{ reference: string; paidAmount: number; currency: string; channel?: string; verifiedAt?: string; orderId?: string }>
+  ): number {
+    if (!Array.isArray(serverRecords) || serverRecords.length === 0) return 0;
+    const cleanEmail = (email || '').toLowerCase().trim();
+    const targetUser = (this.state.users || DEFAULT_USERS).find(
+      (u) => u.id === userId || (cleanEmail && u.email.toLowerCase().trim() === cleanEmail)
+    );
+    if (!targetUser) return 0;
+
+    const existingTxs = this.state.walletTransactions || [];
+    let addedCount = 0;
+
+    for (const rec of serverRecords) {
+      const ref = String(rec.reference || '').trim();
+      if (!ref) continue;
+      if (existingTxs.some((t) => t.reference === ref && t.type === 'credit' && (t.status || 'completed') === 'completed')) {
+        continue;
+      }
+      const paidCurr = String(rec.currency || 'GHS').toUpperCase();
+      const rawPaid = Number(rec.paidAmount || 0);
+      if (rawPaid <= 0) continue;
+
+      const amountGhs =
+        paidCurr === 'GHS'
+          ? Number(rawPaid.toFixed(2))
+          : paidCurr === 'USD'
+          ? Number((rawPaid * 15.5).toFixed(2))
+          : Number(((rawPaid / 1450) * 15.5).toFixed(2));
+      const amountUsd = Number((amountGhs / 15.5).toFixed(2));
+
+      this.topUpUserWallet(targetUser.id, amountGhs, amountUsd, {
+        paymentChannel: `Paystack (${rec.channel || 'Verified'})`,
+        reference: ref,
+        description: `Verified Paystack Wallet Deposit (${rec.orderId || ref})`,
+        approvedBy: 'Paystack Server Verification',
+      });
+      addedCount += 1;
+    }
+
+    return addedCount;
+  }
+
+  public deductUserWallet(
+    userId: string,
+    amountGhs: number,
+    amountUsd: number,
+    meta?: {
+      paymentChannel?: string;
+      reference?: string;
+      note?: string;
+      description?: string;
+    }
+  ): boolean {
     const user = (this.state.users || DEFAULT_USERS).find((u) => u.id === userId);
     if (!user) return false;
     const currentGhs = user.walletBalanceGhs || 0;
@@ -2003,15 +2179,15 @@ class SystemDatabaseEngine {
       return false;
     }
 
-    const newGhs = Math.max(0, currentGhs - amountGhs);
-    const newUsd = Math.max(0, currentUsd - amountUsd);
+    const newGhs = Number(Math.max(0, currentGhs - amountGhs).toFixed(2));
+    const newUsd = Number(Math.max(0, currentUsd - amountUsd).toFixed(2));
 
     const updatedUsers = (this.state.users || DEFAULT_USERS).map((u) => {
       if (u.id === userId) {
         return {
           ...u,
-          walletBalanceGhs: Number(newGhs.toFixed(2)),
-          walletBalanceUsd: Number(newUsd.toFixed(2)),
+          walletBalanceGhs: newGhs,
+          walletBalanceUsd: newUsd,
         };
       }
       return u;
@@ -2022,17 +2198,185 @@ class SystemDatabaseEngine {
     if (isCurrent && updatedCurrent) {
       updatedCurrent = {
         ...updatedCurrent,
-        walletBalanceGhs: Number(newGhs.toFixed(2)),
-        walletBalanceUsd: Number(newUsd.toFixed(2)),
+        walletBalanceGhs: newGhs,
+        walletBalanceUsd: newUsd,
       };
     }
+
+    const txRecord: WalletTransaction = {
+      id: `wtx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId,
+      userEmail: user.email,
+      userName: user.fullName,
+      type: 'debit',
+      amount: Number(amountGhs.toFixed(2)),
+      amountGhs: Number(amountGhs.toFixed(2)),
+      amountUsd: Number(amountUsd.toFixed(2)),
+      currency: 'GHS',
+      description: meta?.description || 'Package / Service Checkout via Prepaid Wallet',
+      reference: meta?.reference || `WDEB-${Date.now().toString().slice(-8)}`,
+      date: new Date().toISOString(),
+      balanceAfter: newGhs,
+      status: 'completed',
+      paymentChannel: meta?.paymentChannel || 'Wallet Checkout',
+      note: meta?.note,
+    };
+
+    const existingTxs = this.state.walletTransactions || [];
 
     this.commit({
       ...this.state,
       users: updatedUsers,
       currentUser: updatedCurrent,
-    }, 'WALLET_PAYMENT', userId, `Paid GH₵${amountGhs.toFixed(2)} / $${amountUsd.toFixed(2)} using account wallet`);
+      walletTransactions: [txRecord, ...existingTxs].slice(0, 500),
+    }, 'WALLET_PAYMENT', user.email || userId, `Paid GH₵${amountGhs.toFixed(2)} / $${amountUsd.toFixed(2)} using account wallet`);
     return true;
+  }
+
+  public getWalletTransactionsForUser(userId: string, email?: string): WalletTransaction[] {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    return (this.state.walletTransactions || []).filter(
+      (tx) =>
+        tx.userId === userId ||
+        (cleanEmail && tx.userEmail && tx.userEmail.toLowerCase().trim() === cleanEmail)
+    );
+  }
+
+  public getAllWalletTransactions(): WalletTransaction[] {
+    return this.state.walletTransactions || [];
+  }
+
+  public submitOfflineWalletDeposit(params: {
+    userId: string;
+    userEmail: string;
+    userName: string;
+    amountGhs: number;
+    paymentChannel: string;
+    cityOrBranch?: string;
+    reference?: string;
+    note?: string;
+  }): WalletTransaction {
+    const cleanGhs = Number((Number(params.amountGhs) || 0).toFixed(2));
+    const cleanUsd = Number((cleanGhs / 15.5).toFixed(2));
+    const user = (this.state.users || DEFAULT_USERS).find(
+      (u) => u.id === params.userId || u.email.toLowerCase() === params.userEmail.toLowerCase().trim()
+    );
+    const currentGhs = user?.walletBalanceGhs || 0;
+
+    const txRecord: WalletTransaction = {
+      id: `wtx-off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: user?.id || params.userId,
+      userEmail: params.userEmail.trim().toLowerCase(),
+      userName: params.userName,
+      type: 'credit',
+      amount: cleanGhs,
+      amountGhs: cleanGhs,
+      amountUsd: cleanUsd,
+      currency: 'GHS',
+      description: `Bulk / In-Person Deposit (${params.paymentChannel}${params.cityOrBranch ? ` • ${params.cityOrBranch}` : ''})`,
+      reference: (params.reference || `INP-${Date.now().toString().slice(-6)}`).trim(),
+      date: new Date().toISOString(),
+      balanceAfter: currentGhs,
+      status: 'pending_approval',
+      paymentChannel: params.paymentChannel || 'In-Person Cash',
+      cityOrBranch: params.cityOrBranch?.trim() || 'Accra',
+      note: params.note?.trim(),
+    };
+
+    const existingTxs = this.state.walletTransactions || [];
+
+    this.commit({
+      ...this.state,
+      walletTransactions: [txRecord, ...existingTxs].slice(0, 500),
+    }, 'OFFLINE_WALLET_DEPOSIT_SUBMITTED', params.userEmail, `Submitted ${params.paymentChannel} bulk deposit of GH₵ ${cleanGhs.toFixed(2)} (${txRecord.cityOrBranch})`);
+
+    return txRecord;
+  }
+
+  public approveWalletDeposit(txId: string, approvedBy: string): { success: boolean; transaction?: WalletTransaction; error?: string } {
+    const txs = this.state.walletTransactions || [];
+    const target = txs.find((t) => t.id === txId);
+    if (!target) {
+      return { success: false, error: 'Wallet deposit request not found.' };
+    }
+    if (target.status === 'completed') {
+      return { success: false, error: 'This deposit has already been approved and credited.' };
+    }
+
+    const amountGhs = Number((target.amountGhs ?? target.amount ?? 0).toFixed(2));
+    const amountUsd = Number((target.amountUsd ?? (amountGhs / 15.5)).toFixed(2));
+    const matchedUser = (this.state.users || DEFAULT_USERS).find(
+      (u) => u.id === target.userId || (target.userEmail && u.email.toLowerCase() === target.userEmail.toLowerCase().trim())
+    );
+
+    if (!matchedUser) {
+      return { success: false, error: `Customer account (${target.userEmail || target.userId}) not found.` };
+    }
+
+    const newGhsBalance = Number(((matchedUser.walletBalanceGhs || 0) + amountGhs).toFixed(2));
+    const newUsdBalance = Number(((matchedUser.walletBalanceUsd || 0) + amountUsd).toFixed(2));
+
+    const updatedUsers = (this.state.users || DEFAULT_USERS).map((u) =>
+      u.id === matchedUser.id
+        ? { ...u, walletBalanceGhs: newGhsBalance, walletBalanceUsd: newUsdBalance }
+        : u
+    );
+
+    const isCurrent = this.state.currentUser?.id === matchedUser.id;
+    const updatedCurrent = isCurrent && this.state.currentUser
+      ? { ...this.state.currentUser, walletBalanceGhs: newGhsBalance, walletBalanceUsd: newUsdBalance }
+      : this.state.currentUser;
+
+    const nowIso = new Date().toISOString();
+    const updatedTx: WalletTransaction = {
+      ...target,
+      userId: matchedUser.id,
+      status: 'completed',
+      balanceAfter: newGhsBalance,
+      approvedBy,
+      approvedAt: nowIso,
+    };
+
+    const updatedTxs = txs.map((t) => (t.id === txId ? updatedTx : t));
+
+    this.commit({
+      ...this.state,
+      users: updatedUsers,
+      currentUser: updatedCurrent,
+      walletTransactions: updatedTxs,
+    }, 'WALLET_DEPOSIT_APPROVED', matchedUser.email, `Approved GH₵ ${amountGhs.toFixed(2)} (${target.paymentChannel || 'In-Person'}) by ${approvedBy}`);
+
+    return { success: true, transaction: updatedTx };
+  }
+
+  public rejectWalletDeposit(txId: string, rejectedBy: string, reason?: string): { success: boolean; error?: string } {
+    const txs = this.state.walletTransactions || [];
+    const target = txs.find((t) => t.id === txId);
+    if (!target) {
+      return { success: false, error: 'Wallet deposit request not found.' };
+    }
+    if (target.status === 'completed') {
+      return { success: false, error: 'Cannot reject an already completed deposit.' };
+    }
+
+    const updatedTxs = txs.map((t) =>
+      t.id === txId
+        ? {
+            ...t,
+            status: 'rejected' as const,
+            note: reason ? `${t.note ? `${t.note} | ` : ''}Rejected: ${reason}` : t.note,
+            approvedBy: rejectedBy,
+            approvedAt: new Date().toISOString(),
+          }
+        : t
+    );
+
+    this.commit({
+      ...this.state,
+      walletTransactions: updatedTxs,
+    }, 'WALLET_DEPOSIT_REJECTED', target.userEmail || target.id, `Rejected deposit ${target.reference} by ${rejectedBy}`);
+
+    return { success: true };
   }
 
   public getUserPermissions(userId: string): ModulePermissions {
@@ -2908,9 +3252,15 @@ class SystemDatabaseEngine {
 
     // Also push to backend server securely
     if (typeof fetch !== 'undefined') {
+      const xsrfMatch = typeof document !== 'undefined' ? document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/) : null;
+      const csrfToken = xsrfMatch ? decodeURIComponent(xsrfMatch[1]) : '';
       fetch('/api/payments/paystack/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+        },
         body: JSON.stringify({
           enabled: newSettings.paystack.enabled,
           environment: newSettings.paystack.environment || (newSettings.paystack.testMode ? 'test' : 'live'),

@@ -42,23 +42,29 @@ import {
   AlertCircle,
   Ban,
   Inbox,
-  Smartphone
+  Smartphone,
+  Map,
+  History,
+  TrendingUp
 } from 'lucide-react';
 import { 
   RegisteredDomain, 
   Currency, 
   Invoice, 
+  ServiceType,
   SupportTicket, 
-  HostingService 
+  HostingService,
+  WalletTransaction
 } from '../types';
 import { systemDatabase } from '../services/systemDatabase';
 import { serviceLifecycleEngine } from '../services/serviceLifecycleEngine';
-import { MOCK_INVOICES, MOCK_HOSTING_SERVICES, MOCK_SUPPORT_TICKETS, DEFAULT_CUSTOMER_WALLET } from '../data/mockCustomerServices';
-import { PaystackCheckoutModal } from './PaystackCheckoutModal';
+import { commerceEngine } from '../services/commerceEngine';
+import { CURRENCY_RATES } from '../utils/domainSearchEngine';
+import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
 import { CustomerSupportDesk } from './support/CustomerSupportDesk';
 import { MyProductsAndServicesView } from './MyProductsAndServicesView';
 import { MyInvoicesView } from './MyInvoicesView';
-import { CpanelDashboardView } from './cpanel/CpanelDashboardView';
+import { cPanelService } from '../services/cPanelService';
 import { ClientInboundTransfersView } from './ClientInboundTransfersView';
 import { DomainTransferModal } from './DomainTransferModal';
 import { SmartDropdown } from './SmartDropdown';
@@ -103,27 +109,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const currentSettings = systemDatabase.getSettings();
 
   // User Profile
+  const numericClientNum = currentDbUser?.id ? (currentDbUser.id.replace(/\D/g, '').slice(-4) || '1001') : '0000';
   const user = currentDbUser ? {
-    id: currentDbUser.id || '512',
-    clientNumber: '512',
-    fullName: currentDbUser.fullName || 'Gideon Baffour',
-    email: currentDbUser.email || 'baffourgideon05@gmail.com',
+    id: currentDbUser.id,
+    clientNumber: numericClientNum,
+    fullName: currentDbUser.fullName || currentDbUser.email.split('@')[0],
+    email: currentDbUser.email,
     role: currentDbUser.role || 'client',
-    address: 'Fuchsia pink ave',
-    city: 'Achimota, Accra, 233',
-    country: 'Ghana',
-    phone: '+233 24 123 4567',
+    address: currentDbUser.companyName || 'Accra Digital Center',
+    city: currentDbUser.country || 'Accra, Ghana',
+    country: currentDbUser.country || 'Ghana',
+    phone: currentDbUser.phone || '+233 266842517',
     accountStatus: currentDbUser.accountStatus || 'active',
   } : {
-    id: '512',
-    clientNumber: '512',
-    fullName: 'Gideon Baffour',
-    email: 'baffourgideon05@gmail.com',
+    id: 'guest',
+    clientNumber: '0000',
+    fullName: 'Guest Client',
+    email: '',
     role: 'client',
-    address: 'Fuchsia pink ave',
-    city: 'Achimota, Accra, 233',
+    address: 'Accra Digital Center',
+    city: 'Accra, Ghana',
     country: 'Ghana',
-    phone: '+233 24 123 4567',
+    phone: '+233 266842517',
     accountStatus: 'active',
   };
 
@@ -131,17 +138,61 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const siteName = currentSettings.general?.siteName || 'Celoxa Ghana';
 
   // State Management
-  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'cpanel' | 'transfers' | 'security' | 'notifications'>(
+  const [activeSubView, setActiveSubView] = useState<'dashboard' | 'services' | 'invoices' | 'transfers' | 'security' | 'notifications'>(
     initialTab === 'services' || initialTab === 'invoices' || initialTab === 'transfers' || initialTab === 'security' ? initialTab : 'dashboard'
   );
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
-  const [selectedCpanelService, setSelectedCpanelService] = useState<HostingService | null>(null);
+  const [launchingSsoKey, setLaunchingSsoKey] = useState<string | null>(null);
+  const [ssoLaunchBanner, setSsoLaunchBanner] = useState<{
+    type: 'success' | 'error';
+    title: string;
+    message: string;
+    ssoUrl?: string;
+    actionLabel?: string;
+  } | null>(null);
   const [activeMenuDropdown, setActiveMenuDropdown] = useState<string | null>(null);
   const [showOverdueAlert, setShowOverdueAlert] = useState(true);
   const [domainSearchInput, setDomainSearchInput] = useState('');
-  
+
+  const mapCommerceInvoices = (): Invoice[] => {
+    const em = user.email.toLowerCase().trim();
+    if (!em && user.id === 'guest') return [];
+    return commerceEngine
+      .getInvoices()
+      .filter((inv) => (em && inv.customerEmail?.toLowerCase().trim() === em) || inv.customerId === user.id)
+      .map((inv) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        orderId: inv.orderId || inv.id,
+        customerName: inv.customerName || user.fullName || 'Account Holder',
+        customerEmail: inv.customerEmail || user.email || '',
+        issueDate: inv.issueDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+        dueDate: inv.dueDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+        status: inv.status === 'PAID' ? 'paid' : inv.status === 'CANCELLED' || inv.status === 'REFUNDED' ? 'cancelled' : 'unpaid',
+        items: (inv.items || []).map((it) => {
+          const itemType = String(it.type || '').toLowerCase();
+          const serviceType: ServiceType =
+            itemType.includes('domain') ? 'domain' :
+            itemType.includes('ssl') ? 'ssl' :
+            itemType.includes('email') ? 'email' :
+            itemType.includes('vps') ? 'vps' : 'hosting';
+          return {
+            description: it.name || it.domain || 'Service',
+            serviceType,
+            amount: Number(it.totalPrice || it.unitPrice || 0),
+          };
+        }),
+        subtotal: Number(inv.subtotal ?? inv.total ?? 0),
+        tax: Number(inv.tax ?? 0),
+        total: Number(inv.total || 0),
+        currency: inv.currency || 'GHS',
+        paymentMethod: inv.paymentMethod,
+        paidDate: inv.paidAt,
+      }));
+  };
+
   // Data States
-  const [invoices, setInvoices] = useState<Invoice[]>(MOCK_INVOICES);
+  const [invoices, setInvoices] = useState<Invoice[]>(mapCommerceInvoices);
   const [hostingServices, setHostingServices] = useState<HostingService[]>(() => serviceLifecycleEngine.getServicesForUser(user.email));
   const [selectedNewsArticle, setSelectedNewsArticle] = useState<{ id: string; title: string; date: string; content: string } | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(() => {
@@ -151,7 +202,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   });
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
-  const [walletBalance, setWalletBalance] = useState<number>(DEFAULT_CUSTOMER_WALLET.balance);
+  const [walletBalance, setWalletBalance] = useState<number>(() => currentDbUser?.walletBalanceGhs || 0);
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>(() =>
+    systemDatabase.getWalletTransactionsForUser(user.id, user.email)
+  );
+  const [walletToast, setWalletToast] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   // Modals
   const [isUpdateProfileOpen, setIsUpdateProfileOpen] = useState(false);
@@ -159,8 +214,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [isPayInvoiceModalOpen, setIsPayInvoiceModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isAddFundsOpen, setIsAddFundsOpen] = useState(false);
-  const [walletDepositAmount, setWalletDepositAmount] = useState<number>(100);
+  const [addFundsTab, setAddFundsTab] = useState<'online' | 'in_person' | 'ledger'>('online');
+  const [walletDepositAmount, setWalletDepositAmount] = useState<number>(250);
+  const [walletOrderId, setWalletOrderId] = useState<string>(() => `WAL-${Date.now().toString().slice(-6)}`);
   const [isWalletPaystackModalOpen, setIsWalletPaystackModalOpen] = useState(false);
+  const [offlineChannel, setOfflineChannel] = useState<'In-Person Cash' | 'Direct MoMo Transfer' | 'Direct Bank Transfer'>('In-Person Cash');
+  const [offlineCity, setOfflineCity] = useState<string>('Accra');
+  const [offlineCustomCity, setOfflineCustomCity] = useState<string>('');
+  const [offlineReference, setOfflineReference] = useState<string>('');
+  const [offlineNote, setOfflineNote] = useState<string>('');
+  const [offlineSubmitMessage, setOfflineSubmitMessage] = useState<string | null>(null);
   const [isDnsCheckOpen, setIsDnsCheckOpen] = useState(false);
   const [dnsDomainQuery, setDnsDomainQuery] = useState('celoxaghana.online');
   const [dnsResults, setDnsResults] = useState<{ record: string; type: string; value: string; status: string }[]>([]);
@@ -174,29 +237,118 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   ]);
   const [chatInput, setChatInput] = useState('');
 
-  // Sync Support Tickets in real-time
+  const showToastBanner = (type: 'success' | 'info' | 'error', text: string) => {
+    setWalletToast({ type, text });
+    setTimeout(() => {
+      setWalletToast((prev) => (prev?.text === text ? null : prev));
+    }, 6000);
+  };
+
+  const handleLaunchRealPanel = async (
+    service: HostingService,
+    target: 'cpaneld' | 'webmaild',
+    app?: string
+  ) => {
+    const key = `${service.id}-${target}${app ? `-${app}` : ''}`;
+    setLaunchingSsoKey(key);
+    setSsoLaunchBanner(null);
+
+    try {
+      const res = await cPanelService.launchRealPanel({
+        cpanelUser: service.cpanelUser,
+        domain: service.domain,
+        service: target,
+        app,
+        serverId: service.hostingServerId,
+      });
+
+      const panelName = target === 'webmaild' ? 'Webmail' : 'cPanel';
+      if (res.success && res.ssoUrl) {
+        setSsoLaunchBanner({
+          type: 'success',
+          title: `Authenticated into ${panelName} (${service.domain})`,
+          message: `Single Sign-On session created on ${res.serverHostname || 'cPanel server'} for user "${res.username}". If your browser blocked the new tab, click the launch button below.`,
+          ssoUrl: res.ssoUrl,
+          actionLabel: `Open ${panelName} ↗`,
+        });
+      } else {
+        setSsoLaunchBanner({
+          type: 'error',
+          title: `Unable to launch ${panelName} for ${service.domain}`,
+          message:
+            res.error ||
+            'Could not generate an authentic cPanel session. Ensure your WHM server is connected and a cPanel username is linked to this service.',
+        });
+      }
+    } catch (err: any) {
+      setSsoLaunchBanner({
+        type: 'error',
+        title: 'cPanel SSO Connection Error',
+        message: err?.message || 'Unexpected error communicating with WHM/cPanel gateway.',
+      });
+    } finally {
+      setLaunchingSsoKey(null);
+    }
+  };
+
+  // Sync Support Tickets, Invoices, Wallet Balance & Server-Verified Wallet Ledger in real-time
   useEffect(() => {
-    const syncTickets = () => {
+    const syncState = () => {
       const all = systemDatabase.getSupportTickets();
       const em = user.email.toLowerCase().trim();
       const userTickets = all.filter((t) => (em && t.customerEmail?.toLowerCase().trim() === em) || (t.userId && t.userId === user.id));
       setSupportTickets(userTickets);
+
+      const liveUser = systemDatabase.getCurrentUser();
+      if (liveUser) {
+        setWalletBalance(liveUser.walletBalanceGhs || 0);
+      } else {
+        setWalletBalance(0);
+      }
+      setWalletTransactions(systemDatabase.getWalletTransactionsForUser(user.id, user.email));
     };
-    syncTickets();
-    const unsub = systemDatabase.subscribe(syncTickets);
-    return () => unsub();
+    const syncInvoices = () => {
+      setInvoices(mapCommerceInvoices());
+    };
+
+    syncState();
+    syncInvoices();
+
+    // Reconcile any server-verified Paystack wallet deposits if localStorage was cleared or synced across devices
+    if (user.email) {
+      fetch(`/api/payments/wallet/ledger?email=${encodeURIComponent(user.email)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.success && Array.isArray(data.records) && data.records.length > 0) {
+            const added = systemDatabase.reconcileServerVerifiedWalletDeposits(user.id, user.email, data.records);
+            if (added > 0) {
+              syncState();
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    const unsubDb = systemDatabase.subscribe(syncState);
+    const unsubCommerce = commerceEngine.subscribe(syncInvoices);
+    return () => {
+      unsubDb();
+      unsubCommerce();
+    };
   }, [user.email, user.id]);
 
-  // Currency helper
+  // Currency helper using centralized exchange rates
   const formatMoney = (amountGhs: number) => {
+    const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+    const usdAmount = amountGhs / ghsRate;
     if (currency === 'EUR') {
-      return `€${(amountGhs / 16.5).toFixed(2)}`;
+      return `€${(usdAmount * (CURRENCY_RATES.EUR?.rate || 0.92)).toFixed(2)}`;
     }
     if (currency === 'USD') {
-      return `$${(amountGhs / 15.5).toFixed(2)}`;
+      return `$${usdAmount.toFixed(2)}`;
     }
     if (currency === 'GBP') {
-      return `£${(amountGhs / 19.5).toFixed(2)}`;
+      return `£${(usdAmount * (CURRENCY_RATES.GBP?.rate || 0.79)).toFixed(2)}`;
     }
     return `GH₵ ${amountGhs.toFixed(2)}`;
   };
@@ -252,21 +404,52 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     setActiveMenuDropdown(activeMenuDropdown === menuKey ? null : menuKey);
   };
 
-  // DNS Check simulator
-  const handleRunDnsCheck = () => {
-    if (!dnsDomainQuery.trim()) return;
+  // Real DNS-over-HTTPS propagation lookup
+  const handleRunDnsCheck = async () => {
+    const cleanDomain = dnsDomainQuery.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+    if (!cleanDomain) return;
     setIsDnsLoading(true);
-    setTimeout(() => {
-      setDnsResults([
-        { record: dnsDomainQuery, type: 'A', value: '198.51.100.42', status: 'Propagated' },
-        { record: `www.${dnsDomainQuery}`, type: 'CNAME', value: dnsDomainQuery, status: 'Propagated' },
-        { record: dnsDomainQuery, type: 'NS', value: 'ns1.celoxaghana.online', status: 'Authoritative' },
-        { record: dnsDomainQuery, type: 'NS', value: 'ns2.celoxaghana.online', status: 'Authoritative' },
-        { record: dnsDomainQuery, type: 'MX', value: '10 mail.celoxaghana.online', status: 'Active' },
-        { record: dnsDomainQuery, type: 'TXT', value: 'v=spf1 include:_spf.celoxaghana.online ~all', status: 'Valid' }
-      ]);
+    const records: { record: string; type: string; value: string; status: string }[] = [];
+    try {
+      const queries: Array<{ name: string; type: 'A' | 'NS' | 'MX' | 'TXT' }> = [
+        { name: cleanDomain, type: 'A' },
+        { name: cleanDomain, type: 'NS' },
+        { name: cleanDomain, type: 'MX' },
+        { name: cleanDomain, type: 'TXT' },
+      ];
+      await Promise.all(
+        queries.map(async (q) => {
+          try {
+            const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(q.name)}&type=${q.type}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data?.Answer)) {
+              for (const ans of data.Answer) {
+                records.push({
+                  record: q.name,
+                  type: q.type,
+                  value: String(ans.data || '').replace(/^"|"$/g, ''),
+                  status: 'Propagated',
+                });
+              }
+            }
+          } catch {
+            // Individual query failure handled gracefully below
+          }
+        })
+      );
+    } finally {
+      if (records.length === 0) {
+        records.push({
+          record: cleanDomain,
+          type: 'INFO',
+          value: 'No public DNS records resolved yet (unregistered or awaiting nameserver propagation)',
+          status: 'Unresolved',
+        });
+      }
+      setDnsResults(records);
       setIsDnsLoading(false);
-    }, 600);
+    }
   };
 
   // Pay invoice handler
@@ -275,9 +458,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     setIsPayInvoiceModalOpen(true);
   };
 
-  const handleInvoicePaidSuccess = () => {
+  const handleInvoicePaidSuccess = (ref?: string) => {
     if (selectedInvoice) {
+      commerceEngine.markInvoiceAsPaid(
+        selectedInvoice.invoiceNumber || selectedInvoice.id,
+        user.fullName || 'Client Checkout',
+        ref ? `Paystack (${ref})` : 'Paystack Gateway'
+      );
       setInvoices(prev => prev.map(inv => inv.id === selectedInvoice.id ? { ...inv, status: 'paid', paidDate: new Date().toISOString() } : inv));
+      showToastBanner('success', `Invoice #${selectedInvoice.invoiceNumber} marked PAID (Ref: ${ref || 'Verified'}).`);
       setIsPayInvoiceModalOpen(false);
       setSelectedInvoice(null);
     }
@@ -296,7 +485,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         ...prev,
         {
           sender: 'agent' as const,
-          text: `Thank you for your message! A ${siteName} hosting specialist is reviewing your account (#512) and will assist you immediately.`,
+          text: `Thank you for your message! A ${siteName} hosting specialist is reviewing your account (#${user.clientNumber}) and will assist you immediately.`,
           time: 'Just now'
         }
       ]);
@@ -597,22 +786,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     setActiveMenuDropdown(null);
                     if (overdueInvoices.length > 0) {
                       handlePayInvoice(overdueInvoices[0]);
+                    } else {
+                      setAddFundsTab('online');
+                      setOfflineSubmitMessage(null);
+                      setIsAddFundsOpen(true);
                     }
                   }}
                   className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
                 >
                   <CreditCard className="w-4 h-4 text-slate-400" />
-                  <span>Mass Payment</span>
+                  <span>Bulk / Mass Deposit</span>
                 </button>
                 <button
                   onClick={() => {
                     setActiveMenuDropdown(null);
+                    setAddFundsTab('online');
+                    setOfflineSubmitMessage(null);
                     setIsAddFundsOpen(true);
                   }}
                   className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-600 flex items-center gap-2.5 transition-colors"
                 >
                   <Wallet className="w-4 h-4 text-slate-400" />
-                  <span>Add Funds</span>
+                  <span>Add Funds to Wallet</span>
                 </button>
               </div>
             </SmartDropdown>
@@ -766,14 +961,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             </button>
             <CustomerSecurityCenter />
           </div>
-        ) : activeSubView === 'cpanel' && selectedCpanelService ? (
-          <CpanelDashboardView
-            service={selectedCpanelService}
-            onBack={() => {
-              setSelectedCpanelService(null);
-              setActiveSubView('dashboard');
-            }}
-          />
         ) : activeSubView === 'services' ? (
           <MyProductsAndServicesView
             hostingServices={hostingServices}
@@ -787,10 +974,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             onOpenAddons={() => {
               setAddonType('all');
               setIsAddonModalOpen(true);
-            }}
-            onManageCpanel={(service) => {
-              setSelectedCpanelService(service);
-              setActiveSubView('cpanel');
             }}
           />
         ) : activeSubView === 'invoices' ? (
@@ -822,6 +1005,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           </div>
         ) : (
           <>
+            {/* Non-Blocking Wallet / Action Confirmation Toast */}
+            {walletToast && (
+              <div
+                className={`rounded-2xl p-4 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold shadow-md border animate-in fade-in ${
+                  walletToast.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                    : walletToast.type === 'error'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                    : 'bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-900 dark:text-blue-200'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                  <span>{walletToast.text}</span>
+                </div>
+                <button
+                  onClick={() => setWalletToast(null)}
+                  className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {/* 3-Day Hosting Expiration Warning Banner */}
             {expiringSoonServices.length > 0 && (
               <div className="rounded-2xl bg-amber-500/10 border-2 border-amber-500/70 p-4 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs sm:text-sm animate-in fade-in shadow-md">
@@ -942,6 +1149,74 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   Logout
                 </button>
               </div>
+            </div>
+
+            {/* Prepaid Account Wallet & Bulk Reserve Card */}
+            <div className="bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 rounded-2xl border border-emerald-800/50 p-5 shadow-lg text-white space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    <Wallet className="w-3 h-3" />
+                    Prepaid Bulk Wallet
+                  </span>
+                  <div className="text-2xl font-black text-white mt-2 tracking-tight">
+                    {formatMoney(walletBalance)}
+                  </div>
+                  {currency !== 'GHS' && (
+                    <div className="text-[11px] font-mono text-emerald-300/80">
+                      GH₵ {walletBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} stored
+                    </div>
+                  )}
+                </div>
+                {walletTransactions.some((t) => t.status === 'pending_approval') && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    {walletTransactions.filter((t) => t.status === 'pending_approval').length} Pending
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Deposit any bulk amount upfront — <strong>no package required</strong>. Spend your wallet balance whenever you order domains, hosting, or renewals.
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddFundsTab('online');
+                    setOfflineSubmitMessage(null);
+                    setIsAddFundsOpen(true);
+                  }}
+                  className="py-2.5 px-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 shadow"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Funds</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddFundsTab('in_person');
+                    setOfflineSubmitMessage(null);
+                    setIsAddFundsOpen(true);
+                  }}
+                  className="py-2.5 px-3 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl border border-white/15 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                  <span>In-Person / City</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAddFundsTab('ledger');
+                  setIsAddFundsOpen(true);
+                }}
+                className="w-full py-1.5 text-[11px] font-bold text-emerald-300 hover:text-emerald-200 flex items-center justify-center gap-1.5 border-t border-white/10 pt-2.5"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>View Wallet Ledger ({walletTransactions.length} entries)</span>
+              </button>
             </div>
 
             {/* Contacts Card */}
@@ -1135,26 +1410,72 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => {
-                            setSelectedCpanelService(service);
-                            setActiveSubView('cpanel');
-                          }}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all"
+                          onClick={() => handleLaunchRealPanel(service, 'cpaneld')}
+                          disabled={launchingSsoKey === `${service.id}-cpaneld`}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1.5"
                         >
-                          cPanel Login
+                          {launchingSsoKey === `${service.id}-cpaneld` ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          )}
+                          <span>cPanel Login</span>
                         </button>
                         <button
-                          onClick={() => {
-                            setSelectedCpanelService(service);
-                            setActiveSubView('cpanel');
-                          }}
-                          className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-xs rounded-lg transition-colors"
+                          onClick={() => handleLaunchRealPanel(service, 'webmaild')}
+                          disabled={launchingSsoKey === `${service.id}-webmaild`}
+                          className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5"
                         >
-                          Webmail
+                          {launchingSsoKey === `${service.id}-webmaild` ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Mail className="w-3.5 h-3.5" />
+                          )}
+                          <span>Webmail</span>
                         </button>
                       </div>
                     </div>
                   ))}
+
+                  {ssoLaunchBanner && (
+                    <div
+                      className={`mt-3 rounded-xl p-4 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        ssoLaunchBanner.type === 'success'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-extrabold flex items-center gap-1.5">
+                          {ssoLaunchBanner.type === 'success' ? (
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                          ) : (
+                            <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                          )}
+                          <span>{ssoLaunchBanner.title}</span>
+                        </div>
+                        <p className="opacity-90">{ssoLaunchBanner.message}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {ssoLaunchBanner.ssoUrl && (
+                          <a
+                            href={ssoLaunchBanner.ssoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-sm flex items-center gap-1.5"
+                          >
+                            <span>{ssoLaunchBanner.actionLabel || 'Open Panel'}</span>
+                          </a>
+                        )}
+                        <button
+                          onClick={() => setSsoLaunchBanner(null)}
+                          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1435,7 +1756,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               </button>
               <button
                 onClick={() => {
-                  alert('Profile information saved successfully.');
+                  showToastBanner('success', 'Profile information saved successfully.');
                   setIsUpdateProfileOpen(false);
                 }}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl shadow-md"
@@ -1629,7 +1950,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
             <button
               onClick={() => {
-                alert('Addon provisioned successfully! Updated in active cPanel resources.');
+                showToastBanner('success', 'Addon provisioned successfully! Updated in active cPanel resources.');
                 setIsAddonModalOpen(false);
               }}
               className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl shadow-lg"
@@ -1640,81 +1961,459 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         </div>
       )}
 
-      {/* Add Funds / Wallet Modal with Real Paystack Integration */}
+      {/* Upgraded Prepaid Bulk Wallet & Add Funds Modal */}
       {isAddFundsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <Wallet className="w-5 h-5 text-emerald-500" />
-                Add Funds to Account Wallet
-              </h3>
-              <button onClick={() => setIsAddFundsOpen(false)} className="text-slate-400 hover:text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-in fade-in overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+            {/* Header */}
+            <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+                  <Wallet className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base sm:text-lg text-white flex items-center gap-2">
+                    <span>Prepaid Bulk Wallet & Add Funds</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                      No Package Required
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Deposit funds now via Paystack or In-Person / City Transfer to pay for any future domains or hosting packages.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsAddFundsOpen(false)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs">
-              <div className="text-emerald-700 dark:text-emerald-300 font-semibold">Current Wallet Balance</div>
-              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                {formatMoney(walletBalance)}
-              </div>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300">Deposit Amount (GH₵)</label>
-                <div className="flex items-center gap-2 mt-1">
-                  {[50, 100, 200, 500].map(amt => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setWalletDepositAmount(amt)}
-                      className={`flex-1 py-1.5 rounded-lg border text-xs font-bold transition-all ${
-                        walletDepositAmount === amt 
-                          ? 'bg-emerald-600 text-white border-emerald-600' 
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      GH₵ {amt}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="number"
-                  min={10}
-                  value={walletDepositAmount}
-                  onChange={(e) => setWalletDepositAmount(Math.max(1, Number(e.target.value) || 0))}
-                  className="w-full mt-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold"
-                  placeholder="Or enter custom amount..."
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300">Live Payment Gateway</label>
-                <div className="mt-1 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-emerald-600" />
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">Paystack Gateway Active</span>
-                  </div>
-                  <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900 px-2 py-0.5 rounded-full">
-                    Instant Credit
+            {/* Balance Strip + Mode Switcher */}
+            <div className="px-5 sm:px-6 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Available Prepaid Wallet Balance
                   </span>
+                  <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                    {formatMoney(walletBalance)}
+                    {currency !== 'GHS' && (
+                      <span className="text-xs text-slate-400 ml-2">
+                        (GH₵ {walletBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })})
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">Supports MTN Mobile Money, Telecel Cash, AT Money, Visa & Mastercard.</p>
+                <div className="text-right text-[11px] text-slate-500 dark:text-slate-400">
+                  <div>{registeredDomains.length} active domain(s) • {activeServices.length} hosting service(s)</div>
+                  <div className="text-emerald-600 dark:text-emerald-400 font-bold">Instant 0-sec wallet checkout</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAddFundsTab('online')}
+                  className={`py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                    addFundsTab === 'online'
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Paystack Deposit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddFundsTab('in_person')}
+                  className={`py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                    addFundsTab === 'in_person'
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <Map className="w-3.5 h-3.5" />
+                  <span>In-Person / City Transfer</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddFundsTab('ledger')}
+                  className={`py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                    addFundsTab === 'ledger'
+                      ? 'bg-slate-800 dark:bg-slate-700 text-white shadow'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>Wallet Ledger ({walletTransactions.length})</span>
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsWalletPaystackModalOpen(true);
-              }}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
-            >
-              <Zap className="w-4 h-4 fill-current text-amber-300" />
-              <span>Deposit GH₵ {walletDepositAmount} via Paystack</span>
-            </button>
+            {/* Body */}
+            <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5 text-xs">
+              {addFundsTab === 'online' && (
+                <>
+                  {/* Smart Recommendations Panel */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50/60 dark:from-emerald-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Smart Recommended Wallet Reserves</span>
+                      </div>
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full">
+                        Tap to Select
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {registeredDomains.length > 0 || activeServices.length > 0
+                        ? `Suggested bulk buffer based on your ${registeredDomains.length} domain(s) and ${activeServices.length} active service(s) — keeps renewals & future orders covered:`
+                        : 'Suggested prepaid tiers so you always have credit ready for domains, hosting, and future renewals without buying any package upfront:'}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {[
+                        {
+                          amount: 200,
+                          label: 'Domain Launch Reserve',
+                          desc: 'Covers 1 .com/.org registration + DNS protection buffer',
+                          badge: 'Starter',
+                        },
+                        {
+                          amount: 650,
+                          label: 'Business Pack Float',
+                          desc: 'Recommended: covers domain + 1yr Cloud Hosting anytime',
+                          badge: 'Recommended',
+                        },
+                        {
+                          amount: 1500,
+                          label: 'Multi-Site Bulk Reserve',
+                          desc: 'Covers 3+ domains + hosting upgrades & auto-renewals',
+                          badge: 'Bulk Saver',
+                        },
+                        {
+                          amount: 5000,
+                          label: 'Agency & Enterprise Float',
+                          desc: 'High-volume prepaid float for resellers & teams',
+                          badge: 'Mass Float',
+                        },
+                      ].map((rec) => {
+                        const selected = walletDepositAmount === rec.amount;
+                        return (
+                          <button
+                            key={rec.amount}
+                            type="button"
+                            onClick={() => setWalletDepositAmount(rec.amount)}
+                            className={`p-3 rounded-xl text-left border transition-all ${
+                              selected
+                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-md'
+                                : 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`font-black text-sm font-mono ${selected ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                GH₵ {rec.amount.toLocaleString()}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                selected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                              }`}>
+                                {rec.badge}
+                              </span>
+                            </div>
+                            <div className={`font-extrabold mt-1 ${selected ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+                              {rec.label}
+                            </div>
+                            <div className={`text-[10px] mt-0.5 leading-snug ${selected ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                              {rec.desc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Quick Presets + Custom Any-Amount Input */}
+                  <div className="space-y-2">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block">
+                      Quick Presets & Custom Deposit Amount (GH₵)
+                    </label>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {[100, 250, 500, 1000, 2500, 5000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setWalletDepositAmount(amt)}
+                          className={`py-2 rounded-xl border text-xs font-extrabold transition-all ${
+                            walletDepositAmount === amt
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          GH₵ {amt.toLocaleString()}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 font-black text-slate-500">GH₵</span>
+                      <input
+                        type="number"
+                        min={10}
+                        step="1"
+                        value={walletDepositAmount}
+                        onChange={(e) => setWalletDepositAmount(Math.max(1, Number(e.target.value) || 0))}
+                        className="w-full pl-12 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-black font-mono text-slate-900 dark:text-white"
+                        placeholder="Enter any bulk deposit amount..."
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Supports MTN Mobile Money, Telecel Cash, AT Money, Visa & Mastercard via live Paystack Gateway.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={walletDepositAmount < 10}
+                    onClick={() => {
+                      setWalletOrderId(`WAL-${Date.now().toString().slice(-6)}`);
+                      setIsWalletPaystackModalOpen(true);
+                    }}
+                    className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-2xl shadow-lg flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                  >
+                    <Zap className="w-4 h-4 fill-current text-amber-300" />
+                    <span>Deposit GH₵ {walletDepositAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} into Prepaid Wallet via Paystack</span>
+                  </button>
+                </>
+              )}
+
+              {addFundsTab === 'in_person' && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-1.5">
+                    <div className="font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <span>Log In-Person Cash / Cross-City / Direct Bank or MoMo Deposit</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Paid cash in person, sent funds from another city, or transferred directly to the business owner? Record the exact amount below so our finance desk confirms and reflects it directly in your wallet balance.
+                    </p>
+                  </div>
+
+                  {offlineSubmitMessage && (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-bold flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{offlineSubmitMessage}</span>
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const amt = Number(walletDepositAmount) || 0;
+                      if (amt < 10) return;
+                      const finalCity = offlineCity === 'Other' ? (offlineCustomCity.trim() || 'Other City') : offlineCity;
+                      const created = systemDatabase.submitOfflineWalletDeposit({
+                        userId: user.id,
+                        userEmail: user.email,
+                        userName: user.fullName,
+                        amountGhs: amt,
+                        paymentChannel: offlineChannel,
+                        cityOrBranch: finalCity,
+                        reference: offlineReference.trim() || undefined,
+                        note: offlineNote.trim() || undefined,
+                      });
+                      setOfflineReference('');
+                      setOfflineNote('');
+                      setOfflineSubmitMessage(
+                        `Submitted GH₵ ${amt.toFixed(2)} (${offlineChannel} • ${finalCity}) [Ref: ${created.reference}]. Status: Pending Owner Verification.`
+                      );
+                      showToastBanner('info', `Recorded in-person / city deposit of GH₵ ${amt.toFixed(2)} (${finalCity}) for verification.`);
+                    }}
+                    className="space-y-3"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Amount Sent (GH₵)</label>
+                        <input
+                          type="number"
+                          required
+                          min={10}
+                          step="0.01"
+                          value={walletDepositAmount}
+                          onChange={(e) => setWalletDepositAmount(Math.max(1, Number(e.target.value) || 0))}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-black font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Payment Channel</label>
+                        <select
+                          value={offlineChannel}
+                          onChange={(e) => setOfflineChannel(e.target.value as any)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                        >
+                          <option value="In-Person Cash">In-Person Cash to Owner / Agent</option>
+                          <option value="Direct MoMo Transfer">Direct Mobile Money Transfer</option>
+                          <option value="Direct Bank Transfer">Direct Bank Deposit / Transfer</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">City / Office Location</label>
+                        <select
+                          value={offlineCity}
+                          onChange={(e) => setOfflineCity(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                        >
+                          {['Accra', 'Kumasi', 'Takoradi', 'Tamale', 'Tema', 'Cape Coast', 'Sunyani', 'Ho', 'Koforidua', 'Other'].map((city) => (
+                            <option key={city} value={city}>{city}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          {offlineCity === 'Other' ? 'Specify City / Country' : 'Receipt / Transaction Reference (Optional)'}
+                        </label>
+                        {offlineCity === 'Other' ? (
+                          <input
+                            type="text"
+                            required
+                            value={offlineCustomCity}
+                            onChange={(e) => setOfflineCustomCity(e.target.value)}
+                            placeholder="e.g. Techiman, London, Diaspora"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={offlineReference}
+                            onChange={(e) => setOfflineReference(e.target.value)}
+                            placeholder="e.g. Receipt # / MoMo TxID"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {offlineCity === 'Other' && (
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Receipt / Transaction Reference (Optional)</label>
+                        <input
+                          type="text"
+                          value={offlineReference}
+                          onChange={(e) => setOfflineReference(e.target.value)}
+                          placeholder="e.g. Receipt # / MoMo TxID"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Notes for Business Owner (Optional)</label>
+                      <input
+                        type="text"
+                        value={offlineNote}
+                        onChange={(e) => setOfflineNote(e.target.value)}
+                        placeholder="e.g. Paid cash at Kumasi office for future domain & hosting purchases"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>Record Bulk / In-Person Payment for Wallet Credit</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {addFundsTab === 'ledger' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-slate-800 dark:text-white flex items-center gap-1.5">
+                      <History className="w-4 h-4 text-emerald-500" />
+                      <span>Prepaid Wallet Transaction History</span>
+                    </h4>
+                    <span className="text-[11px] text-slate-400 font-bold">
+                      {walletTransactions.length} transaction(s)
+                    </span>
+                  </div>
+
+                  {walletTransactions.length === 0 ? (
+                    <div className="py-10 text-center text-slate-400 space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                      <Wallet className="w-8 h-8 mx-auto opacity-60" />
+                      <div className="font-bold">No wallet transactions recorded yet</div>
+                      <p className="text-[11px] max-w-xs mx-auto">
+                        Make a prepaid bulk deposit via Paystack or log an in-person / city transfer to fund future purchases.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {walletTransactions.map((tx) => {
+                        const isCredit = tx.type === 'credit';
+                        const status = tx.status || 'completed';
+                        return (
+                          <div
+                            key={tx.id}
+                            className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                  isCredit
+                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
+                                }`}>
+                                  {isCredit ? 'Deposit Credit' : 'Package Debit'}
+                                </span>
+                                <span className="font-extrabold text-slate-900 dark:text-white">{tx.description}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  status === 'completed'
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : status === 'pending_approval'
+                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                }`}>
+                                  {status.replace('_', ' ')}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                Ref: {tx.reference} • {tx.paymentChannel || 'Paystack'}
+                                {tx.cityOrBranch ? ` • ${tx.cityOrBranch}` : ''} • {new Date(tx.date).toLocaleString()}
+                              </div>
+                              {tx.note && (
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 italic">
+                                  Note: {tx.note}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <div className={`text-sm font-black font-mono ${
+                                isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                              }`}>
+                                {isCredit ? '+' : '-'}GH₵ {(tx.amountGhs ?? tx.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                Bal: GH₵ {(tx.balanceAfter || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1789,19 +2488,31 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           customerEmail={user.email}
           customerName={user.fullName}
           purpose="wallet_deposit"
-          description={`Wallet Deposit of GH₵ ${walletDepositAmount}`}
-          itemDescription={`Wallet Deposit of GH₵ ${walletDepositAmount}`}
-          onSuccess={(ref) => {
-            const depositGhs = Number(walletDepositAmount) || 100;
-            const depositUsd = Number((depositGhs / 15.5).toFixed(2));
-            systemDatabase.topUpUserWallet(user.id, depositGhs, depositUsd);
-            setWalletBalance(prev => prev + depositGhs);
+          nonRefundableNotice={true}
+          description={`Prepaid Bulk Wallet Deposit of GH₵ ${walletDepositAmount}`}
+          itemDescription={`Prepaid Bulk Wallet Deposit of GH₵ ${walletDepositAmount}`}
+          onSuccess={(ref, verifiedPayment?: VerifiedPaystackResult) => {
+            const depositGhs = verifiedPayment?.amountGhs && verifiedPayment.amountGhs > 0
+              ? verifiedPayment.amountGhs
+              : Number(walletDepositAmount) || 0;
+            const depositUsd = verifiedPayment?.amountUsd && verifiedPayment.amountUsd > 0
+              ? verifiedPayment.amountUsd
+              : Number((depositGhs / (CURRENCY_RATES.GHS?.rate || 15.5)).toFixed(2));
+            if (depositGhs <= 0) {
+              showToastBanner('error', 'Unable to verify deposit amount from Paystack.');
+              return;
+            }
+            systemDatabase.topUpUserWallet(user.id, depositGhs, depositUsd, {
+              paymentChannel: verifiedPayment?.channel ? `Paystack (${verifiedPayment.channel})` : 'Paystack',
+              reference: ref,
+              description: `Prepaid Bulk Wallet Deposit via Paystack (${walletOrderId})`,
+            });
             setIsWalletPaystackModalOpen(false);
             setIsAddFundsOpen(false);
-            alert(`Payment Confirmed! GH₵ ${depositGhs.toFixed(2)} deposited into your wallet via Paystack (Ref: ${ref}).`);
+            showToastBanner('success', `Payment Verified & Confirmed! GH₵ ${depositGhs.toFixed(2)} credited to your prepaid wallet (Ref: ${ref}).`);
           }}
           currency="GHS"
-          orderId={`WAL-${Date.now().toString().slice(-6)}`}
+          orderId={walletOrderId}
           paystackConfig={systemDatabase.getPaymentSettings().paystack}
         />
       )}

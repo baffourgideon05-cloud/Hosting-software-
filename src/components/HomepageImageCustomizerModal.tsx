@@ -34,6 +34,9 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteImgId, setConfirmDeleteImgId] = useState<string | null>(null);
+  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -48,7 +51,8 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
 
   const handleFileSelect = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      alert('Please upload an image file (PNG, JPEG, WebP, SVG).');
+      setErrorMsg('Please upload an image file (PNG, JPEG, WebP, SVG).');
+      setTimeout(() => setErrorMsg(null), 4000);
       return;
     }
 
@@ -85,7 +89,8 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
   const handleSaveUploadedImage = () => {
     const imgSource = previewImage || customUrlInput.trim();
     if (!imgSource) {
-      alert('Please select a file or enter an image URL.');
+      setErrorMsg('Please select a file or enter an image URL.');
+      setTimeout(() => setErrorMsg(null), 4000);
       return;
     }
 
@@ -125,9 +130,14 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Delete this image from custom uploads?')) {
-      homepageMediaService.deleteUploadedImage(id);
+    if (confirmDeleteImgId !== id) {
+      setConfirmDeleteImgId(id);
+      setTimeout(() => setConfirmDeleteImgId(prev => (prev === id ? null : prev)), 5000);
+      return;
     }
+    setConfirmDeleteImgId(null);
+    homepageMediaService.deleteUploadedImage(id);
+    showNotification('Custom image deleted from library.');
   };
 
   const showNotification = (msg: string) => {
@@ -214,6 +224,11 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold animate-in fade-in">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{saveSuccessMsg}</span>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold animate-in fade-in">
+              <span>{errorMsg}</span>
             </div>
           )}
         </div>
@@ -316,10 +331,15 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
                           {img.id !== 'gen-hero-1' && (
                             <button
                               onClick={(e) => handleDelete(img.id, e)}
-                              className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-950/70 text-rose-400 hover:bg-rose-600 hover:text-white transition-colors"
+                              className={`absolute top-2 right-2 px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                                confirmDeleteImgId === img.id
+                                  ? 'bg-rose-600 text-white shadow-md'
+                                  : 'bg-slate-950/70 text-rose-400 hover:bg-rose-600 hover:text-white'
+                              }`}
                               title="Delete from Library"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              {confirmDeleteImgId === img.id && <span>Confirm?</span>}
                             </button>
                           )}
                         </div>
@@ -562,15 +582,23 @@ export const HomepageImageCustomizerModal: React.FC<HomepageImageCustomizerModal
                   </div>
                   <button
                     onClick={() => {
-                      if (confirm('Reset all homepage media to defaults?')) {
-                        homepageMediaService.resetToDefaults();
-                        showNotification('Defaults restored!');
+                      if (!confirmResetDefaults) {
+                        setConfirmResetDefaults(true);
+                        setTimeout(() => setConfirmResetDefaults(false), 5000);
+                        return;
                       }
+                      setConfirmResetDefaults(false);
+                      homepageMediaService.resetToDefaults();
+                      showNotification('Defaults restored!');
                     }}
-                    className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors"
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                      confirmResetDefaults
+                        ? 'bg-rose-600 border-rose-600 text-white shadow-sm'
+                        : 'border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reset Defaults</span>
+                    <span>{confirmResetDefaults ? 'Confirm Reset Defaults?' : 'Reset Defaults'}</span>
                   </button>
                 </div>
               </div>

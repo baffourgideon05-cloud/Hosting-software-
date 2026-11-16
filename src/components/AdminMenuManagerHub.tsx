@@ -89,8 +89,9 @@ export const AdminMenuManagerHub: React.FC = () => {
   const [customLinkIcon, setCustomLinkIcon] = useState('LinkIcon');
   const [customLinkBadge, setCustomLinkBadge] = useState('');
 
-  // Toast Notification
+  // Toast Notification & Two-step confirmation
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<'delete' | 'reset' | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -147,24 +148,34 @@ export const AdminMenuManagerHub: React.FC = () => {
   const handleDeleteCurrentMenu = () => {
     if (!activeMenu) return;
     if (menus.length <= 1) {
-      alert('Cannot delete the last remaining menu in the system.');
+      showToast('Cannot delete the last remaining menu in the system.');
       return;
     }
-    if (window.confirm(`Are you sure you want to delete the menu "${activeMenu.name}"?`)) {
-      menuManagerService.deleteMenu(activeMenu.id);
-      const remaining = menuManagerService.getMenus();
-      setSelectedMenuId(remaining[0].id);
-      setActiveMenu(JSON.parse(JSON.stringify(remaining[0])));
-      showToast('Menu deleted.');
+    if (pendingAction !== 'delete') {
+      setPendingAction('delete');
+      showToast(`Click delete again within 5 seconds to delete menu "${activeMenu.name}".`);
+      setTimeout(() => setPendingAction((p) => (p === 'delete' ? null : p)), 5000);
+      return;
     }
+    setPendingAction(null);
+    menuManagerService.deleteMenu(activeMenu.id);
+    const remaining = menuManagerService.getMenus();
+    setSelectedMenuId(remaining[0].id);
+    setActiveMenu(JSON.parse(JSON.stringify(remaining[0])));
+    showToast('Menu deleted.');
   };
 
   const handleResetToDefaults = () => {
-    if (window.confirm('Reset all menus to standard default presets? Any custom edits will be restored to defaults.')) {
-      menuManagerService.resetToDefaults();
-      loadData();
-      showToast('Menus reset to defaults.');
+    if (pendingAction !== 'reset') {
+      setPendingAction('reset');
+      showToast('Click Reset again within 5 seconds to restore all menus to default presets.');
+      setTimeout(() => setPendingAction((p) => (p === 'reset' ? null : p)), 5000);
+      return;
     }
+    setPendingAction(null);
+    menuManagerService.resetToDefaults();
+    loadData();
+    showToast('Menus reset to defaults.');
   };
 
   // Add Selected Pages to Active Menu
@@ -172,7 +183,7 @@ export const AdminMenuManagerHub: React.FC = () => {
     if (!activeMenu) return;
     const pagesToAdd = AVAILABLE_PAGE_PRESETS.filter((p) => selectedPageUrls[p.url]);
     if (pagesToAdd.length === 0) {
-      alert('Please select at least one page to add.');
+      showToast('Please select at least one page to add.');
       return;
     }
 

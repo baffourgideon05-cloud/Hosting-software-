@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, Sparkles, Clock, X, ArrowRight, ShieldCheck, CheckCircle2, TrendingUp, Zap, Lock } from 'lucide-react';
-import { DomainResult } from '../types';
+import { Search, Sparkles, Clock, X, ArrowRight, CheckCircle2, Zap, Lock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { DomainResult, Currency, TLDDetail } from '../types';
+import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
+import { systemDatabase } from '../services/systemDatabase';
 
 interface HeroSearchProps {
   searchTerm?: string;
@@ -17,6 +19,7 @@ interface HeroSearchProps {
   openAiBrain?: () => void;
   onOpenAiBrain?: () => void;
   quickCategoryFilter?: (category: string) => void;
+  currency?: Currency;
 }
 
 export const HeroSearch: React.FC<HeroSearchProps> = ({
@@ -33,10 +36,19 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
   onClearHistory,
   openAiBrain,
   onOpenAiBrain,
-  quickCategoryFilter,
+  currency = 'GHS',
 }) => {
   const [isFocused, setIsFocused] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const pillSliderRef = useRef<HTMLDivElement>(null);
+  const [catalogTlds, setCatalogTlds] = useState<TLDDetail[]>(() => getActiveTldCatalog());
+
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe(() => {
+      setCatalogTlds(getActiveTldCatalog());
+    });
+    return () => unsub();
+  }, []);
 
   const currentTerm = searchTerm ?? query ?? '';
 
@@ -60,18 +72,27 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
     if (onOpenAiBrain) onOpenAiBrain();
   };
 
-  // Suggestions generated on the fly while typing
-  const cleanTerm = (currentTerm || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-  
+  const scrollPillSlider = (dir: 'left' | 'right') => {
+    if (!pillSliderRef.current) return;
+    const delta = dir === 'left' ? -240 : 240;
+    pillSliderRef.current.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  // Suggestions generated on the fly while typing using authoritative TLD catalog pricing
+  const cleanTerm = (currentTerm || '').toLowerCase().trim().split('.')[0].replace(/[^a-z0-9-]/g, '');
+
   const generatedSuggestions = cleanTerm
-    ? [
-        { label: `${cleanTerm}.com`, type: 'Global Standard', badge: 'Popular', price: 'GH₵ 160.00' },
-        { label: `${cleanTerm}.net`, type: 'Network Infrastructure', badge: 'Trusted', price: 'GH₵ 180.00' },
-        { label: `${cleanTerm}.org`, type: 'Organization & Community', badge: 'Authority', price: 'GH₵ 155.00' },
-        { label: `${cleanTerm}.online`, type: 'Modern Web Presence', badge: 'Trending', price: 'GH₵ 90.00' },
-        { label: `${cleanTerm}.site`, type: 'Universal Business', badge: 'Value', price: 'GH₵ 91.00' },
-        { label: `${cleanTerm}.shop`, type: 'E-Commerce Store', badge: 'Retail', price: 'GH₵ 99.00' },
-      ]
+    ? ['.com', '.net', '.org', '.online', '.site', '.shop'].map((ext) => {
+        const entry = catalogTlds.find((t) => t.tld.toLowerCase() === ext);
+        const regUsd = entry?.registrationPrice ?? 10.32;
+        const regGhs = entry ? (entry.totalPriceGhs ?? entry.priceGhs) : 160;
+        return {
+          label: `${cleanTerm}${ext}`,
+          type: entry?.name || 'Domain Extension',
+          badge: entry?.promoTag || entry?.category || 'Standard',
+          price: formatPrice(regUsd, currency, regGhs),
+        };
+      })
     : [];
 
   useEffect(() => {
@@ -115,12 +136,12 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
         </p>
 
         {/* Search Bar Container */}
-        <div ref={dropdownRef} className="relative max-w-2xl mx-auto mt-8 text-left">
-          <form onSubmit={handleSubmit} className="relative group">
-            <div className="relative flex items-center bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border-2 border-slate-700/50 focus-within:border-blue-500 transition-all p-2">
+        <div ref={dropdownRef} className="relative w-full min-w-0 max-w-full sm:max-w-xl lg:max-w-2xl mx-auto mt-6 sm:mt-8 text-left">
+          <form onSubmit={handleSubmit} className="relative group w-full min-w-0">
+            <div className="relative flex items-center bg-white dark:bg-slate-800 rounded-xl sm:rounded-2xl shadow-2xl border-2 border-slate-700/50 focus-within:border-blue-500 transition-all p-1.5 sm:p-2 w-full min-w-0 overflow-hidden">
               
-              <div className="pl-3 text-slate-400">
-                <Search className="w-5 h-5 text-slate-400" />
+              <div className="pl-2 sm:pl-3 text-slate-400 shrink-0">
+                <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400" />
               </div>
 
               <input
@@ -128,15 +149,15 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
                 value={currentTerm}
                 onChange={(e) => handleTermChange(e.target.value)}
                 onFocus={() => setIsFocused(true)}
-                placeholder="Search your domain (e.g. mystartup, nexus.io, or business idea)..."
-                className="w-full py-3 px-3 bg-transparent text-slate-900 dark:text-white placeholder-slate-400 text-sm sm:text-base font-medium focus:outline-none"
+                placeholder="Search domain (e.g. startup.com)..."
+                className="w-full min-w-0 py-2 sm:py-3 px-2 sm:px-3 bg-transparent text-slate-900 dark:text-white placeholder-slate-400 text-base font-medium focus:outline-none"
               />
 
               {currentTerm && (
                 <button
                   type="button"
                   onClick={() => handleTermChange('')}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -144,10 +165,10 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
 
               <button
                 type="submit"
-                className="ml-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-md shadow-blue-600/30 flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] shrink-0"
+                className="ml-1.5 sm:ml-2 px-3.5 sm:px-6 py-2.5 sm:py-3.5 rounded-lg sm:rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/30 flex items-center gap-1.5 sm:gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] shrink-0"
               >
                 <span>Search</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             </div>
           </form>
@@ -174,35 +195,35 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
                         }
                         setIsFocused(false);
                       }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors group"
+                      className="w-full text-left px-2.5 sm:px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/50 flex items-center justify-between gap-2 transition-colors group min-w-0"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
                         <Zap className="w-4 h-4 text-amber-500 shrink-0" />
-                        <span className="font-semibold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                        <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
                           {sug.domain}
                         </span>
                         {sug.isCheckingLive ? (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800 flex items-center gap-1 animate-pulse">
+                          <span className="text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800 flex items-center gap-1 animate-pulse shrink-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
-                            Checking...
+                            <span className="hidden sm:inline">Checking...</span>
                           </span>
                         ) : sug.isAvailable ? (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 font-black border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                            Available
+                          <span className="text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 font-black border border-emerald-300 dark:border-emerald-800 flex items-center gap-1 shrink-0">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                            <span className="hidden sm:inline">Available</span>
                           </span>
                         ) : (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1">
-                            <Lock className="w-3 h-3 text-slate-400" />
-                            Taken / Active
+                          <span className="text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border border-slate-300 dark:border-slate-700 flex items-center gap-1 shrink-0">
+                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span className="hidden sm:inline">Taken</span>
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 font-mono">
-                          ${sug.registrationPrice}
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 font-mono whitespace-nowrap">
+                          {formatPrice(sug.registrationPrice, currency, sug.totalPriceGhs ?? sug.priceGhs)}
                         </span>
-                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-1 transition-transform" />
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-1 transition-transform shrink-0" />
                       </div>
                     </button>
                   ))}
@@ -221,20 +242,20 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
                         handleSearchSubmit(sug.label);
                         setIsFocused(false);
                       }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors group"
+                      className="w-full text-left px-2.5 sm:px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/50 flex items-center justify-between gap-2 transition-colors group min-w-0"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <Zap className="w-4 h-4 text-amber-500" />
-                        <span className="font-semibold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <Zap className="w-4 h-4 text-amber-500 shrink-0" />
+                        <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
                           {sug.label}
                         </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium">
+                        <span className="hidden sm:inline text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium shrink-0">
                           {sug.type}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-blue-600 dark:text-blue-400">{sug.price}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-1 transition-transform" />
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <span className="text-xs font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">{sug.price}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-1 transition-transform shrink-0" />
                       </div>
                     </button>
                   ))}
@@ -294,35 +315,57 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
           )}
         </div>
 
-        {/* Extension Quick Pills - Displayed when domain search is being used or focused */}
+        {/* Extension Quick Slider - Displayed when domain search is being used or focused */}
         {(currentTerm.trim().length > 0 || isFocused) && (
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-2 animate-in fade-in">
-            <span className="text-xs text-slate-400 font-medium mr-1">Matching TLD Extensions:</span>
-            {[
-              { tld: '.com', price: 'GH₵ 160', category: 'Popular' },
-              { tld: '.net', price: 'GH₵ 180', category: 'Popular' },
-              { tld: '.org', price: 'GH₵ 155', category: 'Popular' },
-              { tld: '.xyz', price: 'GH₵ 80', category: 'Popular' },
-              { tld: '.online', price: 'GH₵ 90', category: 'Business' },
-              { tld: '.site', price: 'GH₵ 91', category: 'Tech & Web' },
-            ].map((item) => (
-              <button
-                key={item.tld}
-                onClick={() => {
-                  const queryToUse = currentTerm.trim() ? `${currentTerm.split('.')[0]}${item.tld}` : `mybrand${item.tld}`;
-                  handleTermChange(queryToUse);
-                  handleSearchSubmit(queryToUse);
-                }}
-                className="px-3 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:text-white transition-all flex items-center gap-1.5 shadow-sm"
-              >
-                <span className="text-cyan-400 font-extrabold">{item.tld}</span>
-                <span className="text-[11px] text-slate-400">{item.price}</span>
-              </button>
-            ))}
+          <div className="pt-2 flex items-center justify-center gap-1.5 sm:gap-2 animate-in fade-in w-full min-w-0 max-w-3xl mx-auto">
+            <span className="text-xs text-slate-400 font-medium hidden md:inline shrink-0">Extensions:</span>
+            <button
+              type="button"
+              onClick={() => scrollPillSlider('left')}
+              aria-label="Scroll extensions left"
+              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 shrink-0 transition-colors"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <div
+              ref={pillSliderRef}
+              className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5 flex-1 min-w-0"
+            >
+              {catalogTlds.map((item) => {
+                const formatted = formatPrice(item.registrationPrice, currency, item.totalPriceGhs ?? item.priceGhs);
+                return (
+                  <button
+                    key={item.tld}
+                    type="button"
+                    onClick={() => {
+                      const base = currentTerm.trim() ? currentTerm.split('.')[0] : 'mybrand';
+                      const queryToUse = `${base || 'mybrand'}${item.tld}`;
+                      handleTermChange(queryToUse);
+                      handleSearchSubmit(queryToUse);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:text-white transition-all flex items-center gap-1.5 shadow-sm shrink-0"
+                  >
+                    <span className="text-cyan-400 font-extrabold">{item.tld}</span>
+                    <span className="text-[11px] text-slate-300 font-mono">{formatted}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <button
+              type="button"
+              onClick={() => scrollPillSlider('right')}
+              aria-label="Scroll extensions right"
+              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 shrink-0 transition-colors"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenAi}
-              className="px-3 py-1 rounded-lg bg-indigo-900/60 hover:bg-indigo-800/80 border border-indigo-500/40 text-xs font-bold text-indigo-300 flex items-center gap-1.5 transition-all"
+              className="px-3 py-1 rounded-lg bg-indigo-900/60 hover:bg-indigo-800/80 border border-indigo-500/40 text-xs font-bold text-indigo-300 flex items-center gap-1.5 transition-all shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
               AI Ideas

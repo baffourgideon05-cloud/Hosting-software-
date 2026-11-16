@@ -82,47 +82,47 @@ class SecretManagerService {
   private initVault() {
     if (this.isInitialized) return;
 
-    // Default system seed secrets if file doesn't exist
+    // Default system seed secrets loaded from environment variables (never hardcode live secrets in source)
     const defaultSecrets: Array<{ key: string; value: string; category: SecretMetadata['category']; description: string }> = [
       {
         key: 'PAYSTACK_SECRET_KEY',
-        value: process.env.PAYSTACK_SECRET_KEY || 'sk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b',
+        value: process.env.PAYSTACK_SECRET_KEY || '',
         category: 'paystack',
-        description: 'Paystack Payment Gateway Live Secret Key (Bearer Auth)',
+        description: 'Paystack Payment Gateway Secret Key (Bearer Auth)',
       },
       {
         key: 'PAYSTACK_PUBLIC_KEY',
-        value: process.env.PAYSTACK_PUBLIC_KEY || 'pk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b',
+        value: process.env.PAYSTACK_PUBLIC_KEY || '',
         category: 'paystack',
         description: 'Paystack Client-side Public Key',
       },
       {
         key: 'PAYSTACK_WEBHOOK_SECRET',
-        value: process.env.PAYSTACK_WEBHOOK_SECRET || 'whsec_celoxa_paystack_hmac512_live_2026',
+        value: process.env.PAYSTACK_WEBHOOK_SECRET || '',
         category: 'paystack',
         description: 'HMAC-SHA512 Webhook Signature Secret',
       },
       {
         key: 'WHM_PRIMARY_ROOT_TOKEN',
-        value: process.env.WHM_API_TOKEN || 'CELOXA_WHM_TOKEN_892348_SECURE_KEY',
+        value: process.env.WHM_API_TOKEN || '',
         category: 'whm_cpanel',
-        description: 'cPanel/WHM Cluster API 1 Node Root Authentication Token',
+        description: 'cPanel/WHM Cluster API 1 Node Authentication Token',
       },
       {
         key: 'SMTP_PASSWORD',
-        value: process.env.SMTP_PASS || 'celoxa_smtp_relay_pass_2026',
+        value: process.env.SMTP_PASS || '',
         category: 'smtp',
         description: 'Transactional Mail Relaying Password',
       },
       {
         key: 'REGISTRAR_EPP_SEED',
-        value: process.env.REGISTRAR_EPP_SEED || 'EPP_MASTER_CELOXA_IANA_9942_SECRET_KEY',
+        value: process.env.REGISTRAR_EPP_SEED || '',
         category: 'registrar',
         description: 'Authoritative Domain Registry EPP Authorization Seed Key',
       },
       {
         key: 'DATABASE_BACKUP_ENCRYPTION_KEY',
-        value: process.env.DB_BACKUP_KEY || 'db_aes_gcm_master_snapshot_key_2026',
+        value: process.env.DB_BACKUP_KEY || '',
         category: 'database',
         description: 'Disaster Recovery Database Snapshot AES-256 Encryption Key',
       },

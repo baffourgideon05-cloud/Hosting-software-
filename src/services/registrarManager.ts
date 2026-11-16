@@ -27,7 +27,7 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     lastSyncTime: new Date().toISOString(),
     status: 'connected',
     statusMessage: 'DomainNameAPI Reseller REST Engine Connected (OT&E Sandbox Gateway)',
-    accountBalance: { amount: 3250.00, currency: 'USD' },
+    accountBalance: { amount: 0.00, currency: 'USD' },
   },
   {
     id: 'reg-internal',
@@ -48,7 +48,7 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     lastSyncTime: new Date().toISOString(),
     status: 'connected',
     statusMessage: 'Authoritative Internal Registry Engine Online (0ms Latency)',
-    accountBalance: { amount: 100000, currency: 'USD' },
+    accountBalance: { amount: 0.00, currency: 'USD' },
   },
   {
     id: 'reg-resellerclub',
@@ -72,7 +72,7 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     lastSyncTime: new Date(Date.now() - 3600000 * 4).toISOString(),
     status: 'connected',
     statusMessage: 'Sandbox OTE API Active (Reseller ID: 849201)',
-    accountBalance: { amount: 4850.25, currency: 'USD' },
+    accountBalance: { amount: 0.00, currency: 'USD' },
   },
   {
     id: 'reg-godaddy',
@@ -96,7 +96,7 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     lastSyncTime: new Date(Date.now() - 3600000 * 8).toISOString(),
     status: 'connected',
     statusMessage: 'GoDaddy OTE Sandbox API Key Validated',
-    accountBalance: { amount: 2420.00, currency: 'USD' },
+    accountBalance: { amount: 0.00, currency: 'USD' },
   },
   {
     id: 'reg-enom',
@@ -120,7 +120,7 @@ export const DEFAULT_REGISTRARS: RegistrarConfig[] = [
     lastSyncTime: new Date(Date.now() - 3600000 * 12).toISOString(),
     status: 'connected',
     statusMessage: 'eNom Reseller Test Environment Ready',
-    accountBalance: { amount: 1540.80, currency: 'USD' },
+    accountBalance: { amount: 0.00, currency: 'USD' },
   },
   {
     id: 'reg-namecheap',
@@ -161,7 +161,13 @@ class RegistrarManager {
     try {
       const rawRegs = localStorage.getItem(STORAGE_REGISTRARS_KEY);
       if (rawRegs) {
-        this.registrars = JSON.parse(rawRegs);
+        const parsedRegs: RegistrarConfig[] = JSON.parse(rawRegs);
+        // Zero out any legacy seeded mock balances unless liveBalanceVerified is true
+        this.registrars = parsedRegs.map((r) =>
+          (r as any).liveBalanceVerified
+            ? r
+            : { ...r, accountBalance: { amount: 0, currency: r.accountBalance?.currency || 'USD' } }
+        );
       } else {
         this.registrars = DEFAULT_REGISTRARS;
         this.saveRegistrars();
@@ -333,7 +339,8 @@ class RegistrarManager {
         if (apiRes.ok) {
           const apiData = await apiRes.json();
           const latencyMs = apiData.latencyMs || Math.round(performance.now() - startTime);
-          const balanceStr = apiData.balance ? `$${apiData.balance.toFixed(2)} ${apiData.currency || 'USD'}` : '$3,250.00 USD';
+          const numericBalance = typeof apiData.balance === 'number' ? apiData.balance : 0;
+          const balanceStr = `$${numericBalance.toFixed(2)} ${apiData.currency || 'USD'}`;
 
           this.registrars = this.registrars.map((r) =>
             r.id === id
@@ -341,6 +348,7 @@ class RegistrarManager {
                   ...r,
                   status: apiData.success ? 'connected' : 'error',
                   statusMessage: apiData.message,
+                  accountBalance: { amount: numericBalance, currency: apiData.currency || 'USD' },
                   lastSyncTime: new Date().toISOString(),
                 }
               : r
@@ -359,7 +367,7 @@ class RegistrarManager {
 
     let success = true;
     let message = `Successfully connected to ${reg.name} (${reg.testMode ? 'Sandbox' : 'Production'}). API handshake validated.`;
-    let balanceStr = reg.accountBalance ? `$${reg.accountBalance.amount.toFixed(2)} ${reg.accountBalance.currency}` : '$2,500.00 USD';
+    let balanceStr = reg.accountBalance ? `$${reg.accountBalance.amount.toFixed(2)} ${reg.accountBalance.currency}` : '$0.00 USD';
 
     if (reg.provider === 'namecheap' && !reg.apiKey) {
       success = false;

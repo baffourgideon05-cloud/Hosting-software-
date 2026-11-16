@@ -33,7 +33,6 @@ import {
   Eye,
   Edit3,
   Sliders,
-  Sparkles,
   UserCheck,
   CheckCircle,
   XCircle,
@@ -81,7 +80,6 @@ export const SearsifyHostingHub: React.FC<Props> = ({ onClose }) => {
   const [showAddServerModal, setShowAddServerModal] = useState(false);
   const [editingServer, setEditingServer] = useState<SearsifyServer | null>(null);
   const [selectedJob, setSelectedJob] = useState<SearsifyProvisioningJob | null>(null);
-  const [showSimulationModal, setShowSimulationModal] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
 
@@ -97,13 +95,6 @@ export const SearsifyHostingHub: React.FC<Props> = ({ onClose }) => {
   const [srvMaxStorage, setSrvMaxStorage] = useState(500);
   const [srvMaxAccounts, setSrvMaxAccounts] = useState(250);
   const [srvNotes, setSrvNotes] = useState('');
-
-  // Simulation Form
-  const [simDomain, setSimDomain] = useState('newclientghana.com');
-  const [simCustomerName, setSimCustomerName] = useState('Emmanuel Asante');
-  const [simCustomerEmail, setSimCustomerEmail] = useState('emmanuel@newclientghana.com');
-  const [simPackageId, setSimPackageId] = useState('pkg-starter');
-  const [simCountry, setSimCountry] = useState('GH');
 
   // Subscribe to engine changes
   useEffect(() => {
@@ -198,32 +189,6 @@ export const SearsifyHostingHub: React.FC<Props> = ({ onClose }) => {
     setSrvNotes('');
   };
 
-  // Run Simulation
-  const handleRunSimulation = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!simDomain || !simCustomerEmail) return;
-
-    const ordNum = Math.floor(100000 + Math.random() * 900000);
-    const pkg = packageMappings.find((p) => p.id === simPackageId) || packageMappings[0];
-
-    // Enqueue job into Searsify engine
-    const job = searsifyHostingEngine.enqueueProvisioningJob({
-      orderId: `ORD-${ordNum}`,
-      invoiceId: `INV-${ordNum}`,
-      customerId: `user-sim-${Date.now()}`,
-      customerName: simCustomerName,
-      customerEmail: simCustomerEmail,
-      domain: simDomain,
-      packageName: pkg.searsifyProductName,
-      packageId: pkg.id,
-      customerCountry: simCountry,
-    });
-
-    setShowSimulationModal(false);
-    setActiveTab('queue');
-    setSelectedJob(job);
-  };
-
   // Calculations for KPI Cards
   const totalStorageGb = servers.reduce((sum, s) => sum + s.maxStorageGb, 0);
   const usedStorageGb = servers.reduce((sum, s) => sum + s.usedStorageGb, 0);
@@ -273,13 +238,6 @@ export const SearsifyHostingHub: React.FC<Props> = ({ onClose }) => {
 
         {/* Global Controls */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowSimulationModal(true)}
-            className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-medium rounded-lg shadow-sm transition"
-          >
-            <Sparkles className="w-4 h-4" />
-            Simulate Purchase Flow
-          </button>
           <button
             onClick={handleSyncAll}
             disabled={isSyncing}
@@ -1525,121 +1483,6 @@ export const SearsifyHostingHub: React.FC<Props> = ({ onClose }) => {
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg shadow-sm"
                 >
                   Save Server Node
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* MODAL: SIMULATE PURCHASING FLOW */}
-      {/* ======================================================== */}
-      {showSimulationModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-400" />
-                  Simulate Verified Customer Purchase
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Simulate an instant customer order with verified payment to watch the Searsify smart server allocation and WHM API provisioning engine in real-time.
-                </p>
-              </div>
-              <button onClick={() => setShowSimulationModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRunSimulation} className="space-y-3 text-xs">
-              <div>
-                <label className="text-slate-400 block mb-1">Target Domain Name</label>
-                <input
-                  type="text"
-                  required
-                  value={simDomain}
-                  onChange={(e) => setSimDomain(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-400 block mb-1">Customer Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={simCustomerName}
-                    onChange={(e) => setSimCustomerName(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-slate-400 block mb-1">Customer Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={simCustomerEmail}
-                    onChange={(e) => setSimCustomerEmail(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-400 block mb-1">Select Hosting Product</label>
-                  <select
-                    value={simPackageId}
-                    onChange={(e) => setSimPackageId(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                  >
-                    {packageMappings.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.searsifyProductName} ({p.storageGb}GB)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-slate-400 block mb-1">Customer Country/Region</label>
-                  <select
-                    value={simCountry}
-                    onChange={(e) => setSimCountry(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="GH">Ghana (GH)</option>
-                    <option value="NG">Nigeria (NG)</option>
-                    <option value="US">United States (US)</option>
-                    <option value="GB">United Kingdom (GB)</option>
-                    <option value="DE">Germany (EU)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] text-slate-400 space-y-1">
-                <span className="font-semibold text-slate-300 block">Automation Sequence:</span>
-                <div>1. Payment verified & marked paid.</div>
-                <div>2. Evaluates servers (bypassing any servers &gt;= 90% capacity).</div>
-                <div>3. Invokes WHM API 1 createacct asynchronously.</div>
-                <div>4. Binds DNS nameservers and generates secure credential email.</div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowSimulationModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg shadow-sm flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> Launch Automation
                 </button>
               </div>
             </form>

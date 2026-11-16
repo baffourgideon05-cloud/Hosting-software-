@@ -56,18 +56,18 @@ const INTERNAL_MSGS_FILE_PATH = path.join(process.cwd(), '.server_internal_messa
 
 export const PERMANENT_STACKED_BREVO_CONFIG: EmailGatewayConfig = {
   provider: 'brevo_smtp',
-  brevoApiKey: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
-  brevoSenderName: 'Celoxa Ghana Cloud Systems',
-  brevoSenderEmail: 'baffourgideon05@gmail.com',
-  host: 'smtp-relay.brevo.com',
-  port: 587,
+  brevoApiKey: process.env.BREVO_API_KEY || '',
+  brevoSenderName: process.env.SMTP_FROM_NAME || 'Celoxa Ghana Cloud Systems',
+  brevoSenderEmail: process.env.SMTP_FROM_EMAIL || 'admin@celoxaghana.online',
+  host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
+  port: Number(process.env.SMTP_PORT) || 587,
   secure: false,
-  user: '91f058001@smtp-brevo.com',
-  pass: 'xsmtpsib-f52788ff60b0cf9eab6a5fd72e248b28bd8ac4b31b04007e0e0227815abc2ca8-FMmAUCFQwbwYx9ie',
-  fromName: 'Celoxa Ghana Cloud Systems',
-  fromEmail: 'baffourgideon05@gmail.com',
-  replyTo: 'baffourgideon05@gmail.com',
-  isConfigured: true
+  user: process.env.SMTP_USER || '',
+  pass: process.env.SMTP_PASS || process.env.BREVO_API_KEY || '',
+  fromName: process.env.SMTP_FROM_NAME || 'Celoxa Ghana Cloud Systems',
+  fromEmail: process.env.SMTP_FROM_EMAIL || 'admin@celoxaghana.online',
+  replyTo: process.env.SMTP_REPLY_TO || 'admin@celoxaghana.online',
+  isConfigured: Boolean(process.env.SMTP_PASS || process.env.BREVO_API_KEY)
 };
 
 function loadInitialConfig(): EmailGatewayConfig {
@@ -77,7 +77,7 @@ function loadInitialConfig(): EmailGatewayConfig {
       const parsed = JSON.parse(raw);
       const isBrevoSmtpKey = Boolean(parsed.brevoApiKey && String(parsed.brevoApiKey).startsWith('xsmtpsib-'));
       const pass = parsed.pass || (isBrevoSmtpKey ? parsed.brevoApiKey : PERMANENT_STACKED_BREVO_CONFIG.pass);
-      const user = parsed.user || (parsed.host?.includes('brevo.com') ? '91f058001@smtp-brevo.com' : PERMANENT_STACKED_BREVO_CONFIG.user);
+      const user = parsed.user || PERMANENT_STACKED_BREVO_CONFIG.user;
       return {
         provider: parsed.provider || (isBrevoSmtpKey ? 'brevo_smtp' : 'brevo_api'),
         brevoApiKey: parsed.brevoApiKey || process.env.BREVO_API_KEY || PERMANENT_STACKED_BREVO_CONFIG.brevoApiKey,
@@ -91,18 +91,11 @@ function loadInitialConfig(): EmailGatewayConfig {
         fromName: parsed.fromName || PERMANENT_STACKED_BREVO_CONFIG.fromName,
         fromEmail: parsed.fromEmail || PERMANENT_STACKED_BREVO_CONFIG.fromEmail,
         replyTo: parsed.replyTo || PERMANENT_STACKED_BREVO_CONFIG.replyTo,
-        isConfigured: true
+        isConfigured: Boolean(pass || parsed.brevoApiKey || PERMANENT_STACKED_BREVO_CONFIG.brevoApiKey)
       };
     }
   } catch (err) {
     console.error('Failed to load .server_email_config.json:', err);
-  }
-
-  // Ensure .server_email_config.json exists on disk with stacked credentials
-  try {
-    fs.writeFileSync(CONFIG_FILE_PATH, JSON.stringify(PERMANENT_STACKED_BREVO_CONFIG, null, 2), 'utf-8');
-  } catch {
-    // Ignore in read-only environments
   }
 
   return {
@@ -118,7 +111,7 @@ function loadInitialConfig(): EmailGatewayConfig {
     fromName: process.env.SMTP_FROM_NAME || PERMANENT_STACKED_BREVO_CONFIG.fromName,
     fromEmail: process.env.SMTP_FROM_EMAIL || PERMANENT_STACKED_BREVO_CONFIG.fromEmail,
     replyTo: PERMANENT_STACKED_BREVO_CONFIG.replyTo,
-    isConfigured: true
+    isConfigured: Boolean(process.env.SMTP_PASS || process.env.BREVO_API_KEY)
   };
 }
 

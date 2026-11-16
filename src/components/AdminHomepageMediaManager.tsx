@@ -35,6 +35,7 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<string | null>(null);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -47,7 +48,7 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
 
   const handleFileSelect = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      alert('Please upload an image file (PNG, JPEG, WebP, SVG).');
+      showNotification('Please upload an image file (PNG, JPEG, WebP, SVG).');
       return;
     }
 
@@ -84,7 +85,7 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
   const handleSaveUploadedImage = () => {
     const imgSource = previewImage || customUrlInput.trim();
     if (!imgSource) {
-      alert('Please select a file or enter an image URL.');
+      showNotification('Please select a file or enter an image URL.');
       return;
     }
 
@@ -124,10 +125,16 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Delete this image from custom uploads?')) {
-      homepageMediaService.deleteUploadedImage(id);
-      showNotification('Image deleted from library.');
+    const key = `del:${id}`;
+    if (pendingConfirmAction !== key) {
+      setPendingConfirmAction(key);
+      showNotification('Click Delete again to confirm removing this image.');
+      setTimeout(() => setPendingConfirmAction((p) => (p === key ? null : p)), 4000);
+      return;
     }
+    setPendingConfirmAction(null);
+    homepageMediaService.deleteUploadedImage(id);
+    showNotification('Image deleted from library.');
   };
 
   const showNotification = (msg: string) => {
@@ -724,15 +731,24 @@ export const AdminHomepageMediaManager: React.FC<AdminHomepageMediaManagerProps>
               </div>
               <button
                 onClick={() => {
-                  if (confirm('Reset all homepage media to defaults?')) {
-                    homepageMediaService.resetToDefaults();
-                    showNotification('Defaults restored!');
+                  if (pendingConfirmAction !== 'reset_media') {
+                    setPendingConfirmAction('reset_media');
+                    showNotification('Click "Confirm Reset Defaults" again to restore factory visuals.');
+                    setTimeout(() => setPendingConfirmAction((p) => (p === 'reset_media' ? null : p)), 4000);
+                    return;
                   }
+                  setPendingConfirmAction(null);
+                  homepageMediaService.resetToDefaults();
+                  showNotification('Defaults restored!');
                 }}
-                className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition-colors"
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  pendingConfirmAction === 'reset_media'
+                    ? 'bg-rose-600 border-rose-500 text-white'
+                    : 'border-slate-700 hover:bg-slate-800 text-slate-300'
+                }`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reset Defaults</span>
+                <span>{pendingConfirmAction === 'reset_media' ? 'Confirm Reset Defaults' : 'Reset Defaults'}</span>
               </button>
             </div>
           </div>

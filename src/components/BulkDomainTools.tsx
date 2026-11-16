@@ -177,7 +177,7 @@ export const BulkDomainTools: React.FC<BulkDomainToolsProps> = ({
                             )}
                           </td>
                           <td className="p-3 font-bold text-slate-900 dark:text-white">
-                            {formatPrice(item.registrationPrice, currency)}
+                            {formatPrice(item.registrationPrice, currency, item.totalPriceGhs ?? item.priceGhs)}
                           </td>
                           <td className="p-3 text-right">
                             {item.isAvailable ? (

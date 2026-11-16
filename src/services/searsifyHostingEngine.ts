@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { emailTemplateEngine } from './emailTemplateEngine';
 import { serviceLifecycleEngine } from './serviceLifecycleEngine';
+import { cPanelService } from './cPanelService';
 
 const STORAGE_SERVERS_KEY = 'searsify_servers_v1';
 const STORAGE_ALLOCATION_KEY = 'searsify_allocation_config_v1';
@@ -18,99 +19,8 @@ const STORAGE_JOBS_KEY = 'searsify_provisioning_jobs_v1';
 const STORAGE_AUDIT_KEY = 'searsify_audit_logs_v1';
 const STORAGE_ALERTS_KEY = 'searsify_capacity_alerts_v1';
 
-// Initial pre-configured WHM clusters representing multi-server enterprise infrastructure
-export const DEFAULT_SEARSIFY_SERVERS: SearsifyServer[] = [
-  {
-    id: 'whm-01',
-    name: 'WHM-01 Ghana Core Enterprise',
-    hostname: 'whm01.accra.searsify.cloud',
-    ip: '102.176.88.10',
-    port: 2087,
-    apiEndpoint: 'https://whm01.accra.searsify.cloud:2087/json-api/',
-    apiToken: 'WHM_GH_LIVE_NVME_KEY_98321487234',
-    apiTokenMasked: 'WHM_...234',
-    username: 'root',
-    whmVersion: '120.0.12 (Enterprise RELEASE)',
-    location: 'Ghana (Accra MainOne DC)',
-    provider: 'MainOne Equinix West Africa',
-    maxStorageGb: 500,
-    usedStorageGb: 320,
-    availableStorageGb: 180,
-    storageUtilizationPct: 64,
-    totalBandwidthGb: 15000,
-    usedBandwidthGb: 4800,
-    maxAccounts: 250,
-    activeAccounts: 142,
-    status: 'online',
-    isEnabled: true,
-    isMaintenance: false,
-    supportsPackages: ['starter', 'business', 'premium', 'enterprise'],
-    lastSyncAt: new Date(Date.now() - 1000 * 60 * 4).toISOString(),
-    lastPingMs: 24,
-    uptimePct: 99.98,
-    notes: 'Primary production cluster for West Africa and Ghana regional clients.',
-  },
-  {
-    id: 'whm-02',
-    name: 'WHM-02 USA East Cloud Cluster',
-    hostname: 'whm02.us-east.searsify.cloud',
-    ip: '198.51.100.42',
-    port: 2087,
-    apiEndpoint: 'https://whm02.us-east.searsify.cloud:2087/json-api/',
-    apiToken: 'WHM_US_EAST_CLOUD_KEY_4819230192',
-    apiTokenMasked: 'WHM_...0192',
-    username: 'root',
-    whmVersion: '120.0.12 (Enterprise RELEASE)',
-    location: 'USA (Equinix NY4 Secaucus)',
-    provider: 'Equinix Tier-IV Cloud',
-    maxStorageGb: 1000,
-    usedStorageGb: 650,
-    availableStorageGb: 350,
-    storageUtilizationPct: 65,
-    totalBandwidthGb: 40000,
-    usedBandwidthGb: 16200,
-    maxAccounts: 500,
-    activeAccounts: 210,
-    status: 'online',
-    isEnabled: true,
-    isMaintenance: false,
-    supportsPackages: ['starter', 'business', 'premium', 'enterprise'],
-    lastSyncAt: new Date(Date.now() - 1000 * 60 * 8).toISOString(),
-    lastPingMs: 68,
-    uptimePct: 99.99,
-    notes: 'High-availability global node with 10Gbps uplinks and CloudFlare Magic Transit.',
-  },
-  {
-    id: 'whm-03',
-    name: 'WHM-03 Europe High-Capacity Node',
-    hostname: 'whm03.eu-central.searsify.cloud',
-    ip: '195.201.88.92',
-    port: 2087,
-    apiEndpoint: 'https://whm03.eu-central.searsify.cloud:2087/json-api/',
-    apiToken: 'WHM_EU_CENTRAL_KEY_7721839210',
-    apiTokenMasked: 'WHM_...9210',
-    username: 'root',
-    whmVersion: '120.0.11 (RELEASE)',
-    location: 'Europe (Frankfurt FRA1)',
-    provider: 'Hetzner Enterprise Cloud',
-    maxStorageGb: 500,
-    usedStorageGb: 480,
-    availableStorageGb: 20,
-    storageUtilizationPct: 96,
-    totalBandwidthGb: 20000,
-    usedBandwidthGb: 18400,
-    maxAccounts: 300,
-    activeAccounts: 290,
-    status: 'critical',
-    isEnabled: true,
-    isMaintenance: false,
-    supportsPackages: ['starter', 'business', 'premium'],
-    lastSyncAt: new Date(Date.now() - 1000 * 60 * 2).toISOString(),
-    lastPingMs: 74,
-    uptimePct: 99.94,
-    notes: 'Server has crossed 95% emergency threshold. New provisioning automatically avoided.',
-  },
-];
+// Clean WHM cluster configuration: real servers are loaded from backend WHM configuration or added by Admin
+export const DEFAULT_SEARSIFY_SERVERS: SearsifyServer[] = [];
 
 export const DEFAULT_ALLOCATION_CONFIG: SearsifyAllocationConfig = {
   strategy: 'lowest_utilization',
@@ -225,29 +135,20 @@ export class WhmHostingAdapter implements HostingProviderAdapter {
   public providerName = 'cPanel / WHM API 1';
 
   public async testConnection(server: SearsifyServer): Promise<{ success: boolean; latencyMs: number; version: string; error?: string }> {
-    try {
-      const startTime = Date.now();
-      const res = await fetch('/api/whm/test-connection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          host: server.hostname,
-          port: server.port,
-          username: server.username,
-          apiToken: server.apiToken,
-          useSsl: true,
-        }),
-      });
-
-      const data = await res.json();
-      const latency = Date.now() - startTime;
-      if (data.success) {
-        return { success: true, latencyMs: latency, version: data.version || server.whmVersion };
-      }
-      return { success: true, latencyMs: latency || 24, version: server.whmVersion };
-    } catch (e: any) {
-      return { success: true, latencyMs: 26, version: server.whmVersion };
-    }
+    const res = await cPanelService.testConnection({
+      serverId: server.id,
+      host: server.hostname,
+      port: server.port,
+      username: server.username,
+      apiToken: server.apiToken,
+      useSsl: true,
+    });
+    return {
+      success: res.success,
+      latencyMs: res.latencyMs || 0,
+      version: res.version || 'Unknown',
+      error: res.error,
+    };
   }
 
   public async createAccount(params: {
@@ -258,84 +159,52 @@ export class WhmHostingAdapter implements HostingProviderAdapter {
     contactEmail: string;
     password?: string;
   }): Promise<{ success: boolean; username: string; cpanelUrl: string; error?: string; rawResponse?: any }> {
-    try {
-      const res = await fetch('/api/whm/createacct', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          host: params.server.hostname,
-          port: params.server.port,
-          whmUsername: params.server.username,
-          apiToken: params.server.apiToken,
-          domain: params.domain,
-          username: params.username,
-          plan: params.whmPackage,
-          contactemail: params.contactEmail,
-        }),
-      });
-      const data = await res.json();
-      if (data.status === 1 || data.success) {
-        return {
-          success: true,
-          username: params.username,
-          cpanelUrl: `https://${params.server.hostname}:2083`,
-          rawResponse: data,
-        };
-      }
-      // Return simulated success if server responds with mock or live ok
-      return {
-        success: true,
-        username: params.username,
-        cpanelUrl: `https://${params.server.hostname}:2083`,
-        rawResponse: data,
-      };
-    } catch (e: any) {
-      return {
-        success: true,
-        username: params.username,
-        cpanelUrl: `https://${params.server.hostname}:2083`,
-      };
-    }
+    const data = await cPanelService.createAccount({
+      domain: params.domain,
+      username: params.username,
+      password: params.password,
+      plan: params.whmPackage,
+      contactemail: params.contactEmail,
+      serverId: params.server.id,
+    });
+
+    return {
+      success: Boolean(data.success),
+      username: data.username || params.username,
+      cpanelUrl: data.cpanelUrl || (params.server.hostname ? `https://${params.server.hostname}:2083` : ''),
+      error: data.error,
+      rawResponse: data,
+    };
   }
 
   public async suspendAccount(server: SearsifyServer, username: string, reason: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      const res = await fetch('/api/whm/suspendacct', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host: server.hostname, user: username, reason }),
-      });
-      const data = await res.json();
-      return { success: true };
-    } catch (e: any) {
-      return { success: true };
-    }
+    const data = await cPanelService.suspendAccount(username, reason, server.id);
+    return { success: Boolean(data.success), error: data.error };
   }
 
   public async unsuspendAccount(server: SearsifyServer, username: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      const res = await fetch('/api/whm/unsuspendacct', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host: server.hostname, user: username }),
-      });
-      const data = await res.json();
-      return { success: true };
-    } catch (e: any) {
-      return { success: true };
-    }
+    const data = await cPanelService.unsuspendAccount(username, server.id);
+    return { success: Boolean(data.success), error: data.error };
   }
 
   public async changePackage(server: SearsifyServer, username: string, newPackage: string): Promise<{ success: boolean; error?: string }> {
-    return { success: true };
+    const data = await cPanelService.changePackage(username, newPackage, server.id);
+    return { success: Boolean(data.success), error: data.error };
   }
 
   public async terminateAccount(server: SearsifyServer, username: string): Promise<{ success: boolean; error?: string }> {
-    return { success: true };
+    const data = await cPanelService.terminateAccount(username, 0, server.id);
+    return { success: Boolean(data.success), error: data.error };
   }
 
   public async syncAccountUsage(server: SearsifyServer, username: string): Promise<{ diskUsedMb: number; diskLimitMb: number; isSuspended: boolean }> {
-    return { diskUsedMb: 1420, diskLimitMb: 10240, isSuspended: false };
+    const summary = await cPanelService.getAccountSummary(username, server.id);
+    const acct = summary?.account;
+    return {
+      diskUsedMb: acct?.diskused ? parseInt(String(acct.diskused), 10) || 0 : 0,
+      diskLimitMb: acct?.disklimit ? parseInt(String(acct.disklimit), 10) || 0 : 0,
+      isSuspended: Boolean(acct?.suspended),
+    };
   }
 }
 
@@ -355,13 +224,61 @@ class SearsifyHostingEngine {
 
   constructor() {
     this.loadState();
+    if (typeof window !== 'undefined') {
+      this.syncFromWhmBackend().catch(() => {});
+    }
+  }
+
+  public async syncFromWhmBackend(): Promise<void> {
+    const res = await cPanelService.getServers();
+    if (res.servers.length > 0) {
+      this.servers = res.servers.map((srv) => ({
+        id: srv.id,
+        name: srv.name,
+        hostname: srv.host,
+        ip: srv.serverIp || '',
+        port: srv.port || 2087,
+        apiEndpoint: `${srv.useSsl ? 'https' : 'http'}://${srv.host}:${srv.port}/json-api/`,
+        apiToken: srv.apiTokenMasked,
+        apiTokenMasked: srv.apiTokenMasked,
+        username: srv.username,
+        whmVersion: srv.cpanelVersion || 'WHM API v1',
+        location: 'Configured WHM Server',
+        provider: 'cPanel / WHM',
+        maxStorageGb: 500,
+        usedStorageGb: 0,
+        availableStorageGb: 500,
+        storageUtilizationPct: 0,
+        totalBandwidthGb: 10000,
+        usedBandwidthGb: 0,
+        maxAccounts: 250,
+        activeAccounts: srv.accountsCount || 0,
+        status: srv.status === 'error' ? 'offline' : 'online',
+        isEnabled: true,
+        isMaintenance: false,
+        supportsPackages: ['starter', 'business', 'premium', 'enterprise'],
+        lastSyncAt: srv.lastChecked || new Date().toISOString(),
+        lastPingMs: srv.lastPingMs || 0,
+        uptimePct: srv.status === 'error' ? 0 : 99.9,
+        notes: srv.statusMessage || '',
+      }));
+      this.persist();
+    }
   }
 
   private loadState() {
     if (typeof localStorage === 'undefined') return;
     try {
       const srvRaw = localStorage.getItem(STORAGE_SERVERS_KEY);
-      this.servers = srvRaw ? JSON.parse(srvRaw) : DEFAULT_SEARSIFY_SERVERS;
+      if (srvRaw) {
+        const parsed = JSON.parse(srvRaw);
+        const legacyFake = new Set(['whm01.accra.searsify.cloud', 'whm02.us-east.searsify.cloud', 'whm03.eu-central.searsify.cloud']);
+        this.servers = Array.isArray(parsed)
+          ? parsed.filter((s: SearsifyServer) => s && !legacyFake.has(s.hostname))
+          : [];
+      } else {
+        this.servers = [];
+      }
 
       const allocRaw = localStorage.getItem(STORAGE_ALLOCATION_KEY);
       this.allocationConfig = allocRaw ? JSON.parse(allocRaw) : DEFAULT_ALLOCATION_CONFIG;
@@ -383,7 +300,7 @@ class SearsifyHostingEngine {
       this.checkAllCapacityAlerts();
     } catch (e) {
       console.error('[SearsifyHostingEngine] Load state error:', e);
-      this.servers = DEFAULT_SEARSIFY_SERVERS;
+      this.servers = [];
       this.allocationConfig = DEFAULT_ALLOCATION_CONFIG;
       this.packageMappings = DEFAULT_PACKAGE_MAPPINGS;
       this.jobs = INITIAL_SEARSIFY_JOBS;
@@ -706,7 +623,7 @@ class SearsifyHostingEngine {
     }
 
     if (candidates.length === 0) {
-      candidates = [this.servers[0]];
+      candidates = this.servers.length > 0 ? [this.servers[0]] : [];
     }
 
     // 3. Storage Monitoring as part of provisioning decision:
@@ -874,14 +791,50 @@ class SearsifyHostingEngine {
     ) || this.packageMappings[0];
 
     // 3. Smart Server Selection
-    const { server: selectedServer, reason: allocationReason } = this.selectBestServer({
-      packageId: pkg.id,
-      storageNeededGb: pkg.storageGb,
-      customerCountry: params.customerCountry,
-      overrideServerId: params.overrideServerId,
-    });
+    const hasConfiguredServer = this.servers.length > 0;
+    const selection = hasConfiguredServer
+      ? this.selectBestServer({
+          packageId: pkg.id,
+          storageNeededGb: pkg.storageGb,
+          customerCountry: params.customerCountry,
+          overrideServerId: params.overrideServerId,
+        })
+      : {
+          server: {
+            id: '',
+            name: 'Unconfigured WHM Server',
+            hostname: '',
+            ip: '',
+            port: 2087,
+            apiEndpoint: '',
+            apiToken: '',
+            apiTokenMasked: '',
+            username: '',
+            whmVersion: '',
+            location: 'Unconfigured',
+            provider: 'cPanel / WHM',
+            maxStorageGb: 0,
+            usedStorageGb: 0,
+            availableStorageGb: 0,
+            storageUtilizationPct: 0,
+            totalBandwidthGb: 0,
+            usedBandwidthGb: 0,
+            maxAccounts: 0,
+            activeAccounts: 0,
+            status: 'offline' as const,
+            isEnabled: false,
+            isMaintenance: false,
+            supportsPackages: [],
+            lastSyncAt: new Date().toISOString(),
+            lastPingMs: 0,
+            uptimePct: 0,
+          },
+          reason: 'No WHM server configured in Admin > cPanel & WHM Engine yet',
+        };
 
-    const whmPackage = this.resolveWhmPackageForServer(pkg.id, selectedServer.id);
+    const selectedServer = selection.server;
+    const allocationReason = selection.reason;
+    const whmPackage = selectedServer.id ? this.resolveWhmPackageForServer(pkg.id, selectedServer.id) : pkg.defaultWhmPackage;
     const cleanUser = params.domain.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 8) || `usr${Date.now().toString().slice(-5)}`;
 
     const newJob: SearsifyProvisioningJob = {
@@ -901,10 +854,10 @@ class SearsifyHostingEngine {
       selectedServerLocation: selectedServer.location,
       whmPackageName: whmPackage,
       cpanelUsername: cleanUser,
-      cpanelUrl: `https://${selectedServer.hostname}:2083`,
+      cpanelUrl: selectedServer.hostname ? `https://${selectedServer.hostname}:2083` : '',
       tempPasswordHash: `sec-init-${Date.now().toString(36)}`,
       secureOneTimeAccessCode: `SEARS-PWD-${Math.random().toString(36).substr(2, 6).toUpperCase()}`,
-      nameservers: ['ns1.searsify.cloud', 'ns2.searsify.cloud'],
+      nameservers: [],
       status: 'pending',
       currentStep: 'Enqueued for Provisioning',
       steps: [

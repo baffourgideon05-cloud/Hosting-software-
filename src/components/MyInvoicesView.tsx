@@ -15,6 +15,8 @@ import {
 import { Invoice, Currency } from '../types';
 import { PaystackCheckoutModal } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
+import { commerceEngine } from '../services/commerceEngine';
+import { CURRENCY_RATES } from '../utils/domainSearchEngine';
 import { generatePrintablePdfDocument } from '../services/clientDocumentGenerator';
 
 interface MyInvoicesViewProps {
@@ -47,16 +49,12 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
   const currentSettings = systemDatabase.getSettings();
 
   const formatMoney = (amountGhs: number) => {
-    if (currency === 'EUR') {
-      return `€${(amountGhs / 16.5).toFixed(2)}`;
-    }
-    if (currency === 'USD') {
-      return `$${(amountGhs / 15.5).toFixed(2)}`;
-    }
-    if (currency === 'GBP') {
-      return `£${(amountGhs / 19.5).toFixed(2)}`;
-    }
-    return `GH₵${amountGhs.toFixed(2)}`;
+    const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+    const rateInfo = CURRENCY_RATES[currency] || CURRENCY_RATES.GHS;
+    if (currency === 'GHS') return `GH₵ ${amountGhs.toFixed(2)}`;
+    const amountUsd = amountGhs / ghsRate;
+    const converted = amountUsd * (rateInfo?.rate || 1);
+    return `${rateInfo?.symbol || '$'}${converted.toFixed(2)}`;
   };
 
   const filteredInvoices = invoices.filter(inv => {
@@ -69,9 +67,10 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
   const overdueInvoices = invoices.filter(inv => inv.status === 'unpaid');
   const totalOverdue = overdueInvoices.reduce((acc, curr) => acc + curr.total, 0);
 
-  const handlePaySuccess = () => {
+  const handlePaySuccess = (ref: string) => {
     if (selectedInvoice) {
       setInvoices(prev => prev.map(inv => inv.id === selectedInvoice.id ? { ...inv, status: 'paid', paidDate: new Date().toISOString().split('T')[0] } : inv));
+      commerceEngine.markInvoiceAsPaid(selectedInvoice.id, customerName || 'Paystack Customer', `Paystack (${ref})`);
       
       // Dispatch real invoice paid receipt directly to customer's email inbox within seconds
       import('../services/emailTemplateEngine').then(({ emailTemplateEngine }) => {
@@ -85,7 +84,7 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
             invoiceNumber: selectedInvoice.invoiceNumber,
             amount: selectedInvoice.total.toFixed(2),
             currency: currency === 'GHS' ? 'GH₵' : '$',
-            paymentMethod: 'Paystack Mobile Money / Card',
+            paymentMethod: `Paystack (${ref})`,
             date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
           }
         });
@@ -139,7 +138,7 @@ export const MyInvoicesView: React.FC<MyInvoicesViewProps> = ({
             }}
             className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-sm self-end sm:self-auto shrink-0"
           >
-            Pay All Overdue ({formatMoney(totalOverdue)})
+            Pay Invoice #{overdueInvoices[0].invoiceNumber} ({formatMoney(overdueInvoices[0].total)})
           </button>
         </div>
       )}

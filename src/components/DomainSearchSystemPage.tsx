@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Search, 
   Sparkles, 
@@ -7,24 +7,16 @@ import {
   ShoppingCart, 
   Zap, 
   ArrowRight, 
-  CheckCircle2, 
   Lock, 
   RefreshCw, 
   HelpCircle, 
   Layers, 
-  FolderGit2, 
-  TrendingUp, 
-  Building2, 
-  Check, 
-  X, 
+  ChevronLeft,
   ChevronRight,
-  Server,
-  Star,
-  Info,
-  Clock
+  X
 } from 'lucide-react';
-import { DomainResult, ViewMode, Currency } from '../types';
-import { formatPrice } from '../utils/domainSearchEngine';
+import { DomainResult, ViewMode, Currency, TLDDetail } from '../types';
+import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
 import { HeroSearch } from './HeroSearch';
 import { SearchFiltersBar } from './SearchFiltersBar';
 import { DomainCard } from './DomainCard';
@@ -115,42 +107,47 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
 }) => {
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [quickTransferInput, setQuickTransferInput] = useState('');
+  const [catalogTlds, setCatalogTlds] = useState<TLDDetail[]>(() => getActiveTldCatalog());
+  const extensionSliderRef = useRef<HTMLDivElement>(null);
 
-  const dbTlds = systemDatabase.getTlds();
+  useEffect(() => {
+    const unsub = systemDatabase.subscribe(() => {
+      setCatalogTlds(getActiveTldCatalog());
+    });
+    return () => unsub();
+  }, []);
 
-  // Featured TLD pricing chips
-  const popularTldChips = [
-    { tld: '.com', defaultPrice: 10.99, tag: 'Most Popular', highlight: true },
-    { tld: '.site', defaultPrice: 5.87, tag: 'Global Web', highlight: true },
-    { tld: '.ai', defaultPrice: 69.99, tag: 'AI Tech', highlight: true },
-    { tld: '.io', defaultPrice: 32.99, tag: 'Developer', highlight: false },
-    { tld: '.app', defaultPrice: 10.32, tag: 'Application', highlight: false },
-    { tld: '.org', defaultPrice: 11.99, tag: 'Non-Profit', highlight: false },
-    { tld: '.net', defaultPrice: 12.99, tag: 'Network', highlight: false },
-    { tld: '.store', defaultPrice: 4.99, tag: 'E-Commerce', highlight: false },
-    { tld: '.online', defaultPrice: 2.99, tag: 'Promo Deal', highlight: false },
-    { tld: '.tech', defaultPrice: 5.99, tag: 'Technology', highlight: false },
-  ].map((item) => {
-    const matched = dbTlds.find((t) => t.tld.toLowerCase() === item.tld.toLowerCase());
-    const rawPrice = matched ? matched.registrationPrice : item.defaultPrice;
+  const scrollExtensionsSlider = (direction: 'left' | 'right') => {
+    if (!extensionSliderRef.current) return;
+    const distance = direction === 'left' ? -320 : 320;
+    extensionSliderRef.current.scrollBy({ left: distance, behavior: 'smooth' });
+  };
+
+  // All active catalog TLD pricing chips for horizontal slider
+  const popularTldChips = catalogTlds.map((t) => {
+    const ghsVal = t.totalPriceGhs ?? t.priceGhs;
+    const isHighlight = ['.com', '.net', '.org', '.online', '.ai'].includes(t.tld.toLowerCase());
     return {
-      ...item,
-      formattedPrice: formatPrice(rawPrice, currency),
+      tld: t.tld,
+      tag: t.promoTag || t.category || 'Standard',
+      highlight: isHighlight,
+      formattedPrice: formatPrice(t.registrationPrice, currency, ghsVal),
     };
   });
 
   // Premier Global Extensions
   const popularGlobalExtensions = [
-    { ext: '.com', name: 'Commercial Standard', price: 10.32, desc: 'The gold standard for international business' },
-    { ext: '.net', name: 'Network Infrastructure', price: 11.61, desc: 'High-authority tech, cloud & platform identity' },
-    { ext: '.org', name: 'Organization & Non-Profit', price: 10.00, desc: 'Trusted worldwide for communities & projects' },
-    { ext: '.online', name: 'Modern Digital Space', price: 5.81, desc: 'Dynamic identity for modern websites & platforms' },
+    { ext: '.com', name: 'Commercial Standard', fallbackPrice: 10.32, fallbackGhs: 160, desc: 'The gold standard for international business' },
+    { ext: '.net', name: 'Network Infrastructure', fallbackPrice: 11.61, fallbackGhs: 180, desc: 'High-authority tech, cloud & platform identity' },
+    { ext: '.org', name: 'Organization & Non-Profit', fallbackPrice: 10.00, fallbackGhs: 155, desc: 'Trusted worldwide for communities & projects' },
+    { ext: '.online', name: 'Modern Digital Space', fallbackPrice: 5.81, fallbackGhs: 90, desc: 'Dynamic identity for modern websites & platforms' },
   ].map((item) => {
-    const matched = dbTlds.find((t) => t.tld.toLowerCase() === item.ext.toLowerCase());
-    const rawPrice = matched ? matched.registrationPrice : item.price;
+    const matched = catalogTlds.find((t) => t.tld.toLowerCase() === item.ext.toLowerCase());
+    const rawPrice = matched ? matched.registrationPrice : item.fallbackPrice;
+    const rawGhs = matched ? (matched.totalPriceGhs ?? matched.priceGhs) : item.fallbackGhs;
     return {
       ...item,
-      formattedPrice: formatPrice(rawPrice, currency),
+      formattedPrice: formatPrice(rawPrice, currency, rawGhs),
     };
   });
 
@@ -208,37 +205,57 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
         searchHistory={searchHistory}
         onClearHistory={onClearHistory}
         onOpenAiBrain={onOpenAiBrain}
+        currency={currency}
       />
 
       {/* ========================================================================= */}
-      {/* 2. POPULAR TLD EXTENSIONS TICKER & 1-CLICK SEARCH                         */}
+      {/* 2. POPULAR TLD EXTENSIONS SLIDER & 1-CLICK SEARCH                         */}
       {/* ========================================================================= */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-indigo-500" />
               <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                Top TLD Deals & Instant Extensions
+                Domain Extension Prices Slider
               </span>
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => onNavigateView('tlds')}
-                className="text-xs font-bold text-blue-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
+                type="button"
+                onClick={() => scrollExtensionsSlider('left')}
+                aria-label="Scroll extensions left"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
               >
-                <span>Browse All 500+ Extensions</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollExtensionsSlider('right')}
+                aria-label="Scroll extensions right"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onNavigateView('tlds')}
+                className="text-xs font-bold text-blue-600 dark:text-cyan-400 hover:underline flex items-center gap-1 ml-1"
+              >
+                <span>Browse All Extensions</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10 gap-2">
+          <div
+            ref={extensionSliderRef}
+            className="flex items-stretch gap-2.5 overflow-x-auto pb-1 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {popularTldChips.map((chip) => (
               <button
                 key={chip.tld}
                 onClick={() => handleTldQuickClick(chip.tld)}
-                className={`p-2 rounded-xl text-center border transition-all hover:scale-105 ${
+                className={`min-w-[116px] shrink-0 p-2.5 rounded-xl text-center border transition-all hover:scale-[1.03] ${
                   chip.highlight
                     ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-cyan-300 shadow-sm'
                     : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-400'

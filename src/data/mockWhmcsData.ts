@@ -1,84 +1,4 @@
-import { 
-  WhmcsServerNode, 
-  WhmcsHostingPackage, 
-  WhmcsProvisioningQueueItem, 
-  WhmcsAutomationCronLog, 
-  WhmcsCpanelEmailAccount, 
-  WhmcsCpanelDatabase, 
-  WhmcsSoftaculousApp 
-} from '../types';
-
-export const DEFAULT_WHMCS_SERVERS: WhmcsServerNode[] = [
-  {
-    id: 'srv-whm-01',
-    name: 'US-East WHM Cluster (cPanel/WHM)',
-    hostname: 'whm01.us-east.apexhosting.net',
-    ipAddress: '198.51.100.42',
-    module: 'cpanel',
-    serverGroup: 'North America Enterprise NVMe Group',
-    datacenter: 'Equinix NY4 (New Jersey, US)',
-    maxAccounts: 250,
-    activeAccounts: 184,
-    status: 'online',
-    cpuLoadPercentage: 24,
-    ramUsagePercentage: 48,
-    diskUsagePercentage: 62,
-    activeIpPool: ['198.51.100.42', '198.51.100.43', '198.51.100.44'],
-    accessHashConfigured: true,
-  },
-  {
-    id: 'srv-da-02',
-    name: 'EU-Central DirectAdmin Node',
-    hostname: 'da02.fra.apexhosting.net',
-    ipAddress: '198.51.100.88',
-    module: 'directadmin',
-    serverGroup: 'European DirectAdmin High-Speed Group',
-    datacenter: 'Interxion FRA1 (Frankfurt, DE)',
-    maxAccounts: 300,
-    activeAccounts: 210,
-    status: 'online',
-    cpuLoadPercentage: 18,
-    ramUsagePercentage: 35,
-    diskUsagePercentage: 45,
-    activeIpPool: ['198.51.100.88', '198.51.100.89'],
-    accessHashConfigured: true,
-  },
-  {
-    id: 'srv-plk-03',
-    name: 'Asia-Pacific Plesk Obsidian Host',
-    hostname: 'plesk03.sin.apexhosting.net',
-    ipAddress: '203.0.113.105',
-    module: 'plesk',
-    serverGroup: 'Asia Pacific Enterprise Plesk',
-    datacenter: 'Singtel DC (Singapore)',
-    maxAccounts: 150,
-    activeAccounts: 92,
-    status: 'online',
-    cpuLoadPercentage: 31,
-    ramUsagePercentage: 58,
-    diskUsagePercentage: 51,
-    activeIpPool: ['203.0.113.105'],
-    accessHashConfigured: true,
-  },
-  {
-    id: 'srv-sol-04',
-    name: 'KVM SolusVM Virtualization Cluster',
-    hostname: 'kvm-host-01.us-west.apexhosting.net',
-    ipAddress: '203.0.113.200',
-    module: 'solusvm',
-    serverGroup: 'High Performance VPS Pool',
-    datacenter: 'Silicon Valley DC (San Jose, US)',
-    maxAccounts: 50,
-    activeAccounts: 38,
-    status: 'online',
-    cpuLoadPercentage: 42,
-    ramUsagePercentage: 74,
-    diskUsagePercentage: 68,
-    activeIpPool: ['203.0.113.200', '203.0.113.201', '203.0.113.202'],
-    accessHashConfigured: true,
-  },
-];
-export const MOCK_WHMCS_SERVERS = DEFAULT_WHMCS_SERVERS;
+import { WhmcsHostingPackage } from '../types';
 
 export const DEFAULT_WHMCS_PACKAGES: WhmcsHostingPackage[] = [
   {
@@ -106,7 +26,7 @@ export const DEFAULT_WHMCS_PACKAGES: WhmcsHostingPackage[] = [
       'Free Wildcard SSL Certificates',
       'Automated Daily Backups & 1-Click Restore',
       'Professional Business Mailboxes',
-      'Modern Control Panel (cPanel / DirectAdmin)',
+      'Modern Control Panel (cPanel)',
       '1-Click App Installer (400+ Apps)',
       '24/7/365 Expert Support & 99.9% Uptime'
     ],
@@ -210,130 +130,11 @@ export const DEFAULT_WHMCS_PACKAGES: WhmcsHostingPackage[] = [
       '160 GB Enterprise NVMe SSD',
       '5,000 GB Monthly Bandwidth',
       'Full Root SSH / VNC Access',
-      'SolusVM Control Panel',
+      'Dedicated Cloud Control Panel',
       'Choice of Ubuntu / AlmaLinux / Debian / Windows',
       'DDoS Protection & 1 Dedicated IPv4'
     ],
   },
 ];
+
 export const MOCK_WHMCS_PACKAGES = DEFAULT_WHMCS_PACKAGES;
-
-export const DEFAULT_WHMCS_PROVISIONING_QUEUE: WhmcsProvisioningQueueItem[] = [
-  {
-    id: 'pq-101',
-    serviceId: 'hs-101',
-    domain: 'nexustech.io',
-    packageName: 'Business Pro Cloud NVMe',
-    action: 'Create Account',
-    serverId: 'srv-whm-01',
-    serverName: 'US-East WHM Cluster (cPanel/WHM)',
-    status: 'success',
-    queuedAt: '2026-08-08 10:15:00',
-    completedAt: '2026-08-08 10:15:04',
-  },
-  {
-    id: 'pq-102',
-    serviceId: 'hs-102',
-    domain: 'apexdomain.com',
-    packageName: 'Managed WordPress Enterprise',
-    action: 'Create Account',
-    serverId: 'srv-whm-01',
-    serverName: 'US-East WHM Cluster (cPanel/WHM)',
-    status: 'success',
-    queuedAt: '2026-08-08 11:20:00',
-    completedAt: '2026-08-08 11:20:03',
-  },
-  {
-    id: 'pq-103',
-    serviceId: 'hs-103',
-    domain: 'testsite-client.org',
-    packageName: 'NVMe Starter Hosting',
-    action: 'Suspend Account',
-    serverId: 'srv-da-02',
-    serverName: 'EU-Central DirectAdmin Node',
-    status: 'queued',
-    queuedAt: '2026-08-08 13:40:00',
-  },
-];
-export const MOCK_WHMCS_PROVISIONING_QUEUE = DEFAULT_WHMCS_PROVISIONING_QUEUE;
-
-export const DEFAULT_WHMCS_CRON_LOGS: WhmcsAutomationCronLog[] = [
-  {
-    id: 'cron-801',
-    jobName: 'Automated Daily Billing & Invoice Generation',
-    category: 'Billing & Invoicing',
-    executedAt: '2026-08-08 00:00:12',
-    status: 'success',
-    recordsProcessed: 142,
-    details: 'Generated 142 upcoming renewal invoices for services expiring within 30 days. Sent automated email notifications.',
-  },
-  {
-    id: 'cron-802',
-    jobName: 'Auto-Suspension & Overdue Enforcement',
-    category: 'Auto-Suspension',
-    executedAt: '2026-08-08 00:05:00',
-    status: 'success',
-    recordsProcessed: 3,
-    details: 'Suspended 3 hosting accounts with unpaid invoices past 7-day grace period. Dispatched cPanel suspension module API command.',
-  },
-  {
-    id: 'cron-803',
-    jobName: 'Domain Registrar Sync & Lock Audit',
-    category: 'Domain Sync',
-    executedAt: '2026-08-08 02:00:00',
-    status: 'success',
-    recordsProcessed: 512,
-    details: 'Synced registration status, expiry dates, and transfer lock flags across Enom/ResellerClub API adapters.',
-  },
-  {
-    id: 'cron-804',
-    jobName: 'Module Command Queue Processor',
-    category: 'Provisioning Queue',
-    executedAt: '2026-08-08 13:00:00',
-    status: 'success',
-    recordsProcessed: 8,
-    details: 'Processed 8 queued provisioning requests (6 cPanel account creations, 2 password resets). 0 errors reported.',
-  },
-];
-export const MOCK_WHMCS_CRON_LOGS = DEFAULT_WHMCS_CRON_LOGS;
-
-export const DEFAULT_CPANEL_EMAILS: WhmcsCpanelEmailAccount[] = [
-  { id: 'em-acc-1', email: 'contact@nexustech.io', usageMb: 145, quotaMb: 2048, forwardTo: 'alex.morgan@nexustech.io' },
-  { id: 'em-acc-2', email: 'support@nexustech.io', usageMb: 420, quotaMb: 5120 },
-  { id: 'em-acc-3', email: 'billing@nexustech.io', usageMb: 88, quotaMb: 2048 },
-  { id: 'em-acc-4', email: 'admin@nexustech.io', usageMb: 310, quotaMb: 10240 },
-];
-export const MOCK_CPANEL_EMAILS = DEFAULT_CPANEL_EMAILS;
-
-export const DEFAULT_CPANEL_DATABASES: WhmcsCpanelDatabase[] = [
-  { id: 'db-1', dbName: 'nexustec_wpdb', dbUser: 'nexustec_wpuser', sizeMb: 42 },
-  { id: 'db-2', dbName: 'nexustec_shop', dbUser: 'nexustec_shopusr', sizeMb: 128 },
-  { id: 'db-3', dbName: 'nexustec_analytics', dbUser: 'nexustec_anuser', sizeMb: 18 },
-];
-export const MOCK_CPANEL_DATABASES = DEFAULT_CPANEL_DATABASES;
-
-export const DEFAULT_SOFTACULOUS_APPS: WhmcsSoftaculousApp[] = [
-  {
-    id: 'app-1',
-    name: 'WordPress',
-    category: 'CMS',
-    version: '6.6.1',
-    installedUrl: 'https://nexustech.io',
-    installedPath: '/public_html',
-    dbName: 'nexustec_wpdb',
-    installedDate: '2025-08-15',
-    autoUpdate: true,
-  },
-  {
-    id: 'app-2',
-    name: 'WooCommerce Store',
-    category: 'E-Commerce',
-    version: '9.1.2',
-    installedUrl: 'https://nexustech.io/shop',
-    installedPath: '/public_html/shop',
-    dbName: 'nexustec_shop',
-    installedDate: '2025-10-01',
-    autoUpdate: true,
-  },
-];
-export const MOCK_SOFTACULOUS_APPS = DEFAULT_SOFTACULOUS_APPS;

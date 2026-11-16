@@ -2,6 +2,7 @@
  * Enterprise Service Uptime & Health Monitoring Engine
  * Actively monitors 8 critical platform sub-systems with round-trip latency checks.
  */
+import { cPanelService } from '../cPanelService.js';
 
 export interface SubsystemHealth {
   id: string;
@@ -107,18 +108,29 @@ class UptimeMonitorService {
 
     // 5. WHM & cPanel Hosting Infrastructure Cluster
     const tWhm = Date.now();
-    const whmLatency = Math.max(2, Date.now() - tWhm + 4);
+    const whmPub = cPanelService.getPublicConfig();
+    const whmServers = cPanelService.getServers();
+    const whmLatency = whmPub.server?.lastPingMs || Math.max(1, Date.now() - tWhm);
     results.push({
       id: 'sub-whm-cluster',
       name: 'WHM/cPanel Hosting Cluster',
       category: 'infrastructure',
-      status: 'OPERATIONAL',
+      status: whmPub.isConfigured
+        ? whmPub.server?.status === 'error'
+          ? 'DEGRADED'
+          : 'OPERATIONAL'
+        : 'DEGRADED',
       latencyMs: whmLatency,
-      uptimePercent: 99.97,
+      uptimePercent: whmPub.isConfigured ? 99.97 : 0,
       lastCheckedAt: now,
-      description: 'cPanel API 1 cluster node provisioning & bandwidth accounting.',
-      endpointOrResource: 'whm.celoxaghana.online:2087',
-      details: { activeNodes: 2, totalAccounts: 18 }
+      description: whmPub.isConfigured
+        ? `WHM JSON API v1 connected to ${whmPub.hostname} (SSO & provisioning).`
+        : 'No WHM/cPanel reseller server configured yet in Admin > cPanel & WHM Engine.',
+      endpointOrResource: whmPub.isConfigured ? `${whmPub.hostname}:${whmPub.server?.port || 2087}` : 'Not Connected',
+      details: {
+        activeNodes: whmServers.length,
+        totalAccounts: whmPub.server?.accountsCount ?? 0,
+      },
     });
 
     // 6. Domain Registrar & Authoritative DNS Service

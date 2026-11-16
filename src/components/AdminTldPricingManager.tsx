@@ -45,8 +45,10 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
   const [editingTld, setEditingTld] = useState<TLDDetail | null>(null);
   const [isNewTldModalOpen, setIsNewTldModalOpen] = useState(false);
   
-  // Feedback notification
+  // Feedback notification & inline confirmations
   const [feedback, setFeedback] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
+  const [confirmLossTld, setConfirmLossTld] = useState<string | null>(null);
+  const [pendingRestoreDefaults, setPendingRestoreDefaults] = useState(false);
 
   // Live "What-If" Simulation Sandbox state
   const [simPriceGhs, setSimPriceGhs] = useState<number>(100);
@@ -111,13 +113,16 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
     const cost = Number(editingTld.costPriceGhs) || 0;
     const retail = Number(editingTld.totalPriceGhs) || Number(editingTld.priceGhs) || 0;
     
-    if (cost > 0 && retail < cost) {
-      const confirmSave = window.confirm(
-        `CRITICAL FINANCIAL WARNING:\n\nThe selling price of GH₵ ${retail.toFixed(2)} is BELOW the wholesale registry cost of GH₵ ${cost.toFixed(2)}.\n\nThis will cause financial losses to the institution! Do you still want to proceed?`
-      );
-      if (!confirmSave) return;
+    if (cost > 0 && retail < cost && confirmLossTld !== editingTld.tld) {
+      setConfirmLossTld(editingTld.tld);
+      setFeedback({
+        type: 'error',
+        message: `Warning: Selling price GH₵ ${retail.toFixed(2)} is below wholesale cost GH₵ ${cost.toFixed(2)}. Click Save again to confirm loss override.`
+      });
+      return;
     }
 
+    setConfirmLossTld(null);
     systemDatabase.saveTld(editingTld);
     refreshTlds();
     setFeedback({
@@ -165,11 +170,17 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
 
   // Restore Default Safe Catalog
   const handleRestoreDefaults = () => {
-    const confirmReset = window.confirm(
-      'Are you sure you want to restore the recommended institutional pricing catalog? Any custom prices will be reset to safe enterprise defaults.'
-    );
-    if (!confirmReset) return;
+    if (!pendingRestoreDefaults) {
+      setPendingRestoreDefaults(true);
+      setFeedback({
+        type: 'info',
+        message: 'Click "Confirm Restore Defaults" again within 5 seconds to reset all TLD prices to defaults.'
+      });
+      setTimeout(() => setPendingRestoreDefaults(false), 5000);
+      return;
+    }
 
+    setPendingRestoreDefaults(false);
     systemDatabase.resetTldsToDefaults();
     refreshTlds();
     setFeedback({
@@ -209,7 +220,10 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
     
     // Check if exists
     if (tlds.some(t => t.tld.toLowerCase() === formattedTld)) {
-      alert(`The extension ${formattedTld} already exists in the catalog! Please edit it directly.`);
+      setFeedback({
+        type: 'error',
+        message: `The extension ${formattedTld} already exists in the catalog! Please edit it directly.`
+      });
       return;
     }
 
@@ -463,9 +477,13 @@ export const AdminTldPricingManager: React.FC<AdminTldPricingManagerProps> = ({
             </button>
             <button
               onClick={handleRestoreDefaults}
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all border border-slate-700"
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
+                pendingRestoreDefaults
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+              }`}
             >
-              Restore Catalog Defaults
+              {pendingRestoreDefaults ? 'Confirm Restore Defaults' : 'Restore Catalog Defaults'}
             </button>
           </div>
         </div>

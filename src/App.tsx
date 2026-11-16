@@ -67,6 +67,7 @@ import {
   getLiveSearchSuggestions,
   enrichResultsWithLiveAvailability,
   formatPrice,
+  getCartItemLineGhs,
   CURRENCY_RATES
 } from './utils/domainSearchEngine';
 
@@ -662,12 +663,12 @@ export default function App() {
 
     // Track cart addition telemetry
     try {
-      const ghsRate = CURRENCY_RATES[currency]?.rate || CURRENCY_RATES.GHS?.rate || 14.5;
+      const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
       realTimeAnalyticsEngine.trackCartAdd({
         name: domain.domain,
         type: 'domain',
         priceUsd: domain.registrationPrice,
-        priceGhs: domain.registrationPrice * ghsRate,
+        priceGhs: domain.totalPriceGhs ?? domain.priceGhs ?? Number((domain.registrationPrice * ghsRate).toFixed(2)),
       });
     } catch {}
 
@@ -742,12 +743,12 @@ export default function App() {
 
     // Track hosting cart addition telemetry
     try {
-      const ghsRate = CURRENCY_RATES[currency]?.rate || CURRENCY_RATES.GHS?.rate || 14.5;
+      const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
       realTimeAnalyticsEngine.trackCartAdd({
         name: newItem.packageName || newItem.domain,
         type: 'hosting',
         priceUsd: newItem.registrationPrice,
-        priceGhs: newItem.registrationPrice * ghsRate,
+        priceGhs: newItem.totalPriceGhs ?? newItem.priceGhs ?? Number((newItem.registrationPrice * ghsRate).toFixed(2)),
       });
     } catch {}
 
@@ -947,7 +948,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1">
+      <main className="flex-1 min-w-0 overflow-x-hidden">
 
         {/* VIEW 0: CLIENT DASHBOARD & CLIENT AREA */}
         {(currentView === 'client_portal' || currentView === 'dashboard') && (
@@ -1564,7 +1565,8 @@ export default function App() {
                         if (item.itemType === 'hosting') return acc + item.registrationPrice;
                         return acc + item.registrationPrice * (item.years || 1);
                       }, 0),
-                      currency
+                      currency,
+                      cart.reduce((acc, item) => acc + getCartItemLineGhs(item), 0)
                     )})
                   </span>
                 </div>
@@ -1662,17 +1664,18 @@ export default function App() {
       <InactivityLockModal
         isOpen={isLocked}
         user={systemDatabase.getCurrentUser() || {
-          id: 'usr-admin-default',
-          email: 'baffourgideon05@gmail.com',
-          fullName: 'Gideon Baffour (Admin)',
-          role: 'super_admin',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop',
+          id: 'usr-session-locked',
+          email: '',
+          fullName: 'Active Account',
+          role: 'client',
+          avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=Celoxa',
           status: 'active',
           mfaEnabled: true,
           createdAt: new Date().toISOString()
         }}
         onUnlock={(pwd) => {
-          const userEmail = systemDatabase.getCurrentUser()?.email || 'baffourgideon05@gmail.com';
+          const userEmail = systemDatabase.getCurrentUser()?.email || '';
+          if (!userEmail) return false;
           const valid = systemDatabase.verifyUserPassword(userEmail, pwd);
           if (valid) {
             setIsLocked(false);
@@ -1681,11 +1684,14 @@ export default function App() {
           return false;
         }}
         onUnlockWithGoogle={() => {
-          systemDatabase.loginOrRegisterWithGoogle({
-            fullName: 'Gideon Baffour',
-            email: 'baffourgideon05@gmail.com',
-            avatarUrl: 'https://lh3.googleusercontent.com/a/default-user=s96-c'
-          });
+          const activeUser = systemDatabase.getCurrentUser();
+          if (activeUser?.email) {
+            systemDatabase.loginOrRegisterWithGoogle({
+              fullName: activeUser.fullName,
+              email: activeUser.email,
+              avatarUrl: activeUser.avatarUrl
+            });
+          }
           setIsLocked(false);
         }}
         onLogout={() => {

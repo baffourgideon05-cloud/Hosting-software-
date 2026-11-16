@@ -35,10 +35,17 @@ import {
   CheckCircle
 } from 'lucide-react';
 import { CartItem, Currency, Coupon, PaymentMethodSettings, PaymentSubmission, RegisteredDomain } from '../types';
-import { formatPrice, calculateTaxBreakdown, CURRENCY_RATES } from '../utils/domainSearchEngine';
+import {
+  formatPrice,
+  calculateTaxBreakdown,
+  CURRENCY_RATES,
+  getCartItemUnitGhs,
+  getCartItemLineGhs,
+  getAuthoritativeTldDetail,
+} from '../utils/domainSearchEngine';
 import { VALID_COUPONS } from '../data/coupons';
 import { DEFAULT_PAYMENT_SETTINGS } from '../data/paymentSettings';
-import { PaystackCheckoutModal } from './PaystackCheckoutModal';
+import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
 import { commerceEngine } from '../services/commerceEngine';
 
@@ -64,7 +71,13 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   onAddSubmission,
 }) => {
   // Current logged in user info for autofill & wallet detection
-  const currentUser = systemDatabase.getCurrentUser();
+  const [currentUser, setCurrentUser] = useState(() => systemDatabase.getCurrentUser());
+  React.useEffect(() => {
+    const unsub = systemDatabase.subscribe((state) => {
+      setCurrentUser(state.currentUser);
+    });
+    return () => unsub();
+  }, []);
   const userNameParts = (currentUser?.fullName || '').trim().split(' ');
   const defaultFirstName = userNameParts[0] || 'Valued';
   const defaultLastName = userNameParts.slice(1).join(' ') || 'Customer';
@@ -128,9 +141,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     const raw = [
       ...userDomains.map((d) => (typeof d === 'string' ? d : d?.domain)).filter(Boolean),
       ...cartItems.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain).filter(Boolean),
-      'celoxaghana.online',
-      'apexdomain.com',
-      'nexustech.io'
     ];
     return Array.from(new Set(raw));
   }, [userDomains, cartItems]);
@@ -218,22 +228,50 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     return acc + (icann * years);
   }, 0);
 
+  const ghsRate = CURRENCY_RATES.GHS?.rate || 15.50;
+  const subtotalGhs = items.reduce((acc, item) => acc + getCartItemLineGhs(item), 0);
+  const totalIcannGhs = items.reduce((acc, item) => {
+    if (item.itemType === 'hosting') return acc;
+    const years = typeof item.years === 'number' && !isNaN(item.years) ? item.years : 1;
+    const tldDetail = getAuthoritativeTldDetail(item.domain || item.tld || '');
+    const icannUnitGhs =
+      tldDetail?.icannFeeGhs ??
+      ((typeof item.icannFee === 'number' && !isNaN(item.icannFee) ? item.icannFee : 0.18) * ghsRate);
+    return acc + icannUnitGhs * years;
+  }, 0);
+
   const discountAmount = appliedCoupon ? (subtotal * (Number(appliedCoupon.discountPercent) || 0)) / 100 : 0;
+  const discountAmountGhs = appliedCoupon
+    ? Number(((subtotalGhs * (Number(appliedCoupon.discountPercent) || 0)) / 100).toFixed(2))
+    : 0;
   const sysTaxRate = Number(systemDatabase.getSettings()?.billing?.defaultTaxRate) || 15;
-  const safeSubtotal = subtotal > 0 ? subtotal : (items.length === 0 ? 18.50 : 0);
-  const taxBreakdown = calculateTaxBreakdown({
+  const safeSubtotal = subtotal > 0 ? subtotal : 0;
+
+  const ghsBreakdown = calculateTaxBreakdown({
     subtotalUsd: safeSubtotal,
-    currency,
+    currency: 'GHS',
     taxRatePercent: sysTaxRate,
     discountUsd: discountAmount,
     icannFeeUsd: totalIcann,
+    authoritativeSubtotalGhs: subtotalGhs,
+    authoritativeDiscountGhs: discountAmountGhs,
+    authoritativeIcannGhs: totalIcannGhs,
   });
-  const estimatedTax = taxBreakdown.taxAmountUsd;
-  const grandTotal = taxBreakdown.grandTotalUsd > 0 ? taxBreakdown.grandTotalUsd : 18.50;
 
-  // Currency conversion for Ghana Cedis (GHS)
-  const ghsRate = CURRENCY_RATES.GHS?.rate || 15.50;
-  const grandTotalGhs = Number((grandTotal * (currency === 'GHS' ? 1 : ghsRate)).toFixed(2));
+  const taxBreakdown =
+    currency === 'GHS'
+      ? ghsBreakdown
+      : calculateTaxBreakdown({
+          subtotalUsd: safeSubtotal,
+          currency,
+          taxRatePercent: sysTaxRate,
+          discountUsd: discountAmount,
+          icannFeeUsd: totalIcann,
+        });
+
+  const estimatedTax = taxBreakdown.taxAmountUsd;
+  const grandTotal = Math.max(0, taxBreakdown.grandTotalUsd);
+  const grandTotalGhs = ghsBreakdown.grandTotalInTargetCurrency;
   const userWalletGhs = currentUser?.walletBalanceGhs || 0;
   const hasEnoughWalletBalance = userWalletGhs >= grandTotalGhs;
 
@@ -253,7 +291,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     setWalletError('');
 
     try {
-      const deducted = systemDatabase.deductUserWallet(currentUser.id, grandTotalGhs, grandTotal);
+      const deducted = systemDatabase.deductUserWallet(currentUser.id, grandTotalGhs, grandTotal, {
+        paymentChannel: 'Wallet Checkout',
+        reference: `WAL-${orderId}`,
+        description: `Prepaid Wallet Checkout (${items.map((i) => i.domain || i.packageName).join(', ')})`,
+        note: `Order #${orderId}`,
+      });
       if (!deducted) {
         setWalletError('Wallet deduction failed. Please select Paystack or deposit funds.');
         setIsWalletPaying(false);
@@ -343,9 +386,14 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     }
   };
 
-  const handlePaystackSuccess = (ref: string) => {
+  const handlePaystackSuccess = (ref: string, verifiedPayment?: VerifiedPaystackResult) => {
     setPaystackRef(ref);
     setIsPaystackOpen(false);
+
+    const verifiedPaidUsd =
+      verifiedPayment?.amountUsd && verifiedPayment.amountUsd > 0
+        ? verifiedPayment.amountUsd
+        : grandTotal;
 
     const order = commerceEngine.createOrderFromCart({
       items,
@@ -359,13 +407,18 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       tax: estimatedTax,
     });
 
-    commerceEngine.markOrderPaidAndProvision(order.id, ref, 'paystack');
+    commerceEngine.markOrderPaidAndProvision(
+      order.id,
+      ref,
+      verifiedPayment?.channel || 'paystack',
+      verifiedPayment?.paidAmount
+    );
 
     const newSubmission: PaymentSubmission = {
       id: `sub-${Date.now()}`,
       orderId: order.id,
       domains: items.map((i) => i.domain),
-      amount: grandTotal,
+      amount: verifiedPayment?.paidAmount || verifiedPaidUsd,
       currency,
       paymentMethod: 'paystack',
       paystackReference: ref,
@@ -581,7 +634,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                                 </div>
                                 <div className="text-right">
                                   <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                                    {formatPrice(item.registrationPrice, currency)}
+                                    {formatPrice(item.registrationPrice, currency, item.totalPriceGhs ?? item.priceGhs)}
                                   </span>
                                 </div>
                               </div>
@@ -644,7 +697,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                                 >
                                   {[1, 2, 3, 5, 10].map((yr) => (
                                     <option key={yr} value={yr}>
-                                      {yr} Year{yr > 1 ? 's' : ''} ({formatPrice(item.registrationPrice * yr, currency)})
+                                      {yr} Year{yr > 1 ? 's' : ''} ({formatPrice(item.registrationPrice * yr, currency, getCartItemUnitGhs(item) * yr)})
                                     </option>
                                   ))}
                                 </select>
@@ -1049,7 +1102,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     <button
                       type="button"
                       onClick={handleProceedToPayment}
-                      disabled={isWalletPaying || (paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
+                      disabled={items.length === 0 || grandTotal <= 0 || isWalletPaying || (paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
                       className={`w-full py-4 px-6 rounded-2xl text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all shadow-xl hover:scale-[1.01] active:scale-[0.99] ${
                         paymentMethod === 'paystack'
                           ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/25'
@@ -1107,6 +1160,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       {/* Paystack Modal trigger */}
       {isPaystackOpen && (
         <PaystackCheckoutModal
+          amount={currency === 'GHS' ? grandTotalGhs : undefined}
+          amountGhs={grandTotalGhs}
           amountInUsd={grandTotal}
           currency={currency}
           customerEmail={contactInfo.email}

@@ -155,9 +155,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   const currentUser = systemDatabase.getCurrentUser();
   const isAdminOrStaff = currentUser && ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser.role);
 
+  const [accessNotice, setAccessNotice] = useState<string | null>(null);
+  const triggerAccessNotice = (msg: string) => {
+    setAccessNotice(msg);
+    setTimeout(() => setAccessNotice((prev) => (prev === msg ? null : prev)), 5000);
+  };
+
   const handleMenuItemClick = (item: MenuItem) => {
     if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
-      window.open(item.url, item.target || '_blank');
+      const a = document.createElement('a');
+      a.href = item.url;
+      a.target = item.target || '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
       return;
     }
     handleNavigate(item.url, item.visibility === 'admin');
@@ -184,9 +194,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       if (target === 'hosting_provision' || target === 'admin_hosting_packages') {
         target = 'hosting_packages';
       } else {
-        alert(
-          `ACCESS DENIED: The module "${view}" is restricted to authorized Administrator and Staff accounts only.\n\nPlease sign in with your authorized Administrator or Staff credentials.`
-        );
+        triggerAccessNotice(`Access restricted: "${view}" requires authorized Administrator or Staff sign-in.`);
         if (onOpenAuthModal) onOpenAuthModal();
         return;
       }
@@ -467,7 +475,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/80',
       action: () => {
         if (!isAdminOrStaff) {
-          alert('ACCESS DENIED: Capability matrix logs are restricted to Admin/Staff.');
+          triggerAccessNotice('Access restricted: Capability matrix logs require Admin or Staff sign-in.');
           if (onOpenAuthModal) onOpenAuthModal();
           return;
         }
@@ -483,6 +491,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md transition-colors">
+      {accessNotice && (
+        <div className="bg-amber-600 text-white text-xs font-bold px-4 py-2 flex items-center justify-between gap-3">
+          <span>{accessNotice}</span>
+          <button onClick={() => setAccessNotice(null)} className="p-0.5 hover:bg-white/20 rounded">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-2 sm:gap-4">
           
@@ -803,7 +819,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {currentUser ? (
                 <>
                   <img
-                    src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
+                    src={currentUser.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(currentUser.fullName || currentUser.email)}`}
                     alt="User Avatar"
                     className="w-6 h-6 sm:w-5 sm:h-5 rounded-full object-cover border border-blue-500"
                   />
@@ -841,7 +857,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {currentUser ? (
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
+                  src={currentUser.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(currentUser.fullName || currentUser.email)}`}
                   alt={currentUser.fullName}
                   className="w-10 h-10 rounded-full object-cover border-2 border-blue-500 shrink-0"
                 />

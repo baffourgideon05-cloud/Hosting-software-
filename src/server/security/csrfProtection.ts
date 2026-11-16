@@ -46,11 +46,14 @@ class CsrfProtectionService {
         return next();
       }
 
-      // 2. Allow third-party payment webhooks and public recovery/authentication endpoints
+      // 2. Allow third-party payment webhooks, checkout init/verify (verified server-side against Paystack API), and public auth endpoints
       const url = req.originalUrl || req.url;
       if (
         url.includes('/webhook') || 
         url.includes('/paystack/callback') ||
+        url.includes('/paystack/initialize') ||
+        url.includes('/paystack/charge') ||
+        url.includes('/verify-and-fulfill') ||
         url.includes('/api/auth/forgot-password') ||
         url.includes('/api/auth/reset-password') ||
         url.includes('/api/auth/verify-reset-token') ||
@@ -78,8 +81,8 @@ class CsrfProtectionService {
         return next();
       }
 
-      // 4. Verify Origin & Forwarded Host headers for cross-domain safety
-      const origin = req.headers.origin;
+      // 4. Verify Origin, Referer & Forwarded Host headers for cross-domain safety
+      const origin = req.headers.origin || (req.headers.referer ? req.headers.referer.split('/').slice(0, 3).join('/') : undefined);
       const host = req.headers.host;
       const forwardedHost = req.headers['x-forwarded-host'] as string | undefined;
 
@@ -92,6 +95,7 @@ class CsrfProtectionService {
           (hostClean && originClean === hostClean) ||
           (fwdHostClean && originClean === fwdHostClean) ||
           originClean.endsWith('.run.app') ||
+          originClean.endsWith('.netlify.app') ||
           originClean.endsWith('.google.com') ||
           originClean.endsWith('celoxaghana.online') ||
           originClean === 'localhost' ||

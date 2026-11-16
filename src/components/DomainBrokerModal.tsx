@@ -241,7 +241,7 @@ export const DomainBrokerModal: React.FC<DomainBrokerModalProps> = ({
                     required
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
-                    placeholder="e.g., Gideon Baffour"
+                    placeholder="e.g., Kwame Mensah"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
                   />
                 </div>
@@ -255,7 +255,7 @@ export const DomainBrokerModal: React.FC<DomainBrokerModalProps> = ({
                     required
                     value={clientEmail}
                     onChange={(e) => setClientEmail(e.target.value)}
-                    placeholder="e.g., gideon@celoxa.com"
+                    placeholder="e.g., owner@company.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
                   />
                 </div>

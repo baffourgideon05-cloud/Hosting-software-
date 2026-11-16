@@ -230,7 +230,7 @@ export const AdminClientNameserversHub: React.FC<AdminClientNameserversHubProps>
     e.preventDefault();
     const newNs = [editForm.ns1.trim(), editForm.ns2.trim(), editForm.ns3.trim(), editForm.ns4.trim()].filter(Boolean);
     if (newNs.length < 2) {
-      alert('Please specify at least 2 valid nameserver hostnames (NS1 and NS2).');
+      showNotification('error', 'Please specify at least 2 valid nameserver hostnames (NS1 and NS2).');
       return;
     }
 

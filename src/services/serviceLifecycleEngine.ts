@@ -2,7 +2,6 @@ import { HostingService, ServiceStatus, ServiceTimelineEvent } from '../types';
 import { systemDatabase } from './systemDatabase';
 import { whmCpanelApiService } from './whmCpanelApiService';
 import { hostingControlPanelManager } from './hostingControlPanelManager';
-import { cpanelServiceEngine } from './cpanelServiceEngine';
 
 const STORAGE_KEY = 'CELOXA_HOSTING_SERVICES_LIFECYCLE_V1';
 
@@ -150,6 +149,25 @@ export class ServiceLifecycleEngine {
       service.domain,
       `New hosting service created: ${service.name} (${service.planName})`
     );
+  }
+
+  /**
+   * Update hosting service fields (e.g. link real cPanel username, WHM server ID, IP, nameservers)
+   */
+  public updateServiceDetails(serviceId: string, partial: Partial<HostingService>): boolean {
+    const idx = this.services.findIndex((s) => s.id === serviceId);
+    if (idx === -1) return false;
+    this.services[idx] = {
+      ...this.services[idx],
+      ...partial,
+    };
+    this.persist();
+    systemDatabase.logAuditEvent(
+      'SERVICE_DETAILS_UPDATED',
+      this.services[idx].domain,
+      `Updated hosting details / cPanel linkage for ${this.services[idx].domain}`
+    );
+    return true;
   }
 
   /**

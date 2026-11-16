@@ -83,7 +83,13 @@ export const FloatingWhatsAppWidget: React.FC<FloatingWhatsAppWidgetProps> = ({
     const finalMsg = messageToSend || userQuery || whatsappConfig.customMessage || 'Hello Celoxa Ghana Cloud Support, I need assistance.';
     const encoded = encodeURIComponent(finalMsg);
     const url = `https://wa.me/${rawPhone}?text=${encoded}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (

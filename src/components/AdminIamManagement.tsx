@@ -303,7 +303,7 @@ export const AdminIamManagement: React.FC<AdminIamManagementProps> = ({ currentU
                       <td className="p-4">
                         <div className="flex items-center gap-3">
                           <img 
-                            src={user.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop"} 
+                            src={user.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.fullName || user.email)}`} 
                             alt="" 
                             className="w-9 h-9 rounded-xl object-cover ring-2 ring-indigo-500/20"
                           />

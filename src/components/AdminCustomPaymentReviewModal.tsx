@@ -34,17 +34,19 @@ export const AdminCustomPaymentReviewModal: React.FC<AdminCustomPaymentReviewMod
   const [adminNotes, setAdminNotes] = useState('Verified transaction in merchant account');
   const [isProcessing, setIsProcessing] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (!isOpen || !invoice) return null;
 
   const currentUser = systemDatabase.getCurrentUser();
 
   const handleApprove = async () => {
+    setActionError(null);
     setIsProcessing(true);
     try {
       const res = commerceEngine.markInvoiceAsPaid(
         invoice.id,
-        currentUser.fullName || 'Gideon Baffour (Admin)',
+        currentUser?.fullName || 'Administrator',
         paymentMethod
       );
 
@@ -56,10 +58,10 @@ export const AdminCustomPaymentReviewModal: React.FC<AdminCustomPaymentReviewMod
           setActionSuccess(null);
         }, 1800);
       } else {
-        alert(res.error || 'Failed to approve invoice');
+        setActionError(res.error || 'Failed to approve invoice');
       }
     } catch (e: any) {
-      alert(e?.message || 'Approval error');
+      setActionError(e?.message || 'Approval error');
     } finally {
       setIsProcessing(false);
     }
@@ -165,6 +167,13 @@ export const AdminCustomPaymentReviewModal: React.FC<AdminCustomPaymentReviewMod
                   Approving this invoice will immediately trigger automated cPanel account creation, registrar API delegation, and dispatch the official <strong>Invoice Marked as Paid</strong> branded email to <strong>{invoice.customerEmail}</strong>.
                 </span>
               </div>
+
+              {actionError && (
+                <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs font-bold text-rose-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{actionError}</span>
+                </div>
+              )}
 
               {/* Actions */}
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">

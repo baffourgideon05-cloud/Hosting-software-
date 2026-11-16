@@ -130,64 +130,7 @@ export interface ControlPanelGateway {
   activeServerGroup: string;
 }
 
-export const INITIAL_GATEWAYS: ControlPanelGateway[] = [
-  {
-    id: 'gw-1',
-    name: 'WHM Master Central API',
-    type: 'cpanel',
-    hostname: 'whm.celoxahost.net',
-    port: 2087,
-    username: 'root',
-    apiKeyOrToken: 'whm_tok_99184918290192019481a8c90',
-    sslEnabled: true,
-    status: 'connected',
-    lastTested: '2026-08-09 10:20',
-    apiVersion: 'cPanel/WHM v118.0.12',
-    activeServerGroup: 'US East Primary Cluster',
-  },
-  {
-    id: 'gw-2',
-    name: 'Celoxa Cloud Storefront API',
-    type: 'whmcs',
-    hostname: 'billing.celoxahost.net',
-    port: 443,
-    username: 'api_admin_user',
-    apiKeyOrToken: 'whmcs_sec_01920491029481a20',
-    sslEnabled: true,
-    status: 'connected',
-    lastTested: '2026-08-09 09:45',
-    apiVersion: 'Cloud v8.10.1 System API',
-    activeServerGroup: 'Global Reseller Gateway',
-  },
-  {
-    id: 'gw-3',
-    name: 'DirectAdmin High Speed NVMe Gateway',
-    type: 'directadmin',
-    hostname: 'da.eu-central.celoxahost.net',
-    port: 2222,
-    username: 'admin',
-    apiKeyOrToken: 'da_key_881920491029',
-    sslEnabled: true,
-    status: 'connected',
-    lastTested: '2026-08-09 08:30',
-    apiVersion: 'DirectAdmin v1.65.2 API',
-    activeServerGroup: 'Europe Frankfurt Cluster',
-  },
-  {
-    id: 'gw-4',
-    name: 'Plesk Obsidian Web Host Gateway',
-    type: 'plesk',
-    hostname: 'plesk.us-west.celoxahost.net',
-    port: 8443,
-    username: 'admin',
-    apiKeyOrToken: 'plesk_sec_1920491029',
-    sslEnabled: true,
-    status: 'connected',
-    lastTested: '2026-08-09 07:12',
-    apiVersion: 'Plesk Obsidian v18.0.59',
-    activeServerGroup: 'US West Cloud Cluster',
-  },
-];
+export const INITIAL_GATEWAYS: ControlPanelGateway[] = [];
 
 export const INITIAL_NODES: ServerClusterNode[] = [
   {
@@ -634,13 +577,19 @@ export const HostingProvisionSystem: React.FC<HostingProvisionSystemProps> = ({
     }));
   };
 
+  const [pendingTerminateTaskId, setPendingTerminateTaskId] = useState<string | null>(null);
+
   // DELETE ACCOUNT
   const handleDeleteAccount = (taskId: string) => {
-    if (confirm('Are you sure you want to terminate this hosting account from the server cluster?')) {
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      systemDatabase.deleteProvisionedAccount(taskId);
-      setSelectedAccountModal(null);
+    if (pendingTerminateTaskId !== taskId) {
+      setPendingTerminateTaskId(taskId);
+      setTimeout(() => setPendingTerminateTaskId((p) => (p === taskId ? null : p)), 5000);
+      return;
     }
+    setPendingTerminateTaskId(null);
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    systemDatabase.deleteProvisionedAccount(taskId);
+    setSelectedAccountModal(null);
   };
 
   // UPDATE PHP VERSION
@@ -1553,10 +1502,15 @@ export const HostingProvisionSystem: React.FC<HostingProvisionSystemProps> = ({
 
               <button
                 onClick={() => handleDeleteAccount(selectedAccountModal.id)}
-                className="p-3 bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-400 rounded-xl"
+                className={`p-3 rounded-xl border font-bold text-xs transition-all flex items-center gap-1.5 ${
+                  pendingTerminateTaskId === selectedAccountModal.id
+                    ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white px-4'
+                    : 'bg-rose-950/60 hover:bg-rose-900 border-rose-800 text-rose-400'
+                }`}
                 title="Terminate Account"
               >
                 <Trash2 className="w-4 h-4" />
+                {pendingTerminateTaskId === selectedAccountModal.id && <span>Confirm Terminate?</span>}
               </button>
             </div>
           </div>

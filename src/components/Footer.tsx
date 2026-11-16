@@ -14,6 +14,28 @@ export const Footer: React.FC<FooterProps> = ({
   companyName = 'Celoxa Technologies Ltd',
   logoUrl
 }) => {
+  const [alertEmail, setAlertEmail] = React.useState('');
+  const [alertFeedback, setAlertFeedback] = React.useState<{ ok: boolean; msg: string } | null>(null);
+
+  const handleJoinAlerts = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = alertEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      setAlertFeedback({ ok: false, msg: 'Enter a valid email address.' });
+      return;
+    }
+    try {
+      const key = 'CELOXA_TLD_ALERT_SUBSCRIBERS_V1';
+      const existing: string[] = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!existing.includes(clean)) {
+        localStorage.setItem(key, JSON.stringify([...existing, clean]));
+      }
+    } catch {}
+    setAlertEmail('');
+    setAlertFeedback({ ok: true, msg: 'Subscribed to TLD drop & promo alerts!' });
+    setTimeout(() => setAlertFeedback(null), 4000);
+  };
+
   return (
     <footer className="bg-slate-950 text-slate-400 border-t border-slate-800 mt-20">
       
@@ -108,16 +130,23 @@ export const Footer: React.FC<FooterProps> = ({
         <div className="space-y-3">
           <h4 className="font-extrabold uppercase tracking-wider text-white">TLD Drop Alerts</h4>
           <p className="text-slate-400 text-[11px]">Receive daily price drops, new gTLD launches, and expired domain lists.</p>
-          <div className="flex gap-2">
+          <form onSubmit={handleJoinAlerts} className="flex gap-2">
             <input
               type="email"
+              value={alertEmail}
+              onChange={(e) => setAlertEmail(e.target.value)}
               placeholder="Email address..."
               className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <button className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition-colors">
+            <button type="submit" className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition-colors">
               Join
             </button>
-          </div>
+          </form>
+          {alertFeedback && (
+            <p className={`text-[11px] font-bold ${alertFeedback.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {alertFeedback.msg}
+            </p>
+          )}
         </div>
 
       </div>

@@ -31,6 +31,7 @@ import {
 import { HostingService, Currency, WhmcsHostingPackage, ServiceTimelineEvent } from '../types';
 import { formatPrice } from '../utils/domainSearchEngine';
 import { hostingControlPanelManager } from '../services/hostingControlPanelManager';
+import { openExternalSsoTab } from '../services/cPanelService';
 import { systemDatabase } from '../services/systemDatabase';
 import { MOCK_WHMCS_PACKAGES } from '../data/mockWhmcsData';
 
@@ -82,7 +83,7 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
   const [isUpgrading, setIsUpgrading] = useState(false);
 
   // Toast Notification
-  const [toastNotice, setToastNotice] = useState<{ title: string; desc: string; type?: 'success' | 'info' } | null>(null);
+  const [toastNotice, setToastNotice] = useState<{ title: string; desc: string; type?: 'success' | 'info' | 'error' } | null>(null);
 
   const currentUser = systemDatabase.getCurrentUser();
   const isStaffOrAdmin = ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser?.role || '');
@@ -125,7 +126,8 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
         serverId: service.hostingServerId,
       });
 
-      if (res.success) {
+      if (res.success && res.ssoUrl) {
+        openExternalSsoTab(res.ssoUrl);
         setSsoSessionData({
           target: label,
           url: res.ssoUrl,
@@ -134,9 +136,19 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
           serverHost: res.serverHostname,
           domain: service.domain,
         });
+      } else {
+        setToastNotice({
+          title: 'cPanel / Webmail SSO Failed',
+          desc: res.error || 'Could not generate a WHM Single Sign-On session for this account.',
+          type: 'error',
+        });
       }
     } catch (err: any) {
-      alert(`SSO Session Error: ${err.message || 'Failed to authenticate with control panel.'}`);
+      setToastNotice({
+        title: 'SSO Session Error',
+        desc: err?.message || 'Failed to authenticate with control panel.',
+        type: 'error',
+      });
     } finally {
       setSsoExecuting(null);
     }
@@ -262,11 +274,19 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
     <div className="space-y-6 animate-in fade-in" id="vikalink-hosting-dashboard">
       {/* Toast Notification */}
       {toastNotice && (
-        <div className="p-4 bg-emerald-950/90 border border-emerald-500/50 rounded-2xl text-white shadow-2xl flex items-start justify-between gap-3 animate-in slide-in-from-top-4">
+        <div className={`p-4 border rounded-2xl text-white shadow-2xl flex items-start justify-between gap-3 animate-in slide-in-from-top-4 ${
+          toastNotice.type === 'error'
+            ? 'bg-rose-950/90 border-rose-500/50'
+            : 'bg-emerald-950/90 border-emerald-500/50'
+        }`}>
           <div className="flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            {toastNotice.type === 'error' ? (
+              <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            )}
             <div>
-              <h4 className="font-extrabold text-sm text-emerald-300">{toastNotice.title}</h4>
+              <h4 className={`font-extrabold text-sm ${toastNotice.type === 'error' ? 'text-rose-300' : 'text-emerald-300'}`}>{toastNotice.title}</h4>
               <p className="text-xs text-slate-200 mt-0.5">{toastNotice.desc}</p>
             </div>
           </div>

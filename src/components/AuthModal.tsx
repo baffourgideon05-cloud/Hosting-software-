@@ -30,6 +30,8 @@ import { validatePasswordPolicy } from './SecurityCenter';
 import { googleAuthService } from '../lib/googleAuthService';
 import { sessionSecurityManager } from '../services/sessionSecurityManager';
 import { visitorActivityDetector } from '../services/visitorActivityDetector';
+import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
+import { CURRENCY_RATES } from '../utils/domainSearchEngine';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -118,11 +120,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isGoogleAuthenticating, setIsGoogleAuthenticating] = useState(false);
   const [googleAuthStage, setGoogleAuthStage] = useState<string | null>(null);
   const [googleSuccessUser, setGoogleSuccessUser] = useState<SystemUser | null>(null);
+  const [showGoogleEmailFallback, setShowGoogleEmailFallback] = useState(false);
+  const [googleFallbackEmail, setGoogleFallbackEmail] = useState('');
 
   // Wallet Top-up state in Profile
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
   const [topUpAmountGhs, setTopUpAmountGhs] = useState(250);
   const [topUpSuccess, setTopUpSuccess] = useState(false);
+  const [isPaystackTopUpOpen, setIsPaystackTopUpOpen] = useState(false);
+  const [walletTopUpOrderId, setWalletTopUpOrderId] = useState(() => `WAL-${Date.now().toString().slice(-6)}`);
 
   // Password validation
   const regPassValidation = validatePasswordPolicy(regPassword);
@@ -236,17 +242,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else if (res.error === 'IFRAME_SANDBOX_RESTRICTED') {
         setIsGoogleAuthenticating(false);
         setGoogleAuthStage(null);
-        // Fallback prompt for email if popup is constrained by sandbox
-        const userEntered = window.prompt('Please enter your Google account email to sign in:');
-        if (userEntered && userEntered.includes('@')) {
-          const authRes = googleAuthService.authenticateWithGoogleEmail(userEntered.trim());
-          if (authRes.success && authRes.user) {
-            handleAuthSuccess(authRes.user);
-          } else {
-            setLoginError(authRes.error || 'Authentication failed.');
-            setRegError(authRes.error || 'Authentication failed.');
-          }
-        }
+        setShowGoogleEmailFallback(true);
       } else {
         setLoginError(res.error || 'Unable to sign in with Google. Please check your credentials or try email sign in.');
         setRegError(res.error || 'Unable to sign up with Google.');
@@ -377,8 +373,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         phone: regPhone.trim() || '',
         role: 'client',
         avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fullCleanName)}`,
-        walletBalanceGhs: 500.00,
-        walletBalanceUsd: 35.00,
+        walletBalanceGhs: 0.00,
+        walletBalanceUsd: 0.00,
         twoFactorEnabled: false,
       });
 
@@ -597,16 +593,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMode('login');
   };
 
-  // Wallet Top-up
+  // Wallet Top-up via Paystack Verification
   const handleTopUpSubmit = () => {
     if (!currentUser) return;
-    const amount = Number(topUpAmountGhs) || 100;
-    systemDatabase.topUpUserWallet(currentUser.id, amount, amount / 14);
-    setTopUpSuccess(true);
-    setTimeout(() => {
-      setTopUpSuccess(false);
-      setIsTopUpOpen(false);
-    }, 1200);
+    const amount = Number(topUpAmountGhs);
+    if (!Number.isFinite(amount) || amount < 10) return;
+    setWalletTopUpOrderId(`WAL-${Date.now().toString().slice(-6)}`);
+    setIsPaystackTopUpOpen(true);
   };
 
   const GoogleSvgIcon = () => (
@@ -750,6 +743,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {isGoogleAuthenticating ? (googleAuthStage || 'Connecting to Google...') : 'Sign In with Google Account'}
                     </span>
                   </button>
+
+                  {showGoogleEmailFallback && (
+                    <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2 text-xs">
+                      <p className="font-bold text-slate-700 dark:text-slate-200">
+                        Popup blocked in preview frame — enter your Google email to continue:
+                      </p>
+                      <div className="flex gap-2">
+                        <input
+                          type="email"
+                          value={googleFallbackEmail}
+                          onChange={(e) => setGoogleFallbackEmail(e.target.value)}
+                          placeholder="yourname@gmail.com"
+                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!googleFallbackEmail.includes('@')) {
+                              setLoginError('Please enter a valid Google email address.');
+                              return;
+                            }
+                            const authRes = googleAuthService.authenticateWithGoogleEmail(googleFallbackEmail.trim());
+                            if (authRes.success && authRes.user) {
+                              setShowGoogleEmailFallback(false);
+                              handleAuthSuccess(authRes.user);
+                            } else {
+                              setLoginError(authRes.error || 'Authentication failed.');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
+                        >
+                          Continue
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="relative flex items-center justify-center my-2">
                     <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
@@ -1236,7 +1265,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-3">
                   <img
-                    src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop'}
+                    src={currentUser.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(currentUser.fullName || currentUser.email)}`}
                     alt={currentUser.fullName}
                     className="w-12 h-12 rounded-xl object-cover border-2 border-indigo-500/30 shrink-0"
                   />
@@ -1315,10 +1344,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           />
                         </div>
                         <button
+                          type="button"
                           onClick={handleTopUpSubmit}
                           className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-lg transition-all"
                         >
-                          Confirm
+                          Pay via Paystack
                         </button>
                       </div>
                     )}
@@ -1369,6 +1399,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         </div>
       </div>
+
+      {isPaystackTopUpOpen && currentUser && (
+        <PaystackCheckoutModal
+          isOpen={isPaystackTopUpOpen}
+          amount={Math.max(10, Number(topUpAmountGhs) || 100)}
+          amountGhs={Math.max(10, Number(topUpAmountGhs) || 100)}
+          currency="GHS"
+          customerEmail={currentUser.email}
+          customerName={currentUser.fullName}
+          purpose="wallet_deposit"
+          nonRefundableNotice={true}
+          orderId={walletTopUpOrderId}
+          description={`Prepaid Wallet Deposit of GH₵ ${Math.max(10, Number(topUpAmountGhs) || 100)}`}
+          paystackConfig={systemDatabase.getPaymentSettings().paystack}
+          onSuccess={(ref, verifiedPayment?: VerifiedPaystackResult) => {
+            const amount = verifiedPayment?.amountGhs && verifiedPayment.amountGhs > 0
+              ? verifiedPayment.amountGhs
+              : Math.max(10, Number(topUpAmountGhs) || 0);
+            const amountUsd = verifiedPayment?.amountUsd && verifiedPayment.amountUsd > 0
+              ? verifiedPayment.amountUsd
+              : Number((amount / (CURRENCY_RATES.GHS?.rate || 15.5)).toFixed(2));
+            if (amount > 0) {
+              systemDatabase.topUpUserWallet(currentUser.id, amount, amountUsd, {
+                paymentChannel: verifiedPayment?.channel ? `Paystack (${verifiedPayment.channel})` : 'Paystack',
+                reference: ref,
+                description: `Prepaid Wallet Deposit via Paystack (${walletTopUpOrderId})`,
+              });
+            }
+            setIsPaystackTopUpOpen(false);
+            setTopUpSuccess(true);
+            setTimeout(() => {
+              setTopUpSuccess(false);
+              setIsTopUpOpen(false);
+            }, 1800);
+          }}
+          onClose={() => setIsPaystackTopUpOpen(false)}
+        />
+      )}
     </div>
   );
 };

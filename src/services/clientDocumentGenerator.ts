@@ -78,9 +78,17 @@ export function generatePrintablePdfDocument(
     doc = docOrType;
   }
 
-  const printWindow = window.open('', '_blank', 'width=850,height=1000');
+  const printIframe = document.createElement('iframe');
+  printIframe.style.position = 'fixed';
+  printIframe.style.right = '0';
+  printIframe.style.bottom = '0';
+  printIframe.style.width = '0';
+  printIframe.style.height = '0';
+  printIframe.style.border = '0';
+  document.body.appendChild(printIframe);
+  const printWindow = printIframe.contentWindow;
   if (!printWindow) {
-    alert('Please allow popups to download/print your official PDF document.');
+    document.body.removeChild(printIframe);
     return;
   }
 
@@ -375,11 +383,18 @@ export function generatePrintablePdfDocument(
     </html>
   `;
 
-  if (printWindow.document.open) {
-    printWindow.document.open();
-  }
+  printWindow.document.open();
   printWindow.document.write(html);
-  if (printWindow.document.close) {
-    printWindow.document.close();
-  }
+  printWindow.document.close();
+  setTimeout(() => {
+    try {
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      // Ignored if browser cancels print
+    }
+    setTimeout(() => {
+      if (printIframe.parentNode) printIframe.parentNode.removeChild(printIframe);
+    }, 5000);
+  }, 400);
 }

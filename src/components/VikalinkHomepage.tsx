@@ -21,10 +21,11 @@ import {
   TrendingUp,
   CreditCard,
   ShoppingCart,
-  Layers
+  Layers,
+  ChevronLeft
 } from 'lucide-react';
-import { Currency, WhmcsHostingPackage, HostingPlan, CartItem } from '../types';
-import { formatPrice } from '../utils/domainSearchEngine';
+import { Currency, WhmcsHostingPackage, HostingPlan, CartItem, TLDDetail } from '../types';
+import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
 import { homepageMediaService, HomepageVisualConfig } from '../services/homepageMediaService';
 import { FrontendImageSlider } from './FrontendImageSlider';
@@ -57,7 +58,9 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
   
   // Dynamic Homepage Visual Customization State (Configured via Admin Portal)
   const [visualConfig, setVisualConfig] = useState<HomepageVisualConfig>(() => homepageMediaService.getConfig());
-  
+  const [catalogTlds, setCatalogTlds] = useState<TLDDetail[]>(() => getActiveTldCatalog());
+  const extensionSliderRef = React.useRef<HTMLDivElement>(null);
+
   // Shared Web Hosting Plans directly from Web Hosting & Cloud VPS Catalogue
   const [sharedPlans, setSharedPlans] = useState<HostingPlan[]>(() => {
     const active = systemDatabase.getHostingPlans({ categoryId: 'cat-shared', status: 'active' });
@@ -73,12 +76,18 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
       const active = systemDatabase.getHostingPlans({ categoryId: 'cat-shared', status: 'active' });
       if (active.length > 0) setSharedPlans(active);
       else setSharedPlans(systemDatabase.getHostingPlans({ status: 'active' }).slice(0, 3));
+      setCatalogTlds(getActiveTldCatalog());
     });
     return () => {
       unsubMedia();
       unsubDb();
     };
   }, []);
+
+  const scrollExtensionSlider = (dir: 'left' | 'right') => {
+    if (!extensionSliderRef.current) return;
+    extensionSliderRef.current.scrollBy({ left: dir === 'left' ? -320 : 320, behavior: 'smooth' });
+  };
 
   const handleAddPlanToCart = (plan: HostingPlan) => {
     const isAnnual = billingCycle === 'annually';
@@ -133,18 +142,19 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
     onExecuteSearch(term);
   };
 
-  const dbTlds = systemDatabase.getTlds();
+  const dbTlds = catalogTlds;
   const globalFeatured = [
-    { ext: '.com', defaultPrice: 10.32, tag: 'Most Popular' },
-    { ext: '.net', defaultPrice: 11.61, tag: 'Infrastructure' },
-    { ext: '.org', defaultPrice: 10.00, tag: 'Non-Profit' },
-    { ext: '.online', defaultPrice: 5.81, tag: 'Versatile Web' },
+    { ext: '.com', defaultPriceUsd: 10.32, defaultPriceGhs: 160.00, tag: 'Most Popular' },
+    { ext: '.net', defaultPriceUsd: 11.61, defaultPriceGhs: 180.00, tag: 'Infrastructure' },
+    { ext: '.org', defaultPriceUsd: 10.00, defaultPriceGhs: 155.00, tag: 'Non-Profit' },
+    { ext: '.online', defaultPriceUsd: 5.81, defaultPriceGhs: 90.00, tag: 'Versatile Web' },
   ].map((item) => {
     const matched = dbTlds.find((t) => t.tld.toLowerCase() === item.ext.toLowerCase());
-    const rawPrice = matched ? matched.registrationPrice : item.defaultPrice;
+    const rawPriceUsd = matched ? matched.registrationPrice : item.defaultPriceUsd;
+    const rawPriceGhs = matched ? (matched.totalPriceGhs ?? matched.priceGhs) : item.defaultPriceGhs;
     return {
       ext: item.ext,
-      price: `${formatPrice(rawPrice, currency)}`,
+      price: formatPrice(rawPriceUsd, currency, rawPriceGhs),
       tag: item.tag,
     };
   });
@@ -152,7 +162,7 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
   const currentUser = systemDatabase.getCurrentUser();
 
   return (
-    <div className="space-y-12 pb-20 text-slate-900 dark:text-slate-100">
+    <div className="space-y-12 pb-20 text-slate-900 dark:text-slate-100 w-full min-w-0 overflow-x-hidden">
 
       {/* HOMEPAGE MAIN HERO WITH DYNAMIC HIGH-TECH IMAGE SLIDER SYSTEM */}
       {visualConfig.sliderEnabled !== false ? (
@@ -185,7 +195,7 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.3),rgba(0,0,0,0))]" />
           </div>
           
-          <div className="max-w-4xl mx-auto text-center space-y-5 sm:space-y-6 relative z-10 px-2 sm:px-0">
+          <div className="w-full min-w-0 max-w-4xl mx-auto text-center space-y-5 sm:space-y-6 relative z-10 px-1 sm:px-0">
             <h1 className="text-2xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight drop-shadow-md">
               Find the Perfect <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-300">Domain Name</span> in Ghana & Globally
             </h1>
@@ -195,26 +205,26 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
             </p>
 
             {/* Quick Search Bar */}
-            <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto w-full">
-              <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl p-2 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all gap-2 sm:gap-0">
+            <form onSubmit={handleSearchSubmit} className="w-full min-w-0 max-w-full sm:max-w-xl lg:max-w-2xl mx-auto">
+              <div className="relative flex items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl sm:rounded-2xl p-1 sm:p-1.5 shadow-2xl border border-white/20 focus-within:ring-2 focus-within:ring-blue-400 transition-all w-full min-w-0 overflow-hidden gap-1 sm:gap-2">
                 <div className="flex items-center flex-1 min-w-0">
-                  <div className="pl-3 pr-2 text-slate-400 shrink-0">
-                    <Search className="w-5 h-5 text-blue-500" />
+                  <div className="pl-2 sm:pl-3 pr-1 sm:pr-2 text-slate-400 shrink-0">
+                    <Search className="w-4 h-4 sm:w-5 sm:h-5 text-blue-500" />
                   </div>
                   <input
                     type="text"
                     value={heroSearchInput}
                     onChange={(e) => setHeroSearchInput(e.target.value)}
-                    placeholder="Type your desired domain (e.g. mybrand, startup.ai)..."
-                    className="w-full bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-xs sm:text-sm font-bold outline-none py-2 px-1 min-h-[44px]"
+                    placeholder="Search domain (e.g. mybrand.com)..."
+                    className="w-full min-w-0 bg-transparent text-slate-900 dark:text-white placeholder-slate-500 text-base sm:text-sm md:text-base font-bold outline-none py-1.5 sm:py-2 px-1 min-h-[40px] sm:min-h-[44px]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-6 sm:px-7 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/40 flex items-center justify-center gap-2 transition-all shrink-0 hover:scale-[1.02] min-h-[44px]"
+                  className="px-3.5 sm:px-6 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm rounded-lg sm:rounded-xl shadow-lg shadow-blue-600/40 flex items-center justify-center gap-1.5 transition-all shrink-0 hover:scale-[1.02] min-h-[40px] sm:min-h-[44px]"
                 >
-                  <span>Search Domains</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>Search</span>
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
               </div>
             </form>
@@ -249,11 +259,85 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
                   <span className="text-lg font-black text-slate-900 dark:text-white group-hover:text-blue-500 transition-colors block">
                     {item.ext}
                   </span>
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block mt-1">
+                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block mt-1 font-mono">
                     {item.price} /yr
                   </span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* INTERACTIVE ALL-EXTENSIONS PRICING SLIDER (100% Synced with Search Results) */}
+          <div className="mt-6 pt-5 border-t border-blue-500/20 space-y-3 w-full min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                <span>All Domain Extension Prices</span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-cyan-300 text-[10px]">
+                  {dbTlds.length} Extensions
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => scrollExtensionSlider('left')}
+                  className="w-8 h-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shadow-sm"
+                  aria-label="Slide domain extensions left"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollExtensionSlider('right')}
+                  className="w-8 h-8 rounded-xl bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shadow-sm"
+                  aria-label="Slide domain extensions right"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={extensionSliderRef}
+              className="flex items-stretch gap-3 overflow-x-auto pb-1 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden w-full min-w-0"
+            >
+              {dbTlds.map((tldItem) => {
+                const regFormatted = formatPrice(
+                  tldItem.registrationPrice,
+                  currency,
+                  tldItem.totalPriceGhs ?? tldItem.priceGhs
+                );
+                const renewFormatted = formatPrice(
+                  tldItem.renewalPrice,
+                  currency,
+                  tldItem.renewalPriceGhs
+                );
+                return (
+                  <button
+                    key={tldItem.tld}
+                    type="button"
+                    onClick={() => handleTldQuickSearch(tldItem.tld)}
+                    className="min-w-[148px] shrink-0 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-cyan-400 transition-all text-left group shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-base font-black text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-cyan-400 transition-colors">
+                        {tldItem.tld}
+                      </span>
+                      {tldItem.promoTag && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[9px] font-black uppercase">
+                          {tldItem.promoTag}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-sm font-black text-blue-600 dark:text-cyan-400 font-mono mt-1.5">
+                      {regFormatted}
+                      <span className="text-[10px] text-slate-400 font-sans font-semibold"> /yr</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium truncate">
+                      Renew: {renewFormatted}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

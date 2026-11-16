@@ -26,9 +26,12 @@ import {
   Server,
   Zap,
   Radio,
-  Hash
+  Hash,
+  Wallet,
+  MapPin,
+  PlusCircle
 } from 'lucide-react';
-import { PaymentMethodSettings, PaymentSubmission, Currency } from '../types';
+import { PaymentMethodSettings, PaymentSubmission, Currency, WalletTransaction } from '../types';
 import { formatPrice } from '../utils/domainSearchEngine';
 import { commerceEngine, PaymentTransactionRecord } from '../services/commerceEngine';
 import { systemDatabase } from '../services/systemDatabase';
@@ -77,6 +80,17 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
   const [reconcileResultMsg, setReconcileResultMsg] = useState<{ ref: string; success: boolean; message: string } | null>(null);
   const [reconcileSearchQuery, setReconcileSearchQuery] = useState('');
 
+  // Customer Bulk Wallet & In-Person Credit Manager State
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>(() => systemDatabase.getAllWalletTransactions());
+  const [dbUsers, setDbUsers] = useState(() => systemDatabase.getUsers());
+  const [creditUserId, setCreditUserId] = useState<string>(() => systemDatabase.getUsers()[0]?.id || '');
+  const [creditAmountGhs, setCreditAmountGhs] = useState<number>(0);
+  const [creditChannel, setCreditChannel] = useState<'In-Person Cash' | 'Direct MoMo Transfer' | 'Direct Bank Transfer' | 'Admin Credit'>('In-Person Cash');
+  const [creditCity, setCreditCity] = useState<string>('Accra');
+  const [creditReference, setCreditReference] = useState<string>('');
+  const [creditNote, setCreditNote] = useState<string>('');
+  const [walletActionMsg, setWalletActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   // Initial load: Fetch live server configuration and health report
   useEffect(() => {
     fetchLiveServerConfig();
@@ -86,7 +100,14 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
     const unsub = commerceEngine.subscribe(() => {
       setReconciliationList(commerceEngine.getTransactions());
     });
-    return () => unsub();
+    const unsubDb = systemDatabase.subscribe((state) => {
+      setWalletTransactions(state.walletTransactions || []);
+      setDbUsers(state.users || []);
+    });
+    return () => {
+      unsub();
+      unsubDb();
+    };
   }, []);
 
   const fetchLiveServerConfig = async () => {
@@ -164,9 +185,15 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
     setReconcilingRef(reference);
     setReconcileResultMsg(null);
     try {
+      const xsrfMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+      const csrfToken = xsrfMatch ? decodeURIComponent(xsrfMatch[1]) : '';
       const res = await fetch('/api/payments/paystack/reconcile', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+        },
         body: JSON.stringify({ reference }),
       });
       const data = await res.json();
@@ -174,14 +201,14 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
       const localResult = commerceEngine.reconcileTransaction(reference);
       setReconcileResultMsg({
         ref: reference,
-        success: data.success || localResult.success,
-        message: data.message || localResult.message || `Transaction verified with Paystack. Status: ${data.paystackStatus || 'active'}`
+        success: (res.ok && data.success) || localResult.success,
+        message: data.message || data.error || localResult.message || `Transaction verified with Paystack. Status: ${data.paystackStatus || 'active'}`
       });
     } catch (err: any) {
       const localResult = commerceEngine.reconcileTransaction(reference);
       setReconcileResultMsg({
         ref: reference,
-        success: true,
+        success: localResult.success,
         message: localResult.message || 'Reconciliation checked.'
       });
     } finally {
@@ -257,9 +284,15 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
         payload.secretKey = newSecretKeyInput.trim();
       }
 
+      const xsrfMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+      const csrfToken = xsrfMatch ? decodeURIComponent(xsrfMatch[1]) : '';
       const res = await fetch('/api/payments/paystack/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+        },
         body: JSON.stringify(payload),
       });
 
@@ -279,8 +312,8 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
           testMode: payload.environment === 'test',
           environment: payload.environment,
           publicKey: payload.publicKey,
-          isSecretKeyConfigured: data.config?.isSecretKeyConfigured ?? true,
-          maskedSecretKey: data.config?.maskedSecretKey ?? '••••••••••••••••••••••••••••••••',
+          isSecretKeyConfigured: data.config?.isSecretKeyConfigured ?? formSettings.paystack.isSecretKeyConfigured ?? true,
+          maskedSecretKey: data.config?.maskedSecretKey ?? formSettings.paystack.maskedSecretKey ?? '••••••••••••••••••••••••••••••••',
           merchantName: payload.merchantName,
           currencyPreference: payload.currencyPreference,
           allowedChannels: payload.allowedChannels,
@@ -294,9 +327,15 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
       onUpdateSettings(updatedSettings);
       systemDatabase.savePaymentSettings(updatedSettings);
 
-      setSaveSuccessMsg('Payment gateway configuration encrypted & saved securely to server storage!');
+      if (!res.ok) {
+        setSaveSuccessMsg(
+          `Saved locally; server sync notice (${res.status}): ${data?.error || data?.message || 'Sign in as Administrator to sync encrypted server keys.'}`
+        );
+      } else {
+        setSaveSuccessMsg('Payment gateway configuration encrypted & saved securely to server storage!');
+      }
       fetchHealthStatus();
-      setTimeout(() => setSaveSuccessMsg(''), 4000);
+      setTimeout(() => setSaveSuccessMsg(''), 4500);
     } catch (err: any) {
       console.error('Failed to save payment settings:', err);
       onUpdateSettings(formSettings);
@@ -406,7 +445,7 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
         >
           <Activity className="w-4 h-4" />
           <span>Gateway Diagnostics & Health</span>
-          <span className={`w-2 h-2 rounded-full ${healthData?.healthStatus === 'healthy' ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
+          <span className={`w-2 h-2 rounded-full ${(healthData?.health?.healthStatus || healthData?.healthStatus) === 'healthy' ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
         </button>
 
         <button
@@ -1098,13 +1137,13 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
                   Paystack Integration Diagnostics & Runtime Health
                 </h3>
                 <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                  healthData?.healthStatus === 'healthy'
+                  (healthData?.health?.healthStatus || healthData?.healthStatus) === 'healthy'
                     ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                    : healthData?.healthStatus === 'warning'
+                    : (healthData?.health?.healthStatus || healthData?.healthStatus) === 'warning'
                     ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
                     : 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300'
                 }`}>
-                  {healthData?.healthStatus || 'Checking...'}
+                  {healthData?.health?.healthStatus || healthData?.healthStatus || 'Checking...'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -1137,10 +1176,10 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
                 <Zap className="w-4 h-4 text-emerald-500" />
               </div>
               <div className="text-sm font-black text-slate-900 dark:text-white capitalize">
-                {healthData?.environment || formSettings.paystack.environment || 'test'} Mode
+                {healthData?.health?.environment || healthData?.environment || formSettings.paystack.environment || 'live'} Mode
               </div>
               <div className="text-[10px] text-slate-400">
-                {healthData?.enabled ? 'Gateway is accepting transactions' : 'Gateway is paused'}
+                {(healthData?.health?.enabled ?? healthData?.enabled ?? formSettings.paystack.enabled) ? 'Gateway is accepting transactions' : 'Gateway is paused'}
               </div>
             </div>
 
@@ -1150,10 +1189,10 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
                 <Lock className="w-4 h-4 text-indigo-500" />
               </div>
               <div className="text-sm font-black text-slate-900 dark:text-white">
-                {healthData?.checks?.secretKeyConfigured ? 'Encrypted & Stored' : 'Not Set'}
+                {(healthData?.health?.checks?.secretKeyConfigured ?? healthData?.checks?.secretKeyConfigured ?? formSettings.paystack.isSecretKeyConfigured) ? 'Encrypted & Stored' : 'Not Set'}
               </div>
               <div className="text-[10px] text-slate-400 font-mono">
-                {healthData?.maskedSecretKey || '••••••••••••••••'}
+                {healthData?.health?.maskedSecretKey || healthData?.maskedSecretKey || formSettings.paystack.maskedSecretKey || '••••••••••••••••'}
               </div>
             </div>
 
@@ -1163,10 +1202,10 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
                 <Server className="w-4 h-4 text-sky-500" />
               </div>
               <div className="text-sm font-black text-slate-900 dark:text-white">
-                {healthData?.checks?.paystackApiReachable ? 'Verified Active (200 OK)' : 'Pending Test'}
+                {(healthData?.health?.checks?.paystackApiReachable ?? healthData?.checks?.paystackApiReachable) ? 'Verified Active (200 OK)' : 'Pending Test'}
               </div>
               <div className="text-[10px] text-slate-400">
-                Settlement banks: {healthData?.checks?.paystackBankCount ?? 0} loaded
+                Settlement banks: {healthData?.health?.checks?.paystackBankCount ?? healthData?.checks?.paystackBankCount ?? 0} loaded
               </div>
             </div>
 
@@ -1198,17 +1237,17 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
                 },
                 {
                   label: 'Public Key Format Validated',
-                  status: !!healthData?.checks?.publicKeyValidFormat,
-                  desc: healthData?.checks?.publicKeyValidFormat ? 'Matches pk_test_ / pk_live_ format.' : 'Invalid format format.',
+                  status: !!(healthData?.health?.checks?.publicKeyValidFormat ?? healthData?.checks?.publicKeyValidFormat ?? /^pk_(live|test)_/.test(formSettings.paystack.publicKey || '')),
+                  desc: (healthData?.health?.checks?.publicKeyValidFormat ?? healthData?.checks?.publicKeyValidFormat ?? /^pk_(live|test)_/.test(formSettings.paystack.publicKey || '')) ? 'Matches pk_test_ / pk_live_ format.' : 'Invalid key format.',
                 },
                 {
                   label: 'Secret Key Live Handshake',
-                  status: !!healthData?.checks?.paystackApiReachable,
-                  desc: healthData?.checks?.paystackApiReachable ? 'Tested against Paystack banks endpoint successfully.' : 'Click "Test Connection" to perform handshake.',
+                  status: !!(healthData?.health?.checks?.paystackApiReachable ?? healthData?.checks?.paystackApiReachable),
+                  desc: (healthData?.health?.checks?.paystackApiReachable ?? healthData?.checks?.paystackApiReachable) ? 'Tested against Paystack banks endpoint successfully.' : 'Click "Test Connection" to perform handshake.',
                 },
                 {
                   label: 'Webhook Signature Security',
-                  status: !!healthData?.checks?.webhookSignatureReady,
+                  status: !!(healthData?.health?.checks?.webhookSignatureReady ?? healthData?.checks?.webhookSignatureReady ?? formSettings.paystack.isSecretKeyConfigured),
                   desc: 'Verifies x-paystack-signature header on incoming webhook callbacks.',
                 },
                 {
@@ -1240,7 +1279,7 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
           {/* Diagnostic Action */}
           <div className="flex items-center justify-between pt-2">
             <div className="text-xs text-slate-400 font-mono">
-              Server Uptime: {Math.floor((healthData?.uptime || 120) / 60)}m {Math.floor((healthData?.uptime || 120) % 60)}s • Timestamp: {healthData?.timestamp || new Date().toISOString()}
+              Server Uptime: {Math.floor(((healthData?.health?.uptime ?? healthData?.uptime) || 120) / 60)}m {Math.floor(((healthData?.health?.uptime ?? healthData?.uptime) || 120) % 60)}s • Timestamp: {healthData?.health?.timestamp || healthData?.timestamp || new Date().toISOString()}
             </div>
 
             <button
@@ -1256,9 +1295,259 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
         </div>
       )}
 
-      {/* TAB 3: CUSTOM PAYMENT SUBMISSIONS & APPROVALS MANAGER */}
+      {/* TAB 3: CUSTOM PAYMENT SUBMISSIONS, BULK WALLET CREDITS & APPROVALS MANAGER */}
       {activeSubTab === 'submissions' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+        <div className="space-y-6">
+          {/* Direct In-Person / City / Bulk Customer Wallet Credit Box */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-emerald-600" />
+                  <span>Credit Customer Bulk Wallet (In-Person / City / Direct Transfer)</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Reflect cash received in person, cross-city transfers, or direct deposits immediately into any customer's prepaid wallet for future package purchases.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                Instant Balance Reflect
+              </span>
+            </div>
+
+            {walletActionMsg && (
+              <div
+                className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                  walletActionMsg.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/50 border border-rose-300 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{walletActionMsg.text}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = dbUsers.find((u) => u.id === creditUserId) || dbUsers[0];
+                const amt = Number(creditAmountGhs) || 0;
+                if (!target || amt <= 0) {
+                  setWalletActionMsg({ type: 'error', text: 'Select a customer account and enter a valid positive GH₵ amount.' });
+                  return;
+                }
+                const adminActor = systemDatabase.getCurrentUser()?.fullName || 'Business Owner / Admin';
+                systemDatabase.topUpUserWallet(target.id, amt, Number((amt / 15.5).toFixed(2)), {
+                  paymentChannel: creditChannel,
+                  cityOrBranch: creditCity.trim() || 'Accra',
+                  reference: creditReference.trim() || `OWN-${Date.now().toString().slice(-6)}`,
+                  note: creditNote.trim() || 'Bulk prepaid wallet deposit confirmed by owner',
+                  approvedBy: adminActor,
+                });
+                setCreditReference('');
+                setCreditNote('');
+                setWalletActionMsg({
+                  type: 'success',
+                  text: `Credited GH₵ ${amt.toFixed(2)} to ${target.fullName} (${target.email}) via ${creditChannel} • ${creditCity || 'Accra'}.`,
+                });
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
+            >
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Customer Account</label>
+                <select
+                  value={creditUserId}
+                  onChange={(e) => setCreditUserId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                >
+                  {dbUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} ({u.email}) — GH₵ {(u.walletBalanceGhs || 0).toFixed(2)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Amount Received (GH₵)</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step="0.01"
+                  value={creditAmountGhs}
+                  onChange={(e) => setCreditAmountGhs(Math.max(1, Number(e.target.value) || 0))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-black font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Payment Channel</label>
+                <select
+                  value={creditChannel}
+                  onChange={(e) => setCreditChannel(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                >
+                  <option value="In-Person Cash">In-Person Cash</option>
+                  <option value="Direct MoMo Transfer">Direct MoMo Transfer</option>
+                  <option value="Direct Bank Transfer">Direct Bank Transfer</option>
+                  <option value="Admin Credit">Admin Credit</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">City / Branch Location</label>
+                <input
+                  type="text"
+                  value={creditCity}
+                  onChange={(e) => setCreditCity(e.target.value)}
+                  placeholder="e.g. Accra, Kumasi, Takoradi"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Receipt / Tx Reference (Optional)</label>
+                <input
+                  type="text"
+                  value={creditReference}
+                  onChange={(e) => setCreditReference(e.target.value)}
+                  placeholder="e.g. CASH-2041"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Note (Optional)</label>
+                <input
+                  type="text"
+                  value={creditNote}
+                  onChange={(e) => setCreditNote(e.target.value)}
+                  placeholder="Paid in person for future packages"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-1">
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-lg flex items-center gap-2 transition-all"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Credit Customer Wallet (GH₵ {(Number(creditAmountGhs) || 0).toFixed(2)})</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Customer Submitted Offline / City / Bulk Wallet Deposits Queue */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-indigo-500" />
+                  <span>Customer In-Person, City & Paystack Wallet Ledger ({walletTransactions.length})</span>
+                </h4>
+                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  Pending Approval: {walletTransactions.filter((t) => t.status === 'pending_approval').length}
+                </span>
+              </div>
+
+              {walletTransactions.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                  No prepaid wallet deposits recorded yet. Customer deposits and in-person/city submissions appear here.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-96 overflow-y-auto">
+                  {walletTransactions.map((tx) => {
+                    const status = tx.status || 'completed';
+                    return (
+                      <div key={tx.id} className="p-4 bg-slate-50/50 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-slate-900 dark:text-white">{tx.reference}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                              {tx.paymentChannel || 'Paystack'}
+                            </span>
+                            {tx.cityOrBranch && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                {tx.cityOrBranch}
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                status === 'completed'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                                  : status === 'pending_approval'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
+                              }`}
+                            >
+                              {status.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            Customer: <strong>{tx.userName || tx.userEmail}</strong> ({tx.userEmail}) • {tx.description}
+                          </div>
+                          {tx.note && <div className="text-[11px] text-slate-500 italic">Note: {tx.note}</div>}
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right">
+                            <div className={`text-sm font-black font-mono ${tx.type === 'credit' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                              {tx.type === 'credit' ? '+' : '-'}GH₵ {(tx.amountGhs ?? tx.amount).toFixed(2)}
+                            </div>
+                            <div className="text-[10px] text-slate-400">{new Date(tx.date).toLocaleString()}</div>
+                          </div>
+
+                          {status === 'pending_approval' && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = systemDatabase.rejectWalletDeposit(
+                                    tx.id,
+                                    systemDatabase.getCurrentUser()?.fullName || 'Admin',
+                                    'Unverified transfer'
+                                  );
+                                  setWalletActionMsg({
+                                    type: res.success ? 'success' : 'error',
+                                    text: res.success ? `Rejected wallet deposit ${tx.reference}.` : (res.error || 'Could not reject deposit.'),
+                                  });
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 font-bold hover:bg-red-50 dark:hover:bg-red-950/40"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = systemDatabase.approveWalletDeposit(
+                                    tx.id,
+                                    systemDatabase.getCurrentUser()?.fullName || 'Admin'
+                                  );
+                                  setWalletActionMsg({
+                                    type: res.success ? 'success' : 'error',
+                                    text: res.success
+                                      ? `Approved & credited GH₵ ${(tx.amountGhs ?? tx.amount).toFixed(2)} to ${tx.userEmail}!`
+                                      : (res.error || 'Approval failed.'),
+                                  });
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold shadow"
+                              >
+                                Approve & Credit
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-6 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
@@ -1353,6 +1642,7 @@ export const AdminPaymentSettings: React.FC<AdminPaymentSettingsProps> = ({
             </div>
           )}
 
+          </div>
         </div>
       )}
 

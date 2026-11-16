@@ -63,12 +63,14 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
   const [ns3, setNs3] = useState(selectedDomain?.customNameservers?.[2] || '');
   const [ns4, setNs4] = useState(selectedDomain?.customNameservers?.[3] || '');
 
+  const activeUser = systemDatabase.getCurrentUser();
+
   // Contact Info State
-  const [contactName, setContactName] = useState(selectedDomain?.contactInfo?.registrantName || selectedDomain?.customerName || 'Gideon Baffour');
-  const [contactEmail, setContactEmail] = useState(selectedDomain?.contactInfo?.registrantEmail || selectedDomain?.customerEmail || 'baffourgideon05@gmail.com');
-  const [contactPhone, setContactPhone] = useState(selectedDomain?.contactInfo?.registrantPhone || '+233 24 000 0000');
-  const [contactOrg, setContactOrg] = useState(selectedDomain?.contactInfo?.organization || 'Celoxa Ghana');
-  const [contactCountry, setContactCountry] = useState(selectedDomain?.contactInfo?.country || 'Ghana (GH)');
+  const [contactName, setContactName] = useState(selectedDomain?.contactInfo?.registrantName || selectedDomain?.customerName || activeUser?.fullName || '');
+  const [contactEmail, setContactEmail] = useState(selectedDomain?.contactInfo?.registrantEmail || selectedDomain?.customerEmail || activeUser?.email || '');
+  const [contactPhone, setContactPhone] = useState(selectedDomain?.contactInfo?.registrantPhone || activeUser?.phone || '');
+  const [contactOrg, setContactOrg] = useState(selectedDomain?.contactInfo?.organization || activeUser?.companyName || 'Celoxa Ghana');
+  const [contactCountry, setContactCountry] = useState(selectedDomain?.contactInfo?.country || activeUser?.country || 'Ghana (GH)');
 
   // Sync state with selected domain switch
   const handleSelectDomain = (dom: RegisteredDomain) => {
@@ -78,11 +80,11 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
     setNs2(dom.customNameservers?.[1] || dom.nameservers?.[1] || 'ns2.apexdomain.com');
     setNs3(dom.customNameservers?.[2] || '');
     setNs4(dom.customNameservers?.[3] || '');
-    setContactName(dom.contactInfo?.registrantName || dom.customerName || 'Gideon Baffour');
-    setContactEmail(dom.contactInfo?.registrantEmail || dom.customerEmail || 'baffourgideon05@gmail.com');
-    setContactPhone(dom.contactInfo?.registrantPhone || '+233 24 000 0000');
-    setContactOrg(dom.contactInfo?.organization || 'Celoxa Ghana');
-    setContactCountry(dom.contactInfo?.country || 'Ghana (GH)');
+    setContactName(dom.contactInfo?.registrantName || dom.customerName || activeUser?.fullName || '');
+    setContactEmail(dom.contactInfo?.registrantEmail || dom.customerEmail || activeUser?.email || '');
+    setContactPhone(dom.contactInfo?.registrantPhone || activeUser?.phone || '');
+    setContactOrg(dom.contactInfo?.organization || activeUser?.companyName || 'Celoxa Ghana');
+    setContactCountry(dom.contactInfo?.country || activeUser?.country || 'Ghana (GH)');
     setSaveFeedback(null);
   };
 
@@ -127,7 +129,7 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
     } else {
       targetNameservers = [ns1.trim(), ns2.trim(), ns3.trim(), ns4.trim()].filter(Boolean);
       if (targetNameservers.length < 2) {
-        alert('Please provide at least 2 valid nameservers (NS1 and NS2).');
+        setSaveFeedback('Please provide at least 2 valid nameservers (NS1 and NS2).');
         return;
       }
     }
@@ -229,17 +231,8 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
     setTimeout(() => setSaveFeedback(null), 3000);
   };
 
-  // Paystack Config for Renewal
-  const paystackConfig: PaystackConfig = {
-    enabled: true,
-    testMode: false,
-    environment: 'live',
-    publicKey: 'pk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b',
-    merchantName: 'ApexDomain & Celoxa Ghana',
-    allowedChannels: ['card', 'mobile_money', 'bank_transfer', 'ussd'],
-    currencyPreference: 'GHS',
-    healthStatus: 'healthy',
-  };
+  // Paystack Config for Renewal (sourced dynamically from system payment settings)
+  const paystackConfig: PaystackConfig = systemDatabase.getPaymentSettings().paystack;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">

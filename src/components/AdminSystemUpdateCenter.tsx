@@ -75,6 +75,7 @@ export const AdminSystemUpdateCenter: React.FC<AdminSystemUpdateCenterProps> = (
   const [isExecutingUpdate, setIsExecutingUpdate] = useState<boolean>(false);
   const [activeJob, setActiveJob] = useState<UpdateJobRecord | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [pendingRollbackJobId, setPendingRollbackJobId] = useState<string | null>(null);
 
   // Load Initial Data
   const refreshAll = async () => {
@@ -227,8 +228,12 @@ export const AdminSystemUpdateCenter: React.FC<AdminSystemUpdateCenterProps> = (
   const handleRollback = async (jobId: string) => {
     const targetJob = history.find(j => j.id === jobId);
     if (!targetJob) return;
-    const confirm = window.confirm(`Are you sure you want to rollback to v${targetJob.fromVersion}? This will restore the pre-update backup snapshot and schema.`);
-    if (!confirm) return;
+    if (pendingRollbackJobId !== jobId) {
+      setPendingRollbackJobId(jobId);
+      setTimeout(() => setPendingRollbackJobId((prev) => (prev === jobId ? null : prev)), 5000);
+      return;
+    }
+    setPendingRollbackJobId(null);
 
     try {
       const res = await systemUpdateService.executeRollback(jobId, 'Administrator');
@@ -1134,14 +1139,31 @@ export const AdminSystemUpdateCenter: React.FC<AdminSystemUpdateCenterProps> = (
                     </td>
                     <td className="px-4 py-3">
                       {j.status === 'Successful' && j.rollbackAvailable && (
-                        <button
-                          onClick={() => handleRollback(j.id)}
-                          className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-xl transition-all flex items-center space-x-1"
-                          title={`Rollback system back to v${j.fromVersion}`}
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Rollback to v{j.fromVersion}</span>
-                        </button>
+                        pendingRollbackJobId === j.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleRollback(j.id)}
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition-all"
+                            >
+                              Confirm v{j.fromVersion}
+                            </button>
+                            <button
+                              onClick={() => setPendingRollbackJobId(null)}
+                              className="px-2 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => handleRollback(j.id)}
+                            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-xl transition-all flex items-center space-x-1"
+                            title={`Rollback system back to v${j.fromVersion}`}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Rollback to v{j.fromVersion}</span>
+                          </button>
+                        )
                       )}
                       {j.status === 'Rolled Back' && (
                         <span className="text-xs text-slate-400 italic">Restored to v{j.fromVersion}</span>

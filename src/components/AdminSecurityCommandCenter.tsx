@@ -759,7 +759,12 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   };
 
   const handleExportAuditLog = (format: 'json' | 'csv') => {
-    window.open(`/api/security/audit-log/export?format=${format}`, '_blank');
+    const link = document.createElement('a');
+    link.href = `/api/security/audit-log/export?format=${format}`;
+    link.download = `celoxa-security-audit-log.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
     showToast(`Downloading security audit log (${format.toUpperCase()})...`);
   };
 
@@ -1106,8 +1111,16 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     }
   };
 
+  const [pendingKillUserId, setPendingKillUserId] = useState<string | null>(null);
+
   const handleRevokeAllUserSessions = async (userId: string) => {
-    if (!confirm('Are you sure you want to terminate all active sessions for this user?')) return;
+    if (pendingKillUserId !== userId) {
+      setPendingKillUserId(userId);
+      showToast('Click "Confirm Kill All" again to terminate all active sessions for this user.');
+      setTimeout(() => setPendingKillUserId((p) => (p === userId ? null : p)), 5000);
+      return;
+    }
+    setPendingKillUserId(null);
     try {
       const res = await fetch('/api/security/revoke-all-sessions', {
         method: 'POST',
@@ -2232,10 +2245,14 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
                           </button>
                           <button
                             onClick={() => handleRevokeAllUserSessions(s.userId)}
-                            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[10px] font-bold transition-all"
+                            className={`px-2 py-1 rounded text-[10px] font-bold transition-all ${
+                              pendingKillUserId === s.userId
+                                ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                            }`}
                             title="Kill all sessions for this user"
                           >
-                            Kill All
+                            {pendingKillUserId === s.userId ? 'Confirm Kill All' : 'Kill All'}
                           </button>
                         </td>
                       </tr>

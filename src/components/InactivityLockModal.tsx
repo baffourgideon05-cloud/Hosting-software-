@@ -83,7 +83,7 @@ export const InactivityLockModal: React.FC<InactivityLockModalProps> = ({
         <div className="text-center space-y-3 pt-2">
           <div className="relative inline-block">
             <img
-              src={user?.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop'}
+              src={user?.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user?.fullName || user?.email || 'Celoxa')}`}
               alt="User Avatar"
               className="w-20 h-20 rounded-3xl object-cover mx-auto ring-4 ring-indigo-500/30 shadow-xl"
             />

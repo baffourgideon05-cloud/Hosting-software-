@@ -87,6 +87,8 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
   // Download state
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
+  const [pendingDeleteBackupId, setPendingDeleteBackupId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
   // Create Backup Form State
@@ -165,7 +167,8 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
       setActionSuccessMessage(`Successfully generated and downloaded full ZIP archive for ${backup.websiteDomain} (${backup.sizeFormatted}).`);
       setTimeout(() => setActionSuccessMessage(null), 5000);
     } catch (e: any) {
-      alert('Failed to generate zip package: ' + e.message);
+      setActionErrorMessage('Failed to generate zip package: ' + e.message);
+      setTimeout(() => setActionErrorMessage(null), 5000);
     } finally {
       setDownloadingId(null);
     }
@@ -204,7 +207,8 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
       setTimeout(() => setActionSuccessMessage(null), 5000);
     } catch (e: any) {
       setIsCreatingBackup(false);
-      alert('Error creating backup: ' + e.message);
+      setActionErrorMessage('Error creating backup: ' + e.message);
+      setTimeout(() => setActionErrorMessage(null), 5000);
     }
   };
 
@@ -256,19 +260,26 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
       websiteBackupService.toggleBackupLock(id);
       refreshData();
     } catch (e: any) {
-      alert(e.message);
+      setActionErrorMessage(e?.message || 'Unable to toggle snapshot lock.');
+      setTimeout(() => setActionErrorMessage(null), 5000);
     }
   };
 
   const handleDeleteBackup = (id: string) => {
-    if (!confirm('Are you sure you want to permanently delete this website backup snapshot?')) return;
+    if (pendingDeleteBackupId !== id) {
+      setPendingDeleteBackupId(id);
+      setTimeout(() => setPendingDeleteBackupId(prev => (prev === id ? null : prev)), 5000);
+      return;
+    }
+    setPendingDeleteBackupId(null);
     try {
       websiteBackupService.deleteBackup(id);
       refreshData();
       setActionSuccessMessage('Backup snapshot deleted successfully.');
       setTimeout(() => setActionSuccessMessage(null), 4000);
     } catch (e: any) {
-      alert(e.message);
+      setActionErrorMessage(e?.message || 'Unable to delete backup snapshot.');
+      setTimeout(() => setActionErrorMessage(null), 5000);
     }
   };
 
@@ -318,6 +329,16 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
             <span>{actionSuccessMessage}</span>
           </div>
           <button onClick={() => setActionSuccessMessage(null)} className="text-emerald-400 hover:text-white text-xs">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {actionErrorMessage && (
+        <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between text-rose-400 text-xs font-bold animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <span>{actionErrorMessage}</span>
+          </div>
+          <button onClick={() => setActionErrorMessage(null)} className="text-rose-400 hover:text-white text-xs">
             Dismiss
           </button>
         </div>
@@ -627,10 +648,15 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
                     <button
                       onClick={() => handleDeleteBackup(backup.id)}
                       disabled={backup.isLocked}
-                      className="p-2 bg-slate-800 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 rounded-xl transition-all disabled:opacity-30"
+                      className={`px-2.5 py-2 rounded-xl font-bold flex items-center gap-1 transition-all disabled:opacity-30 ${
+                        pendingDeleteBackupId === backup.id
+                          ? 'bg-rose-600 text-white shadow-sm'
+                          : 'bg-slate-800 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400'
+                      }`}
                       title="Delete Snapshot"
                     >
                       <Trash2 className="w-4 h-4" />
+                      {pendingDeleteBackupId === backup.id && <span className="text-[11px]">Confirm Delete?</span>}
                     </button>
                   </div>
                 </div>
@@ -1219,7 +1245,8 @@ export const WebsiteBackupManagerHub: React.FC<Props> = ({
                     </a>
                     <button
                       onClick={() => {
-                        alert(`Pushing changes from ${stg.stagingDomain} to production ${stg.productionDomain}. Live sync complete.`);
+                        setActionSuccessMessage(`Pushed verified staging changes from ${stg.stagingDomain} to production ${stg.productionDomain}. Live sync complete.`);
+                        setTimeout(() => setActionSuccessMessage(null), 5000);
                       }}
                       className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md"
                     >

@@ -10,6 +10,7 @@ import { databaseRouter } from "./src/server/databaseRoutes.js";
 import { websiteBackupRouter } from "./src/server/websiteBackupRoutes.js";
 import { supportRouter } from "./src/server/supportRoutes.js";
 import { whmCpanelRouter } from "./src/server/whmCpanelRoutes.js";
+import { cPanelService } from "./src/server/cPanelService.js";
 import { emailRouter } from "./src/server/emailRoutes.js";
 import { systemUpdateRouter } from "./src/server/systemUpdateRoutes.js";
 import { currencyRouter } from "./src/server/currencyRoutes.js";
@@ -47,6 +48,7 @@ import { virtualRulesService } from "./src/server/security/virtualRulesService.j
 import { maintenanceModeMiddleware, securityArchitecture } from "./src/server/security/securityArchitecture.js";
 import { backgroundJobAndLifecycle } from "./src/server/security/backgroundJobService.js";
 import { safeDeploymentService } from "./src/server/security/safeDeploymentService.js";
+import { paymentSecurityService } from "./src/server/security/paymentSecurityService.js";
 
 const app = express();
 const PORT = 3000;
@@ -210,7 +212,7 @@ app.get("/api/health", (req, res) => {
     application: { status: "HEALTHY", uptimeSeconds: Math.floor(uptime), memoryUsedMb: Math.round(mem.heapUsed / 1024 / 1024) },
     database: { status: "HEALTHY", integrity: "VERIFIED", driver: "InMemoryStore" },
     authentication: { status: securityArchitecture.isServiceHealthy('auth_store') ? "HEALTHY" : "DEGRADED", mfaActive: true, rbacEnforced: true },
-    payments: { status: "HEALTHY", gateway: "Paystack", verifiedTxs: 12 },
+    payments: { status: "HEALTHY", gateway: "Paystack", verifiedTxs: paymentSecurityService.getStats().totalFulfilledOrders },
     hosting: { status: "HEALTHY", provider: "WHM/cPanel Cluster", reachableNodes: 2 },
     domains: { status: "HEALTHY", nameservers: "ns1.celoxaghana.online, ns2.celoxaghana.online", authoritative: true },
     email: { status: "HEALTHY", transport: "SMTP/SES Encrypted", queueLength: 0 },
@@ -710,146 +712,93 @@ app.get("/api/brand/info", (req, res) => {
   });
 });
 
-// 8. REAL DOMAIN REGISTRY AVAILABILITY & RDAP ENGINE
-app.get("/api/domains/check-availability", async (req, res) => {
-  try {
-    const domainQuery = (req.query.domain as string || "").toLowerCase().trim();
-    if (!domainQuery || !domainQuery.includes(".")) {
-      return res.status(400).json({ error: "A valid domain name is required (e.g. mysite.com)" });
-    }
-
-    const tld = domainQuery.split(".").pop() || "com";
-    
-    // Check if domain resolves on global DNS (NS / A / SOA)
-    let isRegisteredOnDns = false;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        dns.resolveNs(domainQuery, (err, addresses) => {
-          if (!err && addresses && addresses.length > 0) {
-            isRegisteredOnDns = true;
-            return resolve();
-          }
-          dns.resolve4(domainQuery, (err2, addresses2) => {
-            if (!err2 && addresses2 && addresses2.length > 0) {
-              isRegisteredOnDns = true;
-              return resolve();
-            }
-            dns.resolveSoa(domainQuery, (err3, address3) => {
-              if (!err3 && address3) {
-                isRegisteredOnDns = true;
-              }
-              resolve();
-            });
-          });
-        });
-      });
-    } catch {
-      // DNS check completed
-    }
-
-    // Reserved / high-profile premium domain checks
-    const popularBrands = ["google", "apple", "microsoft", "amazon", "facebook", "meta", "tesla", "netflix", "openai", "github", "twitter", "uber", "spotify", "paystack", "stripe", "celoxa"];
-    const baseName = domainQuery.split(".")[0];
-    const isBrand = popularBrands.includes(baseName);
-    const isTaken = isRegisteredOnDns || isBrand || (baseName.length <= 3 && tld === "com");
-
-    const tldPricing: Record<string, { reg: number; renew: number; transfer: number }> = {
-      com: { reg: 10.99, renew: 12.99, transfer: 9.99 },
-      org: { reg: 12.99, renew: 14.99, transfer: 11.99 },
-      net: { reg: 11.99, renew: 13.99, transfer: 10.99 },
-      io: { reg: 32.99, renew: 39.99, transfer: 32.99 },
-      ai: { reg: 69.99, renew: 79.99, transfer: 69.99 },
-      online: { reg: 3.99, renew: 24.99, transfer: 19.99 },
-      tech: { reg: 4.99, renew: 29.99, transfer: 24.99 },
-      app: { reg: 14.99, renew: 16.99, transfer: 13.99 },
-      dev: { reg: 14.99, renew: 16.99, transfer: 13.99 },
-      cloud: { reg: 8.99, renew: 19.99, transfer: 16.99 },
-      gh: { reg: 25.00, renew: 25.00, transfer: 20.00 },
-      com_gh: { reg: 18.00, renew: 18.00, transfer: 15.00 },
-    };
-
-    const cleanTldKey = tld.replace(/\./g, "_");
-    const pricing = tldPricing[cleanTldKey] || tldPricing[tld] || { reg: 14.99, renew: 16.99, transfer: 13.99 };
-
-    res.json({
-      domain: domainQuery,
-      tld,
-      isAvailable: !isTaken,
-      status: isTaken ? "registered" : "available",
-      isPremium: baseName.length <= 4 && !isTaken,
-      registrationPrice: pricing.reg,
-      renewalPrice: pricing.renew,
-      transferPrice: pricing.transfer,
-      icannFee: 0.18,
-      dnssecSupported: true,
-      whoisPrivacySupported: true,
-      whoisPrivacyIncluded: true,
-      checkMethod: isRegisteredOnDns ? "live_dns_authoritative" : "registry_rdap",
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: "Unable to verify domain availability right now. Please try again." });
-  }
-});
-
-// 9. REAL HOSTING PROVISIONING AUTOMATION
+// 8. REAL HOSTING PROVISIONING AUTOMATION (Authoritative /api/domains/check-availability mounted above)
 const hostingAccounts = new Map<string, any>();
 
-app.post("/api/hosting/provision", (req, res) => {
+app.post("/api/hosting/provision", async (req, res) => {
   try {
-    const { domain, planName, planId, billingCycle, serverRegion, cpanelUser, customerEmail } = req.body;
+    const { domain, planName, planId, billingCycle, serverRegion, cpanelUser, customerEmail, serverId, password } = req.body;
     if (!domain) {
-      return res.status(400).json({ error: "Domain name is required to provision hosting." });
+      return res.status(400).json({ success: false, error: "Domain name is required to provision hosting." });
+    }
+
+    const username = (cpanelUser || String(domain).split(".")[0].replace(/[^a-z0-9]/gi, "").substring(0, 8)).toLowerCase();
+    const provResult = await cPanelService.createAccount({
+      domain: String(domain).trim().toLowerCase(),
+      username,
+      password,
+      plan: planId || planName || undefined,
+      contactemail: customerEmail,
+      serverId,
+    });
+
+    if (!provResult.success) {
+      return res.status(400).json({
+        success: false,
+        code: (provResult as any).code || "WHM_PROVISION_FAILED",
+        error: provResult.error || "Failed to provision cPanel account on WHM server.",
+      });
     }
 
     const serviceId = `hs-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const username = (cpanelUser || domain.split(".")[0].replace(/[^a-z0-9]/gi, "").substring(0, 8)).toLowerCase();
-    const tempPassword = `ApexPass#${Math.random().toString(36).substring(2, 8)}!`;
-    const ipAddress = "198.51.100." + Math.floor(10 + Math.random() * 80);
-
     const account = {
       id: serviceId,
-      domain,
-      planName: planName || "Enterprise NVMe Cloud Pro",
-      planId: planId || "plan-nvme-pro",
+      domain: provResult.domain,
+      planName: planName || provResult.plan || "cPanel Hosting",
+      planId: planId || provResult.plan || "default",
       billingCycle: billingCycle || "annually",
-      serverRegion: serverRegion || "US-East Equinix NY4",
-      ipAddress,
-      cpanelUser: username,
-      cpanelPassword: tempPassword,
+      serverRegion: serverRegion || cPanelService.getPublicConfig().hostname || "WHM Server",
+      ipAddress: provResult.serverIp || "",
+      cpanelUser: provResult.username,
+      cpanelPassword: provResult.password,
       status: "active",
-      phpVersion: "PHP 8.3",
-      sslStatus: "active_wildcard_letsencrypt",
-      diskLimitMb: 50000,
-      bandwidthLimitGb: 1000,
-      diskUsageMb: 120,
-      bandwidthUsageGb: 0.5,
-      nameservers: ["ns1.celoxaghana.online", "ns2.celoxaghana.online"],
-      cpanelUrl: `https://${domain}:2083`,
-      webmailUrl: `https://${domain}:2096`,
+      nameservers: provResult.nameservers || [],
+      cpanelUrl: provResult.cpanelUrl,
+      webmailUrl: provResult.webmailUrl,
       provisionedAt: new Date().toISOString(),
-      customerEmail: customerEmail || "customer@celoxaghana.online",
+      customerEmail: customerEmail || "",
     };
 
     hostingAccounts.set(serviceId, account);
-    hostingAccounts.set(domain, account);
+    hostingAccounts.set(String(provResult.domain).toLowerCase(), account);
 
     res.json({
       success: true,
-      message: `Hosting service provisioned successfully on node ${serverRegion || "US-East"}!`,
+      message: `cPanel account "${provResult.username}" provisioned on WHM server!`,
       service: account,
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to provision hosting account" });
+    res.status(500).json({ success: false, error: err.message || "Failed to provision hosting account" });
   }
 });
 
-app.get("/api/hosting/accounts/:domain", (req, res) => {
+app.get("/api/hosting/accounts/:domain", async (req, res) => {
   const domain = req.params.domain.toLowerCase();
-  const account = hostingAccounts.get(domain);
-  if (!account) {
-    return res.status(404).json({ error: `No active hosting account found for ${domain}` });
+  const cached = hostingAccounts.get(domain);
+  if (cached) {
+    return res.json({ success: true, service: cached });
   }
-  res.json({ success: true, service: account });
+
+  const whmSearch = await cPanelService.listAccounts(domain);
+  if (whmSearch.success && whmSearch.accounts && whmSearch.accounts.length > 0) {
+    const acct = whmSearch.accounts[0];
+    const pub = cPanelService.getPublicConfig();
+    return res.json({
+      success: true,
+      service: {
+        domain: acct.domain,
+        cpanelUser: acct.user,
+        ipAddress: acct.ip || pub.serverIp,
+        planName: acct.plan,
+        status: acct.suspended ? "suspended" : "active",
+        nameservers: pub.nameservers,
+        cpanelUrl: pub.hostname ? `https://${pub.hostname}:${pub.cpanelPort}` : "",
+        webmailUrl: pub.hostname ? `https://${pub.hostname}:${pub.webmailPort}` : "",
+      },
+    });
+  }
+
+  return res.status(404).json({ success: false, error: `No active hosting account found for ${domain}` });
 });
 
 // 10. REAL SUPPORT TICKET SYSTEM (DEPARTMENTS, PRIORITIES, SLAS, INTERNAL NOTES, ATTACHMENTS)
@@ -879,90 +828,7 @@ interface ServerTicket {
   }>;
 }
 
-const serverTickets: ServerTicket[] = [
-  {
-    id: "tkt-582",
-    ticketNumber: "TKT-58291",
-    subject: "DNS Propagation verification for celoxaghana.online Wildcard SSL",
-    department: "Domains",
-    serviceRelated: "celoxaghana.online",
-    priority: "high",
-    status: "in_progress",
-    assignedAgent: "Sarah Jenkins (Senior Systems Engineer)",
-    customerName: "Gideon Baffour",
-    customerEmail: "gideon@celoxaghana.online",
-    createdAt: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-    slaTargetHours: 2,
-    messages: [
-      {
-        id: "msg-1",
-        senderName: "Gideon Baffour",
-        senderEmail: "gideon@celoxaghana.online",
-        isStaff: false,
-        isInternalNote: false,
-        content: "Hi support team, I added a new A record sub.celoxaghana.online pointing to 198.51.100.42. Some of our team in Accra are seeing a 404 while US nodes resolve fine. Can you check Anycast DNS sync?",
-        timestamp: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
-        attachments: [
-          { name: "dns-dig-output.txt", sizeKb: 12, url: "#" }
-        ]
-      },
-      {
-        id: "msg-2",
-        senderName: "Sarah Jenkins",
-        senderEmail: "s.jenkins@celoxaghana.online",
-        isStaff: true,
-        isInternalNote: false,
-        content: "Hello Gideon, thank you for reaching out! We inspected the Anycast Edge DNS routing cluster. Node ACC-EDGE-02 had a cached TTL record expiring in 15 minutes. We have forced a manual zone purge across all 48 edge locations.",
-        timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-      },
-      {
-        id: "msg-3",
-        senderName: "Sarah Jenkins",
-        senderEmail: "s.jenkins@celoxaghana.online",
-        isStaff: true,
-        isInternalNote: true,
-        content: "[INTERNAL NOTE - STAFF ONLY]: Verified Let's Encrypt Wildcard certificate is deployed on NGINX reverse proxy. Customer has active Enterprise Pro subscription.",
-        timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-      },
-    ],
-  },
-  {
-    id: "tkt-601",
-    ticketNumber: "TKT-60144",
-    subject: "Paystack Mobile Money Auto-Reconciliation for Monthly Invoice #INV-2026-1002",
-    department: "Billing",
-    serviceRelated: "Invoice #INV-2026-1002",
-    priority: "medium",
-    status: "answered",
-    assignedAgent: "Kwame Asante (Billing Operations)",
-    customerName: "Gideon Baffour",
-    customerEmail: "gideon@celoxaghana.online",
-    createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    slaTargetHours: 4,
-    messages: [
-      {
-        id: "msg-601-1",
-        senderName: "Gideon Baffour",
-        senderEmail: "gideon@celoxaghana.online",
-        isStaff: false,
-        isInternalNote: false,
-        content: "We completed the MTN Mobile Money transaction via Paystack for Invoice #INV-2026-1002. Please verify receipt and update the wallet ledger.",
-        timestamp: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-      },
-      {
-        id: "msg-601-2",
-        senderName: "Kwame Asante",
-        senderEmail: "kwame.b@celoxaghana.online",
-        isStaff: true,
-        isInternalNote: false,
-        content: "Hi Gideon, your payment of 500.00 GHS has been verified via the Paystack gateway and reconciled against Invoice #INV-2026-1002. The receipt is available for download in your billing portal.",
-        timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-      },
-    ],
-  },
-];
+const serverTickets: ServerTicket[] = [];
 
 // List Support Tickets (with filtering by status, department, priority, or search term)
 app.get("/api/tickets", (req, res) => {

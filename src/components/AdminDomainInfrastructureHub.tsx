@@ -793,7 +793,7 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
-                      <span>Owner: {dom.customerName || 'Gideon Baffour'}</span>
+                      <span>Owner: {dom.customerName || 'Account Holder'}</span>
                       <span className="font-mono text-slate-300">{dom.registrarProvider || 'ResellerClub'}</span>
                     </div>
                   </button>
@@ -854,7 +854,7 @@ export const AdminDomainInfrastructureHub: React.FC<AdminDomainInfrastructureHub
                       </span>
                       <span className="text-slate-500">•</span>
                       <span className="text-xs font-mono text-slate-400">
-                        Owner: {selectedDomain.customerName || 'Gideon Baffour'} ({selectedDomain.customerEmail || 'baffourgideon05@gmail.com'})
+                        Owner: {selectedDomain.customerName || 'Account Holder'} ({selectedDomain.customerEmail || 'On file'})
                       </span>
                     </div>
 

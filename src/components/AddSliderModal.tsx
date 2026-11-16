@@ -109,6 +109,9 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
 
   // Reload data from service
   const refreshData = () => {
@@ -126,7 +129,8 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
 
   const handleFileUpload = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      alert('Please upload a valid image file (PNG, JPG, WebP, SVG).');
+      setErrorNotice('Please upload a valid image file (PNG, JPG, WebP, SVG).');
+      setTimeout(() => setErrorNotice(null), 4000);
       return;
     }
     setIsUploading(true);
@@ -147,7 +151,8 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
   const handleSaveSlide = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim() || !formImageUrl.trim()) {
-      alert('Please provide a slide title and background image.');
+      setErrorNotice('Please provide a slide title and background image.');
+      setTimeout(() => setErrorNotice(null), 4000);
       return;
     }
 
@@ -237,15 +242,20 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
 
   const handleDeleteSlide = (id: string) => {
     if (slides.length <= 1) {
-      alert('You must have at least one slide in the slider.');
+      setErrorNotice('You must have at least one slide in the slider.');
+      setTimeout(() => setErrorNotice(null), 4000);
       return;
     }
-    if (confirm('Are you sure you want to delete this slide?')) {
-      homepageMediaService.deleteSlide(id);
-      refreshData();
-      setSuccessNotice('Slide deleted.');
-      setTimeout(() => setSuccessNotice(null), 2500);
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      setTimeout(() => setConfirmDeleteId((p) => (p === id ? null : p)), 4500);
+      return;
     }
+    setConfirmDeleteId(null);
+    homepageMediaService.deleteSlide(id);
+    refreshData();
+    setSuccessNotice('Slide deleted.');
+    setTimeout(() => setSuccessNotice(null), 2500);
   };
 
   const handleToggleActive = (id: string) => {
@@ -267,12 +277,16 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    if (confirm('Reset frontend slider to original curated high-converting slides?')) {
-      homepageMediaService.resetSlidesToDefaults();
-      refreshData();
-      setSuccessNotice('Reset to default curated slides.');
-      setTimeout(() => setSuccessNotice(null), 2500);
+    if (!confirmResetDefaults) {
+      setConfirmResetDefaults(true);
+      setTimeout(() => setConfirmResetDefaults(false), 4500);
+      return;
     }
+    setConfirmResetDefaults(false);
+    homepageMediaService.resetSlidesToDefaults();
+    refreshData();
+    setSuccessNotice('Reset to default curated slides.');
+    setTimeout(() => setSuccessNotice(null), 2500);
   };
 
   const handleSaveSettings = (newSettings: Partial<SliderSettings>) => {
@@ -400,6 +414,13 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
             </button>
           </div>
 
+          {errorNotice && (
+            <div className="text-xs font-black text-rose-600 dark:text-rose-400 flex items-center gap-1 animate-in fade-in">
+              <ShieldAlert className="w-4 h-4" />
+              <span>{errorNotice}</span>
+            </div>
+          )}
+
           {successNotice && (
             <div className="text-xs font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1 animate-in fade-in">
               <CheckCircle2 className="w-4 h-4" />
@@ -442,11 +463,15 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                   <button
                     type="button"
                     onClick={handleResetDefaults}
-                    className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5"
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                      confirmResetDefaults
+                        ? 'bg-rose-600 text-white border-rose-500'
+                        : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
                     title="Reset to original curated slides"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reset Defaults</span>
+                    <span>{confirmResetDefaults ? 'Confirm Reset Defaults' : 'Reset Defaults'}</span>
                   </button>
                 </div>
               </div>
@@ -547,10 +572,14 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteSlide(slide.id)}
-                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                        className={`p-1.5 rounded-lg font-bold text-xs transition-all ${
+                          confirmDeleteId === slide.id
+                            ? 'bg-rose-600 text-white px-2.5'
+                            : 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40'
+                        }`}
                         title="Delete Slide"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {confirmDeleteId === slide.id ? 'Confirm?' : <Trash2 className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
@@ -639,7 +668,7 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                     type="text"
                     value={formTitle}
                     onChange={(e) => setFormTitle(e.target.value)}
-                    placeholder="e.g. Register Your Brand with Official .GH Domains"
+                    placeholder="e.g. Register Your Brand with .COM & .ONLINE Domains"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-black text-slate-900 dark:text-white"
                     required
                   />
@@ -654,7 +683,7 @@ export const AddSliderModal: React.FC<AddSliderModalProps> = ({
                       type="text"
                       value={formHighlight}
                       onChange={(e) => setFormHighlight(e.target.value)}
-                      placeholder="e.g. Official .GH Domains"
+                      placeholder="e.g. .COM & .ONLINE Domains"
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-cyan-500"
                     />
                   </div>

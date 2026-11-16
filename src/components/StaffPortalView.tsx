@@ -93,6 +93,11 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showOrderOnBehalfModal, setShowOrderOnBehalfModal] = useState(false);
+  const [walletCreditTarget, setWalletCreditTarget] = useState<SystemUser | null>(null);
+  const [staffCreditAmount, setStaffCreditAmount] = useState<number>(250);
+  const [staffCreditChannel, setStaffCreditChannel] = useState<'In-Person Cash' | 'Direct MoMo Transfer' | 'Direct Bank Transfer' | 'Admin Credit'>('In-Person Cash');
+  const [staffCreditCity, setStaffCreditCity] = useState<string>('Accra');
+  const [staffCreditNote, setStaffCreditNote] = useState<string>('');
 
   // Support Tickets State
   const [staffTickets, setStaffTickets] = useState<SupportTicket[]>(MOCK_SUPPORT_TICKETS);
@@ -232,7 +237,7 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
             <div className="flex items-center gap-4">
               <img 
-                src={currentUser.avatarUrl || "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop"} 
+                src={currentUser.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(currentUser.fullName || currentUser.email)}`} 
                 alt={currentUser.fullName} 
                 className="w-16 h-16 rounded-2xl object-cover ring-4 ring-indigo-500/30 border border-indigo-400/30 shadow-xl"
               />
@@ -812,7 +817,7 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
                         <td className="p-4">
                           <div className="flex items-center gap-3">
                             <img 
-                              src={client.avatarUrl || "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop"} 
+                              src={client.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(client.fullName || client.email)}`} 
                               alt="" 
                               className="w-9 h-9 rounded-xl object-cover shrink-0"
                             />
@@ -885,12 +890,15 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
                             )}
                             <button 
                               onClick={() => {
-                                systemDatabase.topUpUserWallet(client.id, 100, 7);
-                                setStatusMessage({ type: 'success', text: `Credited GH₵100 wallet adjustment to ${client.fullName}` });
+                                setWalletCreditTarget(client);
+                                setStaffCreditAmount(250);
+                                setStaffCreditChannel('In-Person Cash');
+                                setStaffCreditCity('Accra');
+                                setStaffCreditNote('');
                               }}
-                              className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[11px] rounded-lg border border-indigo-500/30 transition-all"
+                              className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 font-bold text-[11px] rounded-lg border border-emerald-500/30 transition-all"
                             >
-                              + GH₵100
+                              Credit Wallet
                             </button>
                           </div>
                         </td>
@@ -954,8 +962,8 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
         {activeTab === 'tickets' && (
           <div className="animate-in fade-in">
             <AdminSupportDeskHub
-              currentStaffName={currentUser.fullName || 'Gideon Baffour (Administrator)'}
-              currentStaffEmail={currentUser.email || 'baffourgideon05@gmail.com'}
+              currentStaffName={currentUser.fullName || 'Celoxa Support Desk'}
+              currentStaffEmail={currentUser.email || 'support@celoxaghana.online'}
             />
           </div>
         )}
@@ -1109,6 +1117,111 @@ export const StaffPortalView: React.FC<StaffPortalViewProps> = ({
           setStatusMessage({ type: 'success', text: 'Order on behalf executed successfully!' });
         }}
       />
+
+      {/* Custom Bulk / In-Person Wallet Credit Modal */}
+      {walletCreditTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-black text-white">Credit Prepaid Customer Wallet</h3>
+                <p className="text-slate-400 text-[11px]">{walletCreditTarget.fullName} ({walletCreditTarget.email})</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWalletCreditTarget(null)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const amt = Number(staffCreditAmount) || 0;
+                if (amt <= 0) return;
+                systemDatabase.topUpUserWallet(walletCreditTarget.id, amt, Number((amt / 15.5).toFixed(2)), {
+                  paymentChannel: staffCreditChannel,
+                  cityOrBranch: staffCreditCity.trim() || 'Accra',
+                  note: staffCreditNote.trim() || `Credited by ${currentUser.fullName}`,
+                  approvedBy: currentUser.fullName,
+                });
+                setStatusMessage({
+                  type: 'success',
+                  text: `Credited GH₵ ${amt.toFixed(2)} (${staffCreditChannel} • ${staffCreditCity}) to ${walletCreditTarget.fullName}`,
+                });
+                setWalletCreditTarget(null);
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="font-bold text-slate-300 block mb-1">Amount Received (GH₵)</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step="0.01"
+                  value={staffCreditAmount}
+                  onChange={(e) => setStaffCreditAmount(Math.max(1, Number(e.target.value) || 0))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-black font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-300 block mb-1">Channel</label>
+                <select
+                  value={staffCreditChannel}
+                  onChange={(e) => setStaffCreditChannel(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold"
+                >
+                  <option value="In-Person Cash">In-Person Cash</option>
+                  <option value="Direct MoMo Transfer">Direct MoMo Transfer</option>
+                  <option value="Direct Bank Transfer">Direct Bank Transfer</option>
+                  <option value="Admin Credit">Admin Credit</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-300 block mb-1">City / Branch</label>
+                <input
+                  type="text"
+                  value={staffCreditCity}
+                  onChange={(e) => setStaffCreditCity(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-300 block mb-1">Receipt / Note</label>
+                <input
+                  type="text"
+                  value={staffCreditNote}
+                  onChange={(e) => setStaffCreditNote(e.target.value)}
+                  placeholder="Optional receipt number or customer note"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setWalletCreditTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                >
+                  Credit GH₵ {(Number(staffCreditAmount) || 0).toFixed(2)}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

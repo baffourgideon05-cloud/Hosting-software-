@@ -212,8 +212,8 @@ CREATE TABLE \`${tablePrefix}client_accounts\` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 
 INSERT INTO \`${tablePrefix}client_accounts\` (\`id\`, \`name\`, \`email\`, \`wallet_balance\`, \`currency\`, \`status\`, \`created_at\`) VALUES
-('cli-99201', 'Gideon Baffour', 'gideon@celoxaghana.online', 385.50, 'GHS', 'active', '2026-01-15 08:30:00'),
-('cli-99202', 'Apex Technologies Ltd', 'billing@apexdev.org', 1240.00, 'GHS', 'active', '2026-02-10 11:20:00');
+('cli-99201', 'Primary Account Holder', 'billing@celoxaghana.online', 0.00, 'GHS', 'active', '2026-01-15 08:30:00'),
+('cli-99202', 'Enterprise Client Account', 'billing@client-domain.org', 0.00, 'GHS', 'active', '2026-02-10 11:20:00');
 
 -- --------------------------------------------------------
 -- Table structure for table \`${tablePrefix}invoices\`
@@ -819,8 +819,8 @@ class WebsiteBackupService {
       const sslFolder = zip.folder('ssl_certificates');
       if (sslFolder) {
         sslFolder.file(`${domain}.crt`, generateSampleSslCert(domain));
-        sslFolder.file(`${domain}.key`, `-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC/LdKuG1uG/W...\n-----END PRIVATE KEY-----\n`);
-        sslFolder.file('ca_bundle.crt', `-----BEGIN CERTIFICATE-----\nMIIEkjCCA3qgAwIBAgIQCgFBQgAAAVOFc2oLheynCDANBgkqhkiG9w0BAQsFADA/\nMSQwIgYDVQQKExtEaWdpQ2VydCwgSW5jLi4u\n-----END CERTIFICATE-----\n`);
+        sslFolder.file(`${domain}.key.txt`, `# Private TLS keys are intentionally excluded from portable archives.\n# Export your active private key directly from cPanel > SSL/TLS Manager.\n`);
+        sslFolder.file('ca_bundle.crt', `# Intermediate CA bundle synced with AutoSSL on live hosting cluster.\n`);
       }
     }
 

@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Tag, Check, ArrowRightLeft, Server, Globe, Lock, User, Sparkles } from 'lucide-react';
 import { CartItem, Currency, Coupon } from '../types';
-import { formatPrice, calculateTaxBreakdown } from '../utils/domainSearchEngine';
+import {
+  formatPrice,
+  calculateTaxBreakdown,
+  getCartItemLineGhs,
+  getAuthoritativeTldDetail,
+  CURRENCY_RATES,
+} from '../utils/domainSearchEngine';
 import { VALID_COUPONS } from '../data/coupons';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
 
@@ -63,7 +69,18 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
     return acc + (icann * years);
   }, 0);
 
+  const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+  const subtotalGhs = cartItems.reduce((acc, item) => acc + getCartItemLineGhs(item), 0);
+  const totalIcannGhs = cartItems.reduce((acc, item) => {
+    if (item.itemType === 'hosting') return acc;
+    const years = typeof item.years === 'number' && !isNaN(item.years) ? item.years : 1;
+    const tldDetail = getAuthoritativeTldDetail(item.domain || item.tld || '');
+    const icannUnitGhs = tldDetail?.icannFeeGhs ?? (Number(item.icannFee || 0) * ghsRate);
+    return acc + icannUnitGhs * years;
+  }, 0);
+
   const discountAmount = appliedCoupon ? (subtotal * appliedCoupon.discountPercent) / 100 : 0;
+  const discountAmountGhs = appliedCoupon ? Number(((subtotalGhs * appliedCoupon.discountPercent) / 100).toFixed(2)) : 0;
   const sysTaxRate = systemDatabase.getSettings()?.billing?.defaultTaxRate ?? 15;
   const taxBreakdown = calculateTaxBreakdown({
     subtotalUsd: subtotal,
@@ -71,6 +88,9 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
     taxRatePercent: sysTaxRate,
     discountUsd: discountAmount,
     icannFeeUsd: totalIcann,
+    authoritativeSubtotalGhs: subtotalGhs,
+    authoritativeDiscountGhs: discountAmountGhs,
+    authoritativeIcannGhs: totalIcannGhs,
   });
 
   return (
@@ -246,7 +266,11 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
 
                         <div className="text-right">
                           <span className="font-extrabold text-sm text-slate-900 dark:text-white">
-                            {formatPrice(item.itemType === 'hosting' ? item.registrationPrice : item.registrationPrice * item.years, currency)}
+                            {formatPrice(
+                              item.itemType === 'hosting' ? item.registrationPrice : item.registrationPrice * item.years,
+                              currency,
+                              item.itemType === 'hosting' ? (item.totalPriceGhs ?? item.priceGhs) : getCartItemLineGhs(item)
+                            )}
                           </span>
                         </div>
                       </div>
@@ -292,17 +316,17 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
                   <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
                     <div className="flex justify-between">
                       <span>Subtotal:</span>
-                      <span className="font-bold">{formatPrice(subtotal, currency)}</span>
+                      <span className="font-bold">{taxBreakdown.subtotalFormatted}</span>
                     </div>
                     {appliedCoupon && (
                       <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-bold">
                         <span>Discount ({appliedCoupon.discountPercent}%):</span>
-                        <span>-{formatPrice(discountAmount, currency)}</span>
+                        <span>-{taxBreakdown.discountFormatted}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-400">
                       <span>ICANN Registry Fees ($0.18 / yr):</span>
-                      <span>{formatPrice(totalIcann, currency)}</span>
+                      <span>{taxBreakdown.icannFeeFormatted}</span>
                     </div>
                     <div className="flex justify-between text-slate-400">
                       <span>Estimated Taxes & Levies ({taxBreakdown.taxRatePercent}%):</span>

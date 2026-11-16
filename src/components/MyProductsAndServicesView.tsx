@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Server,
   ShoppingCart,
@@ -6,23 +6,22 @@ import {
   Search,
   Plus,
   ArrowLeft,
-  ChevronRight,
   ExternalLink,
-  Lock,
   Mail,
   Zap,
-  Globe,
   HardDrive,
   Cpu,
-  ShieldCheck,
   RefreshCw,
   Clock,
   Ban,
   CheckCircle2,
   MoreHorizontal,
-  X
+  X,
+  Key,
+  AlertCircle
 } from 'lucide-react';
 import { HostingService, Currency } from '../types';
+import { cPanelService, WhmPublicConfig } from '../services/cPanelService';
 
 interface MyProductsAndServicesViewProps {
   hostingServices: HostingService[];
@@ -31,7 +30,6 @@ interface MyProductsAndServicesViewProps {
   onNavigateDashboard: () => void;
   onPlaceNewOrder: () => void;
   onOpenAddons: () => void;
-  onManageCpanel?: (service: HostingService, section?: string) => void;
 }
 
 export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps> = ({
@@ -41,14 +39,109 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
   onNavigateDashboard,
   onPlaceNewOrder,
   onOpenAddons,
-  onManageCpanel
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending' | 'terminated' | 'suspended'>('all');
   const [selectedService, setSelectedService] = useState<HostingService | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
 
-  // Currency helper
+  // Authentic WHM config & live SSO launch state
+  const [whmPublicConfig, setWhmPublicConfig] = useState<WhmPublicConfig | null>(null);
+  const [launchingKey, setLaunchingKey] = useState<string | null>(null);
+  const [ssoNotice, setSsoNotice] = useState<{
+    type: 'success' | 'error';
+    title: string;
+    message: string;
+    ssoUrl?: string;
+    actionLabel?: string;
+  } | null>(null);
+
+  // Real cPanel password change state
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [newCpanelPassword, setNewCpanelPassword] = useState('');
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    cPanelService.getPublicConfig().then(setWhmPublicConfig).catch(() => {});
+  }, []);
+
+  const handleLaunchRealSso = async (
+    service: HostingService,
+    target: 'cpaneld' | 'webmaild',
+    app?: string
+  ) => {
+    const key = `${service.id}-${target}${app ? `-${app}` : ''}`;
+    setLaunchingKey(key);
+    setSsoNotice(null);
+
+    const panelLabel = target === 'webmaild' ? 'Webmail' : app === 'SSL_TLS_Status' ? 'cPanel SSL/TLS' : 'cPanel';
+    try {
+      const res = await cPanelService.launchRealPanel({
+        cpanelUser: service.cpanelUser,
+        domain: service.domain,
+        service: target,
+        app,
+        serverId: service.hostingServerId,
+      });
+
+      if (res.success && res.ssoUrl) {
+        setSsoNotice({
+          type: 'success',
+          title: `${panelLabel} SSO Session Active (${service.domain})`,
+          message: `Authenticated directly on ${res.serverHostname || 'cPanel server'} as "${res.username}". If the new tab was blocked by your browser, use the direct link below.`,
+          ssoUrl: res.ssoUrl,
+          actionLabel: `Open ${panelLabel} ↗`,
+        });
+      } else {
+        setSsoNotice({
+          type: 'error',
+          title: `Failed to Launch ${panelLabel}`,
+          message:
+            res.error ||
+            'Could not create a WHM Single Sign-On session. Ensure WHM is connected and a valid cPanel username is linked.',
+        });
+      }
+    } catch (err: any) {
+      setSsoNotice({
+        type: 'error',
+        title: `${panelLabel} Connection Error`,
+        message: err?.message || 'Error contacting WHM SSO gateway.',
+      });
+    } finally {
+      setLaunchingKey(null);
+    }
+  };
+
+  const handlePasswordChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedService) return;
+    setPasswordNotice(null);
+    if (newCpanelPassword.trim().length < 8) {
+      setPasswordNotice({ type: 'error', text: 'Password must be at least 8 characters long.' });
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      const res = await cPanelService.changePassword(
+        selectedService.cpanelUser,
+        newCpanelPassword.trim(),
+        selectedService.hostingServerId
+      );
+      if (res.success) {
+        setPasswordNotice({ type: 'success', text: res.message || 'cPanel password updated on live server.' });
+        setNewCpanelPassword('');
+      } else {
+        setPasswordNotice({ type: 'error', text: res.error || 'WHM rejected the password update.' });
+      }
+    } catch (err: any) {
+      setPasswordNotice({ type: 'error', text: err?.message || 'Failed to update password.' });
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
   const formatMoney = (amountGhs: number, billingCycle: string = 'monthly') => {
     let formatted = '';
     if (currency === 'EUR') {
@@ -64,11 +157,11 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
     return `${formatted} ${cycleLabel}`;
   };
 
-  // Filtered Services
-  const filteredServices = hostingServices.filter(s => {
-    const matchesSearch = s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          s.domain.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          s.planName.toLowerCase().includes(searchTerm.toLowerCase());
+  const filteredServices = hostingServices.filter((s) => {
+    const matchesSearch =
+      s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.domain.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.planName.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -122,26 +215,25 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
     }
   };
 
+  const resolveNameserver = (service: HostingService, index: number) => {
+    if (service.nameservers && service.nameservers[index]) return service.nameservers[index];
+    if (whmPublicConfig?.nameservers && whmPublicConfig.nameservers[index]) return whmPublicConfig.nameservers[index];
+    return whmPublicConfig?.hostname ? `ns${index + 1}.${whmPublicConfig.hostname.replace(/^whm\./i, '')}` : 'Not configured';
+  };
+
   return (
     <div className="space-y-6">
-      
-      {/* Top Header & Breadcrumbs matching WHMCS */}
+      {/* Top Header & Breadcrumbs */}
       <div className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
           My Products & Services
         </h1>
         <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-          <button 
-            onClick={onNavigateHome}
-            className="hover:text-blue-500 hover:underline transition-colors"
-          >
+          <button onClick={onNavigateHome} className="hover:text-blue-500 hover:underline transition-colors">
             Portal Home
           </button>
           <span>/</span>
-          <button 
-            onClick={onNavigateDashboard}
-            className="hover:text-blue-500 hover:underline transition-colors"
-          >
+          <button onClick={onNavigateDashboard} className="hover:text-blue-500 hover:underline transition-colors">
             Client Area
           </button>
           <span>/</span>
@@ -149,15 +241,50 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
         </div>
       </div>
 
+      {/* Live SSO Notice Banner */}
+      {ssoNotice && (
+        <div
+          className={`rounded-2xl p-4 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
+            ssoNotice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+          }`}
+        >
+          <div className="space-y-0.5">
+            <div className="font-extrabold flex items-center gap-1.5">
+              {ssoNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+              )}
+              <span>{ssoNotice.title}</span>
+            </div>
+            <p className="opacity-90">{ssoNotice.message}</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {ssoNotice.ssoUrl && (
+              <a
+                href={ssoNotice.ssoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-sm flex items-center gap-1.5"
+              >
+                <span>{ssoNotice.actionLabel || 'Open Control Panel'}</span>
+              </a>
+            )}
+            <button onClick={() => setSsoNotice(null)} className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Grid: Left Actions Sidebar & Right Table */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
         {/* Left Sidebar Actions Card */}
         <div className="lg:col-span-3 space-y-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Actions
-            </h3>
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Actions</h3>
 
             <div className="space-y-2">
               <button
@@ -191,8 +318,7 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
 
         {/* Right Main Table Container */}
         <div className="lg:col-span-9 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
-          
-          {/* Top Controls: Filter dropdown, Search input & Add New */}
+          {/* Top Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">View:</span>
@@ -202,10 +328,10 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                 className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="all">All Entries ({hostingServices.length})</option>
-                <option value="active">Active ({hostingServices.filter(s => s.status === 'active').length})</option>
-                <option value="pending">Pending ({hostingServices.filter(s => s.status === 'pending').length})</option>
-                <option value="terminated">Terminated ({hostingServices.filter(s => s.status === 'terminated').length})</option>
-                <option value="suspended">Suspended ({hostingServices.filter(s => s.status === 'suspended').length})</option>
+                <option value="active">Active ({hostingServices.filter((s) => s.status === 'active').length})</option>
+                <option value="pending">Pending ({hostingServices.filter((s) => s.status === 'pending').length})</option>
+                <option value="terminated">Terminated ({hostingServices.filter((s) => s.status === 'terminated').length})</option>
+                <option value="suspended">Suspended ({hostingServices.filter((s) => s.status === 'suspended').length})</option>
               </select>
             </div>
 
@@ -252,10 +378,12 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                   </tr>
                 ) : (
                   filteredServices.map((service) => (
-                    <tr 
+                    <tr
                       key={service.id}
                       onClick={() => {
                         setSelectedService(service);
+                        setShowPasswordForm(false);
+                        setPasswordNotice(null);
                         setIsDetailsOpen(true);
                       }}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
@@ -291,12 +419,34 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                       <td className="py-4 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {service.status === 'active' && (
-                            <button
-                              onClick={() => onManageCpanel ? onManageCpanel(service) : setSelectedService(service)}
-                              className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-600 hover:text-white rounded-lg text-[11px] font-bold transition-all border border-blue-200 dark:border-blue-800"
-                            >
-                              cPanel
-                            </button>
+                            <>
+                              <button
+                                onClick={() => handleLaunchRealSso(service, 'cpaneld')}
+                                disabled={launchingKey === `${service.id}-cpaneld`}
+                                className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 shadow-sm"
+                                title="Log in straight to authentic cPanel"
+                              >
+                                {launchingKey === `${service.id}-cpaneld` ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <ExternalLink className="w-3 h-3" />
+                                )}
+                                <span>cPanel</span>
+                              </button>
+                              <button
+                                onClick={() => handleLaunchRealSso(service, 'webmaild')}
+                                disabled={launchingKey === `${service.id}-webmaild`}
+                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-600 hover:text-white disabled:opacity-60 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1"
+                                title="Log in straight to Webmail"
+                              >
+                                {launchingKey === `${service.id}-webmaild` ? (
+                                  <RefreshCw className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Mail className="w-3 h-3" />
+                                )}
+                                <span>Webmail</span>
+                              </button>
+                            </>
                           )}
                           {service.status === 'suspended' && (
                             <button
@@ -312,6 +462,8 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                           <button
                             onClick={() => {
                               setSelectedService(service);
+                              setShowPasswordForm(false);
+                              setPasswordNotice(null);
                               setIsDetailsOpen(true);
                             }}
                             className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
@@ -328,41 +480,33 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
             </table>
           </div>
 
-          {/* Table Footer & Pagination matching WHMCS */}
+          {/* Table Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
             <div>
               Show <strong>10</strong> entries • Showing 1 to {filteredServices.length} of {filteredServices.length} entries
             </div>
-
             <div className="flex items-center gap-1.5">
               <button disabled className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 opacity-50 cursor-not-allowed">
                 Previous
               </button>
-              <button className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold">
-                1
-              </button>
+              <button className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold">1</button>
               <button disabled className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 opacity-50 cursor-not-allowed">
                 Next
               </button>
             </div>
           </div>
-
         </div>
-
       </div>
 
-      {/* Service Details & Management Modal */}
+      {/* Service Details & Authentic Direct SSO Modal */}
       {isDetailsOpen && selectedService && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
-            
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                    {selectedService.name}
-                  </h2>
+                  <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">{selectedService.name}</h2>
                   {getStatusBadge(selectedService.status)}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -370,7 +514,7 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                 </p>
               </div>
 
-              <button 
+              <button
                 onClick={() => setIsDetailsOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl"
               >
@@ -378,85 +522,175 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
               </button>
             </div>
 
-            {/* Quick SSO Action Buttons */}
+            {/* Direct Authentic cPanel / Webmail SSO Buttons */}
             {selectedService.status === 'active' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <button
-                  onClick={() => {
-                    setIsDetailsOpen(false);
-                    if (onManageCpanel) onManageCpanel(selectedService);
-                  }}
-                  className="p-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex flex-col items-center gap-1.5 shadow-md shadow-blue-600/20 transition-all hover:scale-[1.02]"
+                  onClick={() => handleLaunchRealSso(selectedService, 'cpaneld')}
+                  disabled={launchingKey === `${selectedService.id}-cpaneld`}
+                  className="p-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold text-xs flex flex-col items-center gap-1.5 shadow-md shadow-blue-600/20 transition-all hover:scale-[1.02]"
                 >
-                  <Server className="w-5 h-5" />
+                  {launchingKey === `${selectedService.id}-cpaneld` ? (
+                    <RefreshCw className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <Server className="w-5 h-5" />
+                  )}
                   <span>Log in to cPanel</span>
                 </button>
 
                 <button
-                  onClick={() => {
-                    setIsDetailsOpen(false);
-                    if (onManageCpanel) onManageCpanel(selectedService, 'emails');
-                  }}
-                  className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs flex flex-col items-center gap-1.5 transition-all hover:scale-[1.02]"
+                  onClick={() => handleLaunchRealSso(selectedService, 'webmaild')}
+                  disabled={launchingKey === `${selectedService.id}-webmaild`}
+                  className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-800 dark:text-slate-200 font-bold text-xs flex flex-col items-center gap-1.5 transition-all hover:scale-[1.02]"
                 >
-                  <Mail className="w-5 h-5 text-indigo-500" />
+                  {launchingKey === `${selectedService.id}-webmaild` ? (
+                    <RefreshCw className="w-5 h-5 animate-spin text-indigo-500" />
+                  ) : (
+                    <Mail className="w-5 h-5 text-indigo-500" />
+                  )}
                   <span>Log in to Webmail</span>
                 </button>
 
                 <button
-                  onClick={() => {
-                    setIsDetailsOpen(false);
-                    if (onManageCpanel) onManageCpanel(selectedService, 'security');
-                  }}
-                  className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs flex flex-col items-center gap-1.5 transition-all hover:scale-[1.02] col-span-2 sm:col-span-1"
+                  onClick={() => handleLaunchRealSso(selectedService, 'cpaneld', 'SSL_TLS_Status')}
+                  disabled={launchingKey === `${selectedService.id}-cpaneld-SSL_TLS_Status`}
+                  className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-800 dark:text-slate-200 font-bold text-xs flex flex-col items-center gap-1.5 transition-all hover:scale-[1.02]"
                 >
-                  <Zap className="w-5 h-5 text-amber-500" />
-                  <span>cPanel Security</span>
+                  {launchingKey === `${selectedService.id}-cpaneld-SSL_TLS_Status` ? (
+                    <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
+                  ) : (
+                    <Zap className="w-5 h-5 text-amber-500" />
+                  )}
+                  <span>SSL in cPanel</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowPasswordForm((prev) => !prev);
+                    setPasswordNotice(null);
+                  }}
+                  className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs flex flex-col items-center gap-1.5 transition-all hover:scale-[1.02]"
+                >
+                  <Key className="w-5 h-5 text-emerald-500" />
+                  <span>Change Password</span>
                 </button>
               </div>
             )}
 
+            {/* Inline SSO feedback inside modal */}
+            {ssoNotice && (
+              <div
+                className={`rounded-2xl p-3.5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  ssoNotice.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                }`}
+              >
+                <div>
+                  <div className="font-extrabold">{ssoNotice.title}</div>
+                  <p className="opacity-90 mt-0.5">{ssoNotice.message}</p>
+                </div>
+                {ssoNotice.ssoUrl && (
+                  <a
+                    href={ssoNotice.ssoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shrink-0 text-center"
+                  >
+                    {ssoNotice.actionLabel || 'Open Now ↗'}
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Inline Real cPanel Password Reset Form */}
+            {showPasswordForm && selectedService.status === 'active' && (
+              <form
+                onSubmit={handlePasswordChangeSubmit}
+                className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3 text-xs"
+              >
+                <div className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <Key className="w-4 h-4 text-emerald-500" />
+                  <span>Update cPanel & FTP Password for "{selectedService.cpanelUser}"</span>
+                </div>
+                {passwordNotice && (
+                  <div
+                    className={`p-2.5 rounded-xl font-semibold ${
+                      passwordNotice.type === 'success'
+                        ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
+                    {passwordNotice.text}
+                  </div>
+                )}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    value={newCpanelPassword}
+                    onChange={(e) => setNewCpanelPassword(e.target.value)}
+                    placeholder="New cPanel password (min 8 characters)"
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSavingPassword}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-xl"
+                  >
+                    {isSavingPassword ? 'Updating...' : 'Save Password'}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {/* Usage Meters */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                    <HardDrive className="w-4 h-4 text-cyan-500" />
-                    Disk NVMe Storage
-                  </span>
-                  <span>{((selectedService.diskUsageMb / selectedService.diskLimitMb) * 100).toFixed(0)}%</span>
-                </div>
-                <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-cyan-500 rounded-full"
-                    style={{ width: `${Math.min(100, (selectedService.diskUsageMb / selectedService.diskLimitMb) * 100)}%` }}
-                  />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between">
-                  <span>{(selectedService.diskUsageMb / 1024).toFixed(1)} GB Used</span>
-                  <span>{(selectedService.diskLimitMb / 1024).toFixed(0)} GB Total</span>
-                </div>
-              </div>
+              {(() => {
+                const diskLimit = Number(selectedService.diskLimitMb) || 0;
+                const diskUsage = Number(selectedService.diskUsageMb) || 0;
+                const diskPct = diskLimit > 0 ? Math.min(100, Math.round((diskUsage / diskLimit) * 100)) : 0;
+                const bwLimit = Number(selectedService.bandwidthLimitGb) || 0;
+                const bwUsage = Number(selectedService.bandwidthUsageGb) || 0;
+                const bwPct = bwLimit > 0 ? Math.min(100, Math.round((bwUsage / bwLimit) * 100)) : 0;
+                return (
+                  <>
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+                          <HardDrive className="w-4 h-4 text-cyan-500" />
+                          Disk NVMe Storage
+                        </span>
+                        <span>{diskLimit > 0 ? `${diskPct}%` : 'Unlimited'}</span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div className="h-full bg-cyan-500 rounded-full transition-all" style={{ width: `${diskLimit > 0 ? diskPct : 8}%` }} />
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex justify-between">
+                        <span>{(diskUsage / 1024).toFixed(1)} GB Used</span>
+                        <span>{diskLimit > 0 ? `${(diskLimit / 1024).toFixed(0)} GB Total` : 'Unlimited Pool'}</span>
+                      </div>
+                    </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                    <Cpu className="w-4 h-4 text-indigo-500" />
-                    Bandwidth Transfer
-                  </span>
-                  <span>{((selectedService.bandwidthUsageGb / selectedService.bandwidthLimitGb) * 100).toFixed(0)}%</span>
-                </div>
-                <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-indigo-500 rounded-full"
-                    style={{ width: `${Math.min(100, (selectedService.bandwidthUsageGb / selectedService.bandwidthLimitGb) * 100)}%` }}
-                  />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between">
-                  <span>{selectedService.bandwidthUsageGb} GB Used</span>
-                  <span>{selectedService.bandwidthLimitGb} GB Limit</span>
-                </div>
-              </div>
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+                          <Cpu className="w-4 h-4 text-indigo-500" />
+                          Bandwidth Transfer
+                        </span>
+                        <span>{bwLimit > 0 ? `${bwPct}%` : 'Unmetered'}</span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div className="h-full bg-indigo-500 rounded-full transition-all" style={{ width: `${bwLimit > 0 ? bwPct : 8}%` }} />
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex justify-between">
+                        <span>{bwUsage} GB Used</span>
+                        <span>{bwLimit > 0 ? `${bwLimit} GB Limit` : 'Unmetered Transfer'}</span>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
 
             {/* Server & Node Specs */}
@@ -467,23 +701,25 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 font-mono">
                 <div>
                   <span className="text-slate-400 block text-[10px]">Server IP</span>
-                  <strong className="text-slate-800 dark:text-slate-200">{selectedService.ipAddress}</strong>
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {selectedService.ipAddress || whmPublicConfig?.serverIp || 'Not assigned'}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">PHP Version</span>
-                  <strong className="text-slate-800 dark:text-slate-200">{selectedService.phpVersion}</strong>
+                  <strong className="text-slate-800 dark:text-slate-200">{selectedService.phpVersion || 'Configured on Server'}</strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">cPanel Username</span>
-                  <strong className="text-slate-800 dark:text-slate-200">{selectedService.cpanelUser}</strong>
+                  <strong className="text-slate-800 dark:text-slate-200">{selectedService.cpanelUser || 'Not linked'}</strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">Primary Nameserver</span>
-                  <strong className="text-slate-800 dark:text-slate-200">ns1.celoxaghana.online</strong>
+                  <strong className="text-slate-800 dark:text-slate-200">{resolveNameserver(selectedService, 0)}</strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">Secondary Nameserver</span>
-                  <strong className="text-slate-800 dark:text-slate-200">ns2.celoxaghana.online</strong>
+                  <strong className="text-slate-800 dark:text-slate-200">{resolveNameserver(selectedService, 1)}</strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">Next Due Date</span>
@@ -501,11 +737,9 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                 Close Details
               </button>
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 };

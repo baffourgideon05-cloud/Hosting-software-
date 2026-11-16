@@ -65,12 +65,14 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
   const [fulfillmentMode, setFulfillmentMode] = useState<'instant_paid' | 'send_invoice'>('instant_paid');
   const [adminNotes, setAdminNotes] = useState('VIP Corporate Onboarding - Direct Admin Order');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<{ orderNumber: string; invoiceNumber: string; mode: string } | null>(null);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     setIsSubmitting(true);
 
     try {
@@ -78,7 +80,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
 
       if (isNewUser) {
         if (!newUserName || !newUserEmail) {
-          alert('Please enter customer full name and email.');
+          setFormError('Please enter customer full name and email.');
           setIsSubmitting(false);
           return;
         }
@@ -93,7 +95,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
       }
 
       if (!customer) {
-        alert('Customer record required.');
+        setFormError('Customer record required.');
         setIsSubmitting(false);
         return;
       }
@@ -223,7 +225,7 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
       if (onSuccess) onSuccess();
     } catch (err: any) {
       console.error('Failed to create order on behalf:', err);
-      alert(`Error creating order: ${err?.message || 'Unknown error'}`);
+      setFormError(`Error creating order: ${err?.message || 'Unknown error'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -251,6 +253,12 @@ export const AdminOrderOnBehalfModal: React.FC<AdminOrderOnBehalfModalProps> = (
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {formError && (
+          <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-bold text-rose-300">
+            {formError}
+          </div>
+        )}
 
         {/* Content */}
         {successResult ? (

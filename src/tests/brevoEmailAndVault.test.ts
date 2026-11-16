@@ -31,7 +31,7 @@ async function runTests() {
   // Update with Brevo settings
   const updated = updateEmailConfig({
     provider: 'brevo_api',
-    brevoApiKey: 'xkeysib-demo1234567890abcdefghijklmnopqrstuvwxyz-fakekey',
+    brevoApiKey: 'demo-test-brevo-key-1234567890-placeholder',
     brevoSenderName: 'Celoxa Ghana Cloud Systems',
     brevoSenderEmail: 'notifications@celoxaghana.online'
   });

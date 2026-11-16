@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+.server_*.json
+uploads/
+logs/
+.netlify/
+.vite/
+*.tsbuildinfo

@@ -24,6 +24,16 @@ import { PaystackConfig, Currency } from '../types';
 import { CURRENCY_RATES, formatCurrencyAmount } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
 
+export interface VerifiedPaystackResult {
+  reference: string;
+  paidAmount: number;
+  currency: string;
+  amountGhs: number;
+  amountUsd: number;
+  channel?: string;
+  verified: boolean;
+}
+
 export interface PaystackCheckoutModalProps {
   /** Explicit amount in the target currency (e.g. 500 for 500 GHS) */
   amount?: number;
@@ -44,9 +54,33 @@ export interface PaystackCheckoutModalProps {
   nonRefundableNotice?: boolean;
   isOpen?: boolean;
   autoLaunch?: boolean;
-  onSuccess: (reference: string) => void;
+  onSuccess: (reference: string, verifiedPayment?: VerifiedPaystackResult) => void;
   onClose: () => void;
 }
+
+const cleanPaystackKey = (raw?: string): string =>
+  (raw || '').replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s]/g, '').trim();
+
+const readCookie = (name: string): string => {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : '';
+};
+
+const ensureCsrfToken = async (): Promise<string> => {
+  const existing = readCookie('XSRF-TOKEN');
+  if (existing) return existing;
+  try {
+    const res = await fetch('/api/security/csrf-token', { credentials: 'include' });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (data?.csrfToken) return String(data.csrfToken);
+    }
+  } catch {
+    // Fallback to cookie if already set
+  }
+  return readCookie('XSRF-TOKEN');
+};
 
 export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
   amount,
@@ -62,15 +96,17 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
   description,
   itemDescription,
   nonRefundableNotice = false,
-  autoLaunch = false,
   onSuccess,
   onClose,
 }) => {
-  const effectiveOrderId = orderId || invoiceNumber || `ORD-${Date.now().toString().slice(-6)}`;
+  const [effectiveOrderId] = useState<string>(
+    () => orderId || invoiceNumber || `ORD-${Date.now().toString().slice(-6)}`
+  );
   const effectiveDescription = description || itemDescription || `Order ${effectiveOrderId}`;
   const effectiveAmount = typeof amount === 'number' ? amount : (typeof amountGhs === 'number' ? amountGhs : undefined);
   const effectiveConfig = paystackConfig || systemDatabase.getPaymentSettings().paystack;
 
+  const [serverPublicKey, setServerPublicKey] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [stepState, setStepState] = useState<'ready' | 'verifying' | 'success' | 'redirect_waiting'>('ready');
   const [errorMessage, setErrorMessage] = useState('');
@@ -80,6 +116,10 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
   const [showManualVerify, setShowManualVerify] = useState(false);
   const [showCurrencyBreakdown, setShowCurrencyBreakdown] = useState(false);
   const [selectedPayCurrency, setSelectedPayCurrency] = useState<'GHS' | 'USD' | 'NGN'>('GHS');
+
+  const sanitizedEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((customerEmail || '').trim())
+    ? customerEmail.trim()
+    : 'customer@celoxaghana.online';
 
   const isWalletDeposit = purpose === 'wallet_deposit' || Boolean(effectiveOrderId && effectiveOrderId.startsWith('WAL')) || nonRefundableNotice;
 
@@ -104,7 +144,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
   } else if (typeof amountInUsd === 'number' && !isNaN(amountInUsd) && amountInUsd > 0) {
     computedUsd = amountInUsd;
   } else {
-    computedUsd = 18.50;
+    computedUsd = 0;
   }
 
   // 2. Compute Exact Values in each currency
@@ -149,109 +189,250 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
         ? `$${exactUsdAmount.toFixed(2)} USD` 
         : `₦${exactNgnAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
-  // Active public key
-  const activePublicKey = effectiveConfig?.publicKey || 'pk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b';
+  // Active public key (sanitized against invisible Unicode marks/whitespace)
+  const activePublicKey =
+    cleanPaystackKey(serverPublicKey) ||
+    cleanPaystackKey(effectiveConfig?.publicKey) ||
+    'pk_live_93621f2292fc2f1396ddc18fea182881a6f55e1b';
   const isLiveMode = Boolean(activePublicKey && activePublicKey.startsWith('pk_live_')) || effectiveConfig?.environment === 'live';
 
-  // Load Paystack Inline JS SDK dynamically
+  // Fetch authoritative sanitized Paystack public key & load Paystack Inline JS SDK dynamically
   useEffect(() => {
-    const script = document.createElement('script');
-    script.src = 'https://js.paystack.co/v1/inline.js';
-    script.async = true;
-    document.body.appendChild(script);
+    let active = true;
+    fetch('/api/payments/paystack/config', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.config?.publicKey) {
+          const cleaned = cleanPaystackKey(data.config.publicKey);
+          if (cleaned) setServerPublicKey(cleaned);
+        }
+      })
+      .catch(() => {});
+
+    const existingScript = document.querySelector('script[src="https://js.paystack.co/v1/inline.js"]');
+    let addedScript: HTMLScriptElement | null = null;
+    if (!existingScript) {
+      addedScript = document.createElement('script');
+      addedScript.src = 'https://js.paystack.co/v1/inline.js';
+      addedScript.async = true;
+      document.body.appendChild(addedScript);
+    }
     return () => {
-      if (document.body.contains(script)) {
-        document.body.removeChild(script);
+      active = false;
+      if (addedScript && document.body.contains(addedScript)) {
+        document.body.removeChild(addedScript);
       }
     };
   }, []);
 
   // Real Paystack API: Server Verification check
   const verifyTransactionOnServer = async (refToVerify: string) => {
-    if (!refToVerify) return;
+    const cleanRef = (refToVerify || '').trim();
+    if (!cleanRef) return;
     setIsProcessing(true);
     setStepState('verifying');
     setErrorMessage('');
 
     try {
+      const csrfToken = await ensureCsrfToken();
       // 1. Authoritative Server Verification & Fulfillment
       const response = await fetch('/api/payments/verify-and-fulfill', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
         },
         body: JSON.stringify({
-          reference: refToVerify,
+          reference: cleanRef,
           orderId: effectiveOrderId,
-          expectedAmount: exactGhsAmount,
+          expectedAmount: chargeAmount,
           currency: selectedPayCurrency,
-          customerEmail: customerEmail || 'customer@celoxaghana.online',
+          customerEmail: sanitizedEmail,
           items: [
             {
               type: isWalletDeposit ? 'wallet' : 'domain',
-              domainName: description?.includes('.') ? description.trim() : undefined,
+              domainName: effectiveDescription?.includes('.') ? effectiveDescription.trim() : undefined,
               invoiceId: invoiceNumber,
             }
           ]
         })
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+
+      const buildVerifiedResult = (rawPaidAmount: number, rawCurrency: string, channel?: string): VerifiedPaystackResult => {
+        const paidCurrency = (rawCurrency || selectedPayCurrency || 'GHS').toUpperCase();
+        const paidUnits = Number(rawPaidAmount) > 0 ? Number(rawPaidAmount) : chargeAmount;
+        let resolvedUsd = exactUsdAmount;
+        let resolvedGhs = exactGhsAmount;
+        if (paidCurrency === 'GHS') {
+          resolvedGhs = Number(paidUnits.toFixed(2));
+          resolvedUsd = Number((resolvedGhs / ghsRate).toFixed(2));
+        } else if (paidCurrency === 'USD') {
+          resolvedUsd = Number(paidUnits.toFixed(2));
+          resolvedGhs = Number((resolvedUsd * ghsRate).toFixed(2));
+        } else {
+          const currRate = CURRENCY_RATES[paidCurrency]?.rate || ghsRate;
+          resolvedUsd = Number((paidUnits / currRate).toFixed(2));
+          resolvedGhs = Number((resolvedUsd * ghsRate).toFixed(2));
+        }
+        return {
+          reference: cleanRef,
+          paidAmount: Number(paidUnits.toFixed(2)),
+          currency: paidCurrency,
+          amountGhs: resolvedGhs,
+          amountUsd: resolvedUsd,
+          channel: channel || 'paystack',
+          verified: true,
+        };
+      };
 
       if (response.ok && data.verified) {
+        const verifiedResult = buildVerifiedResult(
+          data.record?.paidAmount,
+          data.record?.currency,
+          data.record?.channel
+        );
         setStepState('success');
         setIsProcessing(false);
         setTimeout(() => {
-          onSuccess(refToVerify);
-        }, 1200);
+          onSuccess(cleanRef, verifiedResult);
+        }, 1000);
       } else {
         // Fallback check against verification query if fulfillment had non-fatal status
-        const verifyCheckRes = await fetch(`/api/payments/paystack/verify/${encodeURIComponent(refToVerify)}`);
-        const verifyCheck = await verifyCheckRes.json();
-        
+        const verifyCheckRes = await fetch(`/api/payments/paystack/verify/${encodeURIComponent(cleanRef)}`, {
+          credentials: 'include',
+        });
+        const verifyCheck = await verifyCheckRes.json().catch(() => ({}));
+
         if (verifyCheck.verified || verifyCheck.status === 'success') {
+          const verifiedResult = buildVerifiedResult(
+            verifyCheck.amount,
+            verifyCheck.currency,
+            verifyCheck.channel
+          );
           setStepState('success');
           setIsProcessing(false);
           setTimeout(() => {
-            onSuccess(refToVerify);
-          }, 1200);
+            onSuccess(cleanRef, verifiedResult);
+          }, 1000);
         } else {
           setIsProcessing(false);
           setStepState('ready');
-          setErrorMessage(data.message || verifyCheck.error || 'Payment could not be verified by the server gateway. Please check your card or reference.');
+          setErrorMessage(
+            data.message ||
+              data.error ||
+              verifyCheck.message ||
+              verifyCheck.error ||
+              'Payment could not be verified by Paystack yet. Please complete checkout or check your reference.'
+          );
         }
       }
     } catch (err: any) {
       console.error('Paystack verification error:', err);
       setIsProcessing(false);
       setStepState('ready');
-      setErrorMessage(err.message || 'Network error occurred while verifying transaction with server.');
+      setErrorMessage(err?.message || 'Network error occurred while verifying transaction with server.');
+    }
+  };
+
+  // Server Hosted Paystack Initialization Fallback / Direct Link
+  const initializeServerCheckout = async (generatedRef: string) => {
+    try {
+      const csrfToken = await ensureCsrfToken();
+      const response = await fetch('/api/payments/paystack/initialize', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+        },
+        body: JSON.stringify({
+          email: sanitizedEmail,
+          amount: chargeAmount,
+          currency: selectedPayCurrency,
+          reference: generatedRef,
+          metadata: {
+            orderId: effectiveOrderId,
+            customerName,
+            purpose: isWalletDeposit ? 'wallet_deposit' : 'order',
+            items: isWalletDeposit ? 'Prepaid Wallet Deposit (Non-Refundable)' : (effectiveDescription || 'Domain & Cloud Hosting Services'),
+            amountGhs: exactGhsAmount,
+            amountUsd: exactUsdAmount,
+            exchangeRate: `1 USD = ${ghsRate} GHS`,
+            nonRefundable: true,
+          },
+          callbackUrl: `${window.location.origin}/`,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      setIsProcessing(false);
+
+      if (response.ok && data.authorization_url) {
+        setAuthorizationUrl(data.authorization_url);
+        setActiveReference(data.reference || generatedRef);
+        setStepState('redirect_waiting');
+        try {
+          const link = document.createElement('a');
+          link.href = data.authorization_url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        } catch {
+          // Hosted link button is rendered in redirect_waiting state
+        }
+      } else {
+        setStepState('ready');
+        setErrorMessage(
+          data?.error ||
+            data?.message ||
+            `Paystack gateway rejected initialization (HTTP ${response.status}). Please verify your deposit amount and try again.`
+        );
+      }
+    } catch (e: any) {
+      setIsProcessing(false);
+      setStepState('ready');
+      setErrorMessage(e?.message || 'Unable to reach Paystack initialization server. Please check your connection and retry.');
     }
   };
 
   // Paystack Launch Handler (Direct Official Paystack Popup / Gateway)
-  const handleLaunchPaystack = async () => {
+  const handleLaunchPaystack = async (forceHostedRedirect = false) => {
     setErrorMessage('');
+
+    if (!Number.isFinite(chargeAmount) || chargeAmount < 1) {
+      setErrorMessage('Deposit amount must be at least 1.00 in the selected currency.');
+      return;
+    }
+
+    if (!activePublicKey || !/^pk_(live|test)_[a-zA-Z0-9]+$/.test(activePublicKey)) {
+      setErrorMessage('Paystack public key format is invalid or missing. Launching hosted Paystack session...');
+      forceHostedRedirect = true;
+    }
+
     setIsProcessing(true);
 
-    const generatedRef = `PSTK-${orderId}-${Date.now()}`;
+    const generatedRef = `PSTK-${effectiveOrderId}-${Date.now()}`;
     setActiveReference(generatedRef);
 
     const paystackPop = (window as any).PaystackPop;
-
     const amountInSubunits = Math.round(chargeAmount * 100);
 
-    if (paystackPop && typeof paystackPop.setup === 'function') {
+    if (!forceHostedRedirect && paystackPop && typeof paystackPop.setup === 'function') {
       try {
         const handler = paystackPop.setup({
           key: activePublicKey,
-          email: customerEmail || 'customer@celoxaghana.online',
+          email: sanitizedEmail,
           amount: amountInSubunits, // Lowest currency subunit (pesewas/cents/kobo)
           currency: selectedPayCurrency,
           ref: generatedRef,
           metadata: {
             custom_fields: [
-              { display_name: 'Order Reference', variable_name: 'order_id', value: orderId },
+              { display_name: 'Order Reference', variable_name: 'order_id', value: effectiveOrderId },
               { display_name: 'Customer Name', variable_name: 'customer_name', value: customerName },
               { display_name: 'Payment Type', variable_name: 'payment_type', value: isWalletDeposit ? 'Wallet Deposit (Non-Refundable)' : 'Service Checkout' },
               { display_name: 'Amount in GHS', variable_name: 'amount_ghs', value: `GH₵ ${exactGhsAmount.toFixed(2)}` },
@@ -263,14 +444,14 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
           },
           onClose: () => {
             setIsProcessing(false);
-            setErrorMessage('Paystack window was closed. You can launch it again or verify a completed reference.');
+            setErrorMessage('Paystack window was closed before payment completed. You can retry or switch to Paystack Hosted Checkout.');
           },
           callback: (response: any) => {
             const verifiedRef = response.reference || response.trxref || generatedRef;
             verifyTransactionOnServer(verifiedRef);
           },
         });
-        
+
         setIsProcessing(false);
         handler.openIframe();
         return;
@@ -279,46 +460,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
       }
     }
 
-    // Fallback to server initialization
-    try {
-      const response = await fetch('/api/payments/paystack/initialize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: customerEmail || 'customer@celoxaghana.online',
-          amount: chargeAmount,
-          currency: selectedPayCurrency,
-          reference: generatedRef,
-          metadata: { 
-            orderId, 
-            customerName, 
-            purpose: isWalletDeposit ? 'wallet_deposit' : 'order',
-            items: isWalletDeposit ? 'Prepaid Wallet Deposit (Non-Refundable)' : (description || 'Domain & Cloud Hosting Services'),
-            amountGhs: exactGhsAmount,
-            amountUsd: exactUsdAmount,
-            exchangeRate: `1 USD = ${ghsRate} GHS`,
-            nonRefundable: true
-          },
-          callbackUrl: `${window.location.origin}/`,
-        }),
-      });
-
-      const data = await response.json();
-      setIsProcessing(false);
-
-      if (response.ok && data.authorization_url) {
-        setAuthorizationUrl(data.authorization_url);
-        setActiveReference(data.reference || generatedRef);
-        setStepState('redirect_waiting');
-        // Open hosted paystack page in new tab
-        window.open(data.authorization_url, '_blank');
-      } else {
-        setStepState('redirect_waiting');
-      }
-    } catch (e) {
-      setIsProcessing(false);
-      setStepState('redirect_waiting');
-    }
+    await initializeServerCheckout(generatedRef);
   };
 
   return (
@@ -339,7 +481,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                 </span>
                 
                 <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-300 text-[10px] font-mono font-bold">
-                  {isWalletDeposit ? `Deposit #${orderId}` : `Order #${orderId}`}
+                  {isWalletDeposit ? `Deposit #${effectiveOrderId}` : `Order #${effectiveOrderId}`}
                 </span>
 
                 {isWalletDeposit && (
@@ -378,7 +520,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
 
               <div className="text-xs text-slate-400 mt-2 flex items-center gap-1.5 font-medium">
                 <span>Billing account:</span>
-                <span className="text-emerald-300 font-bold font-mono">{customerEmail}</span>
+                <span className="text-emerald-300 font-bold font-mono">{sanitizedEmail}</span>
               </div>
             </div>
 
@@ -519,7 +661,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
                   <button
                     type="button"
-                    onClick={handleLaunchPaystack}
+                    onClick={() => handleLaunchPaystack(false)}
                     disabled={isProcessing}
                     className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
                   >
@@ -529,7 +671,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={handleLaunchPaystack}
+                    onClick={() => handleLaunchPaystack(false)}
                     disabled={isProcessing}
                     className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
                   >
@@ -539,7 +681,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={handleLaunchPaystack}
+                    onClick={() => handleLaunchPaystack(false)}
                     disabled={isProcessing}
                     className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
                   >
@@ -549,7 +691,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={handleLaunchPaystack}
+                    onClick={() => handleLaunchPaystack(false)}
                     disabled={isProcessing}
                     className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-400 hover:bg-purple-50/50 dark:hover:bg-purple-950/20 flex flex-col items-center gap-1.5 transition-all shadow-sm group"
                   >
@@ -574,7 +716,7 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
               {/* PRIMARY ACTION BUTTON */}
               <button
                 type="button"
-                onClick={handleLaunchPaystack}
+                onClick={() => handleLaunchPaystack(false)}
                 disabled={isProcessing}
                 className="w-full py-4 px-6 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm rounded-2xl shadow-xl shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all hover:scale-[1.01] active:scale-[0.99]"
               >
@@ -592,8 +734,17 @@ export const PaystackCheckoutModal: React.FC<PaystackCheckoutModalProps> = ({
                 )}
               </button>
 
-              {/* MANUAL VERIFY TOGGLE */}
-              <div className="pt-2 text-center">
+              {/* DIRECT HOSTED REDIRECT FALLBACK + MANUAL VERIFY TOGGLE */}
+              <div className="pt-1 flex flex-col items-center gap-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => handleLaunchPaystack(true)}
+                  disabled={isProcessing}
+                  className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Popup blocked? Pay on Paystack Hosted Page instead</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowManualVerify(!showManualVerify)}

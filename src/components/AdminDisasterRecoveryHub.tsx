@@ -31,6 +31,10 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'playbooks' | 'tombstones' | 'lockdown'>('playbooks');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedPlaybook, setSelectedPlaybook] = useState<DisasterPlaybook | null>(null);
+  const [pendingRunbookKey, setPendingRunbookKey] = useState<string | null>(null);
+  const [pendingLiftLockdown, setPendingLiftLockdown] = useState(false);
+  const [showLockdownPrompt, setShowLockdownPrompt] = useState(false);
+  const [lockdownReason, setLockdownReason] = useState('Active Incident Investigation');
 
   useEffect(() => {
     fetchDrData();
@@ -65,10 +69,19 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
   };
 
   const handleExecuteRunbook = async (category: DisasterCategory, mode: 'drill' | 'incident') => {
-    const confirmText = mode === 'incident'
-      ? `CONFIRM EMERGENCY EXECUTION: Execute real disaster recovery runbook for ${category}?`
-      : `Run simulated drill for ${category}?`;
-    if (!window.confirm(confirmText)) return;
+    const key = `${category}:${mode}`;
+    if (pendingRunbookKey !== key) {
+      setPendingRunbookKey(key);
+      setMessage({
+        type: 'error',
+        text: mode === 'incident'
+          ? `Click "Confirm Emergency Recovery" to execute the live ${category} runbook.`
+          : `Click "Confirm Drill" to start the ${category} simulation drill.`
+      });
+      setTimeout(() => setPendingRunbookKey((p) => (p === key ? null : p)), 5000);
+      return;
+    }
+    setPendingRunbookKey(null);
 
     setExecutingCategory(category);
     setMessage(null);
@@ -112,7 +125,13 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
 
   const handleToggleLockdown = async () => {
     if (lockdown?.isLockdownActive) {
-      if (!window.confirm('Lift emergency lockdown and restore standard system permissions?')) return;
+      if (!pendingLiftLockdown) {
+        setPendingLiftLockdown(true);
+        setMessage({ type: 'error', text: 'Click "Confirm Lift Lockdown" to restore standard system permissions.' });
+        setTimeout(() => setPendingLiftLockdown(false), 5000);
+        return;
+      }
+      setPendingLiftLockdown(false);
       try {
         const res = await fetch('/api/security/disaster-recovery/lift-lockdown', { method: 'POST' });
         const data = await res.json();
@@ -122,20 +141,25 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
         setMessage({ type: 'error', text: err.message || 'Failed to lift lockdown' });
       }
     } else {
-      const reason = window.prompt('Enter reason for Emergency Lockdown activation (e.g. Active Security Incident):', 'Active Incident Investigation');
-      if (!reason) return;
-      try {
-        const res = await fetch('/api/security/disaster-recovery/lockdown', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason })
-        });
-        const data = await res.json();
-        setLockdown(data.state);
-        setMessage({ type: 'success', text: data.message });
-      } catch (err: any) {
-        setMessage({ type: 'error', text: err.message || 'Failed to activate lockdown' });
-      }
+      setShowLockdownPrompt(true);
+    }
+  };
+
+  const handleConfirmActivateLockdown = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const reason = lockdownReason.trim() || 'Active Incident Investigation';
+    setShowLockdownPrompt(false);
+    try {
+      const res = await fetch('/api/security/disaster-recovery/lockdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason })
+      });
+      const data = await res.json();
+      setLockdown(data.state);
+      setMessage({ type: 'success', text: data.message });
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err.message || 'Failed to activate lockdown' });
     }
   };
 
@@ -189,11 +213,36 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
                 : 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30'
             }`}
           >
-            {lockdown?.isLockdownActive ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>{lockdown?.isLockdownActive ? 'Lift Emergency Lockdown' : 'Trigger Emergency Lockdown'}</span>
+            <Lock className="w-3.5 h-3.5" />
+            <span>
+              {lockdown?.isLockdownActive
+                ? (pendingLiftLockdown ? 'Confirm Lift Lockdown' : 'Lift Emergency Lockdown')
+                : 'Trigger Emergency Lockdown'}
+            </span>
           </button>
         </div>
       </div>
+
+      {showLockdownPrompt && (
+        <form onSubmit={handleConfirmActivateLockdown} className="p-4 bg-rose-950/40 border border-rose-700/60 rounded-2xl flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <input
+            type="text"
+            value={lockdownReason}
+            onChange={(e) => setLockdownReason(e.target.value)}
+            placeholder="Reason for Emergency Lockdown (e.g. Active Security Incident)"
+            className="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:outline-none"
+            autoFocus
+          />
+          <div className="flex items-center gap-2">
+            <button type="submit" className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl">
+              Activate Lockdown
+            </button>
+            <button type="button" onClick={() => setShowLockdownPrompt(false)} className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {message && (
         <div
@@ -307,18 +356,36 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
                   <button
                     onClick={() => handleExecuteRunbook(selectedPlaybook.id, 'drill')}
                     disabled={executingCategory === selectedPlaybook.id}
-                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-600/20 flex items-center gap-1.5 transition-all"
+                    className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5 transition-all ${
+                      pendingRunbookKey === `${selectedPlaybook.id}:drill`
+                        ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
+                        : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20'
+                    }`}
                   >
                     <Play className="w-3.5 h-3.5" />
-                    <span>{executingCategory === selectedPlaybook.id ? 'Running Drill...' : 'Run Simulation Drill'}</span>
+                    <span>
+                      {executingCategory === selectedPlaybook.id
+                        ? 'Running Drill...'
+                        : pendingRunbookKey === `${selectedPlaybook.id}:drill`
+                        ? 'Confirm Drill'
+                        : 'Run Simulation Drill'}
+                    </span>
                   </button>
                   <button
                     onClick={() => handleExecuteRunbook(selectedPlaybook.id, 'incident')}
                     disabled={executingCategory === selectedPlaybook.id}
-                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold shadow-md shadow-rose-600/20 flex items-center gap-1.5 transition-all"
+                    className={`px-3.5 py-2 text-white rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5 transition-all ${
+                      pendingRunbookKey === `${selectedPlaybook.id}:incident`
+                        ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
+                        : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'
+                    }`}
                   >
                     <AlertOctagon className="w-3.5 h-3.5" />
-                    <span>Execute Emergency Recovery</span>
+                    <span>
+                      {pendingRunbookKey === `${selectedPlaybook.id}:incident`
+                        ? 'Confirm Emergency Recovery'
+                        : 'Execute Emergency Recovery'}
+                    </span>
                   </button>
                 </div>
               </div>

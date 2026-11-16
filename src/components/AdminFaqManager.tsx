@@ -34,6 +34,7 @@ export const AdminFaqManager: React.FC<AdminFaqManagerProps> = ({ onNavigateToPr
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [customCategory, setCustomCategory] = useState('');
   const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
 
   const loadData = () => {
@@ -88,8 +89,9 @@ export const AdminFaqManager: React.FC<AdminFaqManagerProps> = ({ onNavigateToPr
 
   const handleSaveFaq = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!editingFaq || !editingFaq.question?.trim() || !editingFaq.answer?.trim()) {
-      alert('Please provide both a question and an answer.');
+      setFormError('Please provide both a question and an answer.');
       return;
     }
 
@@ -423,6 +425,11 @@ export const AdminFaqManager: React.FC<AdminFaqManagerProps> = ({ onNavigateToPr
             </div>
 
             <form onSubmit={handleSaveFaq} className="p-6 space-y-5">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold">
+                  {formError}
+                </div>
+              )}
               {/* Question */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
