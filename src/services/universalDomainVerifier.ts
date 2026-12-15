@@ -1,4 +1,4 @@
-import { WhoisData, DomainDetailedStatus } from '../types';
+import { WhoisData } from '../types';
 import { systemDatabase } from './systemDatabase';
 
 export interface LiveDomainVerificationResult {
@@ -13,15 +13,30 @@ export interface LiveDomainVerificationResult {
   expirationDate?: string;
   nameservers?: string[];
   unableToVerify?: boolean;
-  authoritativeSource?: 'API_SERVER' | 'NETLIFY_SERVERLESS' | 'BROWSER_DOH_CLOUDFLARE' | 'BROWSER_DOH_GOOGLE' | 'PUBLIC_RDAP' | 'IN_HOUSE_REGISTRY';
+  authoritativeSource?:
+    | 'API_SERVER'
+    | 'NETLIFY_SERVERLESS'
+    | 'BROWSER_DOH_CLOUDFLARE'
+    | 'BROWSER_DOH_GOOGLE'
+    | 'PUBLIC_RDAP'
+    | 'IN_HOUSE_REGISTRY';
 }
 
-// In-memory verification cache for session duration
-const verificationCache = new Map<string, { result: LiveDomainVerificationResult; timestamp: number }>();
-const CACHE_TTL_MS = 1000 * 60 * 10; // 10 minutes cache
+// In-memory verification cache for session duration (never stores unableToVerify)
+const verificationCache = new Map<string, { result: LiveDomainVerificationResult; timestamp: number; ttlMs: number }>();
+const TAKEN_CACHE_TTL_MS = 1000 * 60 * 10; // 10 minutes
+const AVAILABLE_CACHE_TTL_MS = 1000 * 60 * 2; // 2 minutes
+
+export function clearDomainVerificationCache(domain?: string) {
+  if (domain) {
+    verificationCache.delete(domain.toLowerCase().trim());
+  } else {
+    verificationCache.clear();
+  }
+}
 
 // Helper: Run fetch with timeout
-async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 2500): Promise<Response> {
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 4500): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -34,15 +49,48 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
-// Check reserved registry names
+// Exact registry-reserved infrastructure domains
 const GLOBAL_RESERVED_DOMAINS = new Set([
-  'google.com', 'apple.com', 'microsoft.com', 'amazon.com', 'meta.com', 'icann.org', 
-  'nic.uk', 'root-servers.net', 'iana.org', 'example.com', 'localhost', 'bankofghana.org'
+  'icann.org',
+  'iana.org',
+  'root-servers.net',
+  'example.com',
+  'example.org',
+  'example.net',
+  'localhost',
+  'nic.uk',
+  'nic.gh',
 ]);
+
+// Direct authoritative RDAP endpoints (CORS-friendly fallback when backend API is unavailable)
+const DIRECT_RDAP_BASE: Record<string, string> = {
+  com: 'https://rdap.verisign.com/com/v1/',
+  net: 'https://rdap.verisign.com/net/v1/',
+  org: 'https://rdap.publicinterestregistry.org/rdap/',
+  info: 'https://rdap.identitydigital.services/rdap/',
+  xyz: 'https://rdap.centralnic.com/xyz/',
+  online: 'https://rdap.radix.host/rdap/',
+  site: 'https://rdap.radix.host/rdap/',
+  tech: 'https://rdap.radix.host/rdap/',
+  store: 'https://rdap.radix.host/rdap/',
+  app: 'https://pubapi.registry.google/rdap/',
+  dev: 'https://pubapi.registry.google/rdap/',
+  ai: 'https://rdap.identitydigital.services/rdap/',
+  live: 'https://rdap.identitydigital.services/rdap/',
+  uk: 'https://rdap.nominet.uk/uk/',
+};
+
+function cacheResult(domain: string, result: LiveDomainVerificationResult) {
+  if (result.unableToVerify) return; // Never cache unverified failures
+  verificationCache.set(domain.toLowerCase().trim(), {
+    result,
+    timestamp: Date.now(),
+    ttlMs: result.isAvailable ? AVAILABLE_CACHE_TTL_MS : TAKEN_CACHE_TTL_MS,
+  });
+}
 
 /**
  * Direct DNS-over-HTTPS (DoH) Resolver via Cloudflare
- * Modern browsers support this directly with open CORS (access-control-allow-origin: *)
  */
 async function queryDohCloudflare(domain: string, recordType = 'NS'): Promise<{ Status: number; Answer?: any[]; Authority?: any[] } | null> {
   try {
@@ -57,7 +105,6 @@ async function queryDohCloudflare(domain: string, recordType = 'NS'): Promise<{ 
     if (!res.ok) return null;
     return await res.json();
   } catch {
-    // Fallback to 1.1.1.1 directly
     try {
       const fallbackRes = await fetchWithTimeout(
         `https://1.1.1.1/dns-query?name=${encodeURIComponent(domain)}&type=${recordType}`,
@@ -92,15 +139,53 @@ async function queryDohGoogle(domain: string, recordType = 'NS'): Promise<{ Stat
 }
 
 /**
+ * Direct browser RDAP query (hits direct registry RDAP server first, then rdap.org)
+ */
+async function queryDirectRdapBrowser(clean: string): Promise<{ status: 'found' | 'not_found' | 'error'; data?: any }> {
+  const parts = clean.split('.');
+  const rootTld = parts[parts.length - 1]?.toLowerCase() || '';
+  const directBase = DIRECT_RDAP_BASE[rootTld];
+
+  const urls = directBase
+    ? [`${directBase}domain/${encodeURIComponent(clean)}`, `https://rdap.org/domain/${encodeURIComponent(clean)}`]
+    : [`https://rdap.org/domain/${encodeURIComponent(clean)}`];
+
+  for (const url of urls) {
+    try {
+      const rdapRes = await fetchWithTimeout(url, { headers: { Accept: 'application/rdap+json, application/json' } }, 3500);
+      if (rdapRes.ok) {
+        const data = await rdapRes.json().catch(() => null);
+        return { status: 'found', data };
+      }
+      if (rdapRes.status === 404) {
+        return { status: 'not_found' };
+      }
+    } catch {
+      // Try next RDAP endpoint
+    }
+  }
+
+  return { status: 'error' };
+}
+
+/**
  * Universal Authoritative Domain Availability Prober
- * Works natively in any environment: Google AI Studio, Netlify static hosting, Vercel, or custom domains.
+ * 1. In-house platform registry
+ * 2. Express / Netlify authoritative RDAP + Port-43 WHOIS + Anycast DNS server endpoint
+ * 3. Direct Browser DoH + Direct Registry RDAP (only if backend is unreachable)
  */
 export async function probeSingleDomainAvailability(domain: string): Promise<LiveDomainVerificationResult> {
-  const clean = domain.toLowerCase().trim();
+  const clean = domain
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split(/[/?#]/)[0]
+    .replace(/\.+$/, '');
 
   // 1. Check local cache
   const cached = verificationCache.get(clean);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+  if (cached && Date.now() - cached.timestamp < cached.ttlMs) {
     return cached.result;
   }
 
@@ -120,11 +205,11 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
       nameservers: ownership.nameservers || ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
       authoritativeSource: 'IN_HOUSE_REGISTRY',
     };
-    verificationCache.set(clean, { result, timestamp: Date.now() });
+    cacheResult(clean, result);
     return result;
   }
 
-  // 3. Check reserved domain list
+  // 3. Check exact reserved domain list
   if (GLOBAL_RESERVED_DOMAINS.has(clean)) {
     const result: LiveDomainVerificationResult = {
       domain: clean,
@@ -134,11 +219,11 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
       status: 'RESTRICTED / RESERVED BY REGISTRY POLICY',
       authoritativeSource: 'IN_HOUSE_REGISTRY',
     };
-    verificationCache.set(clean, { result, timestamp: Date.now() });
+    cacheResult(clean, result);
     return result;
   }
 
-  // 4. Try local API server authoritative lookup first
+  // 4. Try backend API server authoritative lookup (DNS + Direct RDAP + Port-43 WHOIS + Reseller API)
   try {
     const apiRes = await fetchWithTimeout(
       '/api/domains/check-availability',
@@ -147,14 +232,16 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ domain: clean }),
       },
-      2500
+      7500
     );
-    if (apiRes.ok) {
+    const contentType = apiRes.headers.get('content-type') || '';
+    if (apiRes.ok && contentType.includes('application/json')) {
       const data = await apiRes.json();
       if (typeof data.isAvailable === 'boolean') {
         const result: LiveDomainVerificationResult = {
           domain: clean,
-          isAvailable: data.isAvailable,
+          isAvailable: data.isAvailable && !data.unableToVerify,
+          unableToVerify: Boolean(data.unableToVerify),
           isBrandRegistered: data.isBrandRegistered,
           brandRegistrar: data.brandRegistrar,
           registrar: data.registrar,
@@ -164,119 +251,90 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
           nameservers: data.nameservers,
           authoritativeSource: 'API_SERVER',
         };
-        verificationCache.set(clean, { result, timestamp: Date.now() });
+        cacheResult(clean, result);
         return result;
       }
     }
   } catch {
-    // Silently proceed to DNS-over-HTTPS
+    // Proceed to browser-direct authoritative verification if server unavailable
   }
 
-  // 5. Query DNS-over-HTTPS (Cloudflare / Google)
+  // 5. Query DNS-over-HTTPS (Cloudflare / Google) for active delegation
   try {
     let dohResult = await queryDohCloudflare(clean, 'NS');
     if (!dohResult) {
       dohResult = await queryDohGoogle(clean, 'NS');
     }
 
-    if (dohResult) {
-      // Status 3 = NXDOMAIN (Domain does not exist in registry -> AVAILABLE!)
-      if (dohResult.Status === 3) {
+    if (dohResult && dohResult.Status === 0) {
+      if (Array.isArray(dohResult.Answer) && dohResult.Answer.length > 0) {
+        const nameservers = dohResult.Answer.map((a: any) => String(a.data || '').replace(/\.$/, '')).filter(Boolean);
         const result: LiveDomainVerificationResult = {
           domain: clean,
-          isAvailable: true,
+          isAvailable: false,
           isBrandRegistered: false,
-          registrar: 'ApexDomain Enterprise (Ready to Register)',
-          status: 'AVAILABLE FOR REGISTRATION',
+          registrar: 'Accredited Registrar (Active DNS Zone)',
+          status: 'REGISTERED (Active DNS Zone Delegated)',
+          nameservers: nameservers.length > 0 ? nameservers : undefined,
           authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
         };
-        verificationCache.set(clean, { result, timestamp: Date.now() });
+        cacheResult(clean, result);
         return result;
       }
 
-      // Status 0 = NOERROR
-      if (dohResult.Status === 0) {
-        // If Answer has NS records -> definitely REGISTERED
-        if (Array.isArray(dohResult.Answer) && dohResult.Answer.length > 0) {
-          const nameservers = dohResult.Answer.map((a: any) => String(a.data || '').replace(/\.$/, '')).filter(Boolean);
-          const result: LiveDomainVerificationResult = {
-            domain: clean,
-            isAvailable: false,
-            isBrandRegistered: false,
-            registrar: 'Accredited Registrar (Active DNS Zone)',
-            status: 'REGISTERED (Active DNS Zone Delegated)',
-            nameservers: nameservers.length > 0 ? nameservers : undefined,
-            authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
-          };
-          verificationCache.set(clean, { result, timestamp: Date.now() });
-          return result;
-        }
+      const [soaResult, aResult] = await Promise.all([
+        queryDohCloudflare(clean, 'SOA'),
+        queryDohCloudflare(clean, 'A'),
+      ]);
 
-        // If no NS in Answer, check SOA or A records to be sure
-        const soaResult = await queryDohCloudflare(clean, 'SOA');
-        if (soaResult && soaResult.Status === 0 && Array.isArray(soaResult.Answer) && soaResult.Answer.length > 0) {
-          const result: LiveDomainVerificationResult = {
-            domain: clean,
-            isAvailable: false,
-            isBrandRegistered: false,
-            registrar: 'Accredited Registrar',
-            status: 'REGISTERED (Active SOA Record)',
-            authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
-          };
-          verificationCache.set(clean, { result, timestamp: Date.now() });
-          return result;
-        }
+      if (soaResult?.Status === 0 && Array.isArray(soaResult.Answer) && soaResult.Answer.length > 0) {
+        const result: LiveDomainVerificationResult = {
+          domain: clean,
+          isAvailable: false,
+          isBrandRegistered: false,
+          registrar: 'Accredited Registrar',
+          status: 'REGISTERED (Active SOA Record)',
+          authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
+        };
+        cacheResult(clean, result);
+        return result;
+      }
 
-        // Check A record
-        const aResult = await queryDohCloudflare(clean, 'A');
-        if (aResult && aResult.Status === 0 && Array.isArray(aResult.Answer) && aResult.Answer.length > 0) {
-          const result: LiveDomainVerificationResult = {
-            domain: clean,
-            isAvailable: false,
-            isBrandRegistered: false,
-            registrar: 'Accredited Registrar',
-            status: 'REGISTERED (Active IP Address / Web Server)',
-            authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
-          };
-          verificationCache.set(clean, { result, timestamp: Date.now() });
-          return result;
-        }
-
-        // If NOERROR but no NS, no SOA, no A -> NXDOMAIN in authority or empty zone
-        if (soaResult && soaResult.Status === 3) {
-          const result: LiveDomainVerificationResult = {
-            domain: clean,
-            isAvailable: true,
-            isBrandRegistered: false,
-            registrar: 'ApexDomain Enterprise (Ready to Register)',
-            status: 'AVAILABLE FOR REGISTRATION',
-            authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
-          };
-          verificationCache.set(clean, { result, timestamp: Date.now() });
-          return result;
-        }
+      if (aResult?.Status === 0 && Array.isArray(aResult.Answer) && aResult.Answer.length > 0) {
+        const result: LiveDomainVerificationResult = {
+          domain: clean,
+          isAvailable: false,
+          isBrandRegistered: false,
+          registrar: 'Accredited Registrar',
+          status: 'REGISTERED (Active IP Address / Web Server)',
+          authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
+        };
+        cacheResult(clean, result);
+        return result;
       }
     }
   } catch (dohErr) {
     console.warn(`DoH query skipped for ${clean}:`, dohErr);
   }
 
-  // 6. Direct Browser RDAP Check before fallback
+  // 6. DNS returned NXDOMAIN or had no records -> MUST verify via authoritative RDAP before claiming Available
+  //    (parked, serverHold/clientHold, and newly registered domains often return NXDOMAIN in DNS!)
   try {
-    const rdapRes = await fetchWithTimeout(`https://rdap.org/domain/${encodeURIComponent(clean)}`, {}, 3000);
-    if (rdapRes.ok) {
-      const rdapData = await rdapRes.json().catch(() => null);
+    const rdapCheck = await queryDirectRdapBrowser(clean);
+    if (rdapCheck.status === 'found') {
       const result: LiveDomainVerificationResult = {
         domain: clean,
         isAvailable: false,
         isBrandRegistered: false,
-        registrar: rdapData?.entities?.[0]?.handle || 'Accredited Registrar (RDAP Registered)',
-        status: 'REGISTERED (Global RDAP Registry Confirmed)',
+        registrar: rdapCheck.data?.entities?.[0]?.handle || 'Accredited Registrar (RDAP Registered)',
+        status: 'REGISTERED (Authoritative RDAP Registry Confirmed)',
         authoritativeSource: 'PUBLIC_RDAP',
       };
-      verificationCache.set(clean, { result, timestamp: Date.now() });
+      cacheResult(clean, result);
       return result;
-    } else if (rdapRes.status === 404) {
+    }
+
+    if (rdapCheck.status === 'not_found') {
       const result: LiveDomainVerificationResult = {
         domain: clean,
         isAvailable: true,
@@ -285,39 +343,37 @@ export async function probeSingleDomainAvailability(domain: string): Promise<Liv
         status: 'AVAILABLE FOR REGISTRATION',
         authoritativeSource: 'PUBLIC_RDAP',
       };
-      verificationCache.set(clean, { result, timestamp: Date.now() });
+      cacheResult(clean, result);
       return result;
     }
   } catch (rdapErr) {
     console.warn(`RDAP fallback skipped for ${clean}:`, rdapErr);
   }
 
-  // 7. Clean Authoritative Fallback: If neither DNS nor RDAP records exist, domain is available for registration
-  const defaultAvailableResult: LiveDomainVerificationResult = {
+  // 7. Never fabricate "Available" if neither backend nor direct RDAP could verify!
+  return {
     domain: clean,
-    isAvailable: true,
+    isAvailable: false,
+    unableToVerify: true,
     isBrandRegistered: false,
-    registrar: 'ApexDomain Enterprise (Ready to Register)',
-    status: 'AVAILABLE FOR REGISTRATION',
-    authoritativeSource: 'BROWSER_DOH_CLOUDFLARE',
+    registrar: 'Registry Verification Incomplete',
+    status: 'UNABLE_TO_VERIFY',
+    authoritativeSource: 'PUBLIC_RDAP',
   };
-  verificationCache.set(clean, { result: defaultAvailableResult, timestamp: Date.now() });
-  return defaultAvailableResult;
 }
 
 /**
  * Universal Batch Domain Availability Verifier
- * 1. Tries the local /api/domains/batch-check endpoint (works on Google AI Studio, custom server, or Netlify functions).
- * 2. If the API returns 404, fails, or returns HTML (such as pure Netlify static SPA hosting),
- *    seamlessly switches to parallel Browser-Direct DNS-over-HTTPS & Registry Probing!
+ * 1. Uses local /api/domains/batch-check endpoint (which runs DNS + IANA RDAP + Port-43 WHOIS + Reseller API).
+ * 2. Falls back to parallel browser-direct verification if backend is unreachable (e.g. static SPA hosting).
  */
 export async function verifyDomainAvailabilityBatch(
   domains: string[]
 ): Promise<LiveDomainVerificationResult[]> {
   if (!domains || domains.length === 0) return [];
-  const cleanDomains = domains.map((d) => d.toLowerCase().trim()).filter(Boolean);
+  const cleanDomains = Array.from(new Set(domains.map((d) => d.toLowerCase().trim()).filter(Boolean)));
 
-  // Strategy A: Try API server endpoint first (AI Studio container / Netlify functions)
+  // Strategy A: Try API server endpoint first (Express container or Netlify functions)
   try {
     const res = await fetchWithTimeout(
       '/api/domains/batch-check',
@@ -326,27 +382,38 @@ export async function verifyDomainAvailabilityBatch(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ domains: cleanDomains }),
       },
-      6000
+      15000
     );
 
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
       const data = await res.json();
       if (data.success && Array.isArray(data.results)) {
-        // Cache and return verified results
-        data.results.forEach((item: LiveDomainVerificationResult) => {
-          verificationCache.set(item.domain.toLowerCase(), { result: item, timestamp: Date.now() });
+        const normalized: LiveDomainVerificationResult[] = data.results.map((item: LiveDomainVerificationResult) => {
+          const ownership = systemDatabase.findDomainOwnership(item.domain);
+          if (ownership) {
+            return {
+              ...item,
+              isAvailable: false,
+              unableToVerify: false,
+              isBrandRegistered: true,
+              registrar: ownership.registrarName || item.registrar,
+            };
+          }
+          return item;
         });
-        return data.results;
+
+        normalized.forEach((item) => {
+          cacheResult(item.domain, item);
+        });
+        return normalized;
       }
     }
   } catch {
-    // Server endpoint unreachable or not present (e.g. Netlify static export or external host)
-    // Silently fall back to Strategy B: Direct Browser-Based Authoritative Verification!
+    // Fall back to Strategy B: Browser-Direct Verification
   }
 
-  // Strategy B: Browser-Direct Authoritative Verification Engine (Zero-Backend Required)
-  // Executes in parallel batches with concurrency control
+  // Strategy B: Browser-Direct Verification Engine
   const parallelLimit = 6;
   const results: LiveDomainVerificationResult[] = [];
 
@@ -361,17 +428,15 @@ export async function verifyDomainAvailabilityBatch(
 
 /**
  * Universal WHOIS Query Engine
- * 1. Tries /api/whois/:domain
- * 2. If on Netlify / static hosting without server, directly queries DNS-over-HTTPS (Cloudflare / Google)
- *    to synthesize an accurate, authoritative WHOIS report!
  */
 export async function lookupWhoisAuthoritative(domainInput: string): Promise<WhoisData> {
   const domain = (domainInput || '')
     .toLowerCase()
     .trim()
-    .replace(/https?:\/\//, '')
+    .replace(/^https?:\/\//, '')
     .replace(/^www\./, '')
-    .replace(/\/.*$/, '');
+    .split(/[/?#]/)[0]
+    .replace(/\.+$/, '');
 
   // 1. Check in-house platform registry FIRST
   const ownership = systemDatabase.findDomainOwnership(domain);
@@ -430,9 +495,9 @@ Authoritative DNS Zone: Celoxa Anycast DNS Cluster (Tier-3 Cloud DC Accra)`;
     };
   }
 
-  // 2. Try Server API endpoint
+  // 2. Try Server API endpoint (which runs Live RDAP + Port-43 WHOIS + DNS)
   try {
-    const res = await fetchWithTimeout(`/api/whois/${encodeURIComponent(domain)}`, {}, 3000);
+    const res = await fetchWithTimeout(`/api/whois/${encodeURIComponent(domain)}`, {}, 6500);
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
       const data = await res.json();
@@ -441,15 +506,16 @@ Authoritative DNS Zone: Celoxa Anycast DNS Cluster (Tier-3 Cloud DC Accra)`;
       }
     }
   } catch {
-    // Fall back to client-side DNS-over-HTTPS probing
+    // Fall back to client-side DoH + direct RDAP probing
   }
 
-  // 3. Browser-Direct DNS-over-HTTPS WHOIS Synthesizer
-  const [nsRes, aRes, mxRes, soaRes] = await Promise.all([
+  // 3. Browser-Direct DoH + RDAP Fallback
+  const [nsRes, aRes, mxRes, soaRes, rdapCheck] = await Promise.all([
     queryDohCloudflare(domain, 'NS'),
     queryDohCloudflare(domain, 'A'),
     queryDohCloudflare(domain, 'MX'),
     queryDohCloudflare(domain, 'SOA'),
+    queryDirectRdapBrowser(domain),
   ]);
 
   const nameservers: string[] = [];
@@ -485,35 +551,32 @@ Authoritative DNS Zone: Celoxa Anycast DNS Cluster (Tier-3 Cloud DC Accra)`;
 
   const hasDns = nameservers.length > 0 || aRecords.length > 0 || mxRecords.length > 0 || (soaRes?.Status === 0 && soaRes?.Answer?.length);
 
-  if (hasDns) {
+  if (rdapCheck.status === 'found' || hasDns) {
     const rawWhois = `========================================================================
-AUTHORITATIVE WHOIS RECORD (LIVE DNS QUERY)
+AUTHORITATIVE WHOIS / RDAP RECORD
 ========================================================================
 Domain Name: ${domain.toUpperCase()}
-Registry Status: REGISTERED (Authoritative Delegation Active)
+Registry Status: REGISTERED (${rdapCheck.status === 'found' ? 'RDAP Confirmed' : 'Authoritative Delegation Active'})
 Authoritative Nameservers:
 ${nameservers.map((ns) => `  - ${ns.toUpperCase()}`).join('\n')}
 Web Server IP (A Records):
 ${aRecords.map((ip) => `  - ${ip}`).join('\n')}
 Mail Exchangers (MX Records):
 ${mxRecords.map((m) => `  - ${m.exchange} (Priority ${m.priority})`).join('\n')}
-DNSSEC: unsigned
-Registration Authority: Global Internet TLD Registry
-WHOIS Privacy: Protected by Privacy Proxy / WHOIS Guard
-Query Source: Cloudflare DNS-over-HTTPS Anycast Resolver
+${rdapCheck.data ? `\n--- RDAP DATA ---\n${JSON.stringify(rdapCheck.data, null, 2)}` : ''}
 ========================================================================`;
 
     return {
       domainName: domain.toUpperCase(),
-      status: 'REGISTERED (Active DNS Zone Delegated)',
+      status: 'REGISTERED (Active Registry Record)',
       detailedStatus: 'external_registered',
       statusMessage: 'Registered externally with an accredited registrar.',
       isAvailable: false,
       isBrandRegistered: false,
-      registrar: 'Accredited Registrar (Active DNS Delegation)',
+      registrar: rdapCheck.data?.entities?.[0]?.handle || 'Accredited Registrar',
       creationDate: 'Active Record',
       updatedDate: new Date().toISOString().split('T')[0],
-      expirationDate: 'Active Delegated Zone',
+      expirationDate: 'Active Registration',
       registrantOrganization: 'Protected by Privacy Guard',
       registrantCountry: 'Global',
       nameServers: nameservers.length > 0 ? nameservers : ['ns1.external-dns.com', 'ns2.external-dns.com'],
@@ -521,41 +584,49 @@ Query Source: Cloudflare DNS-over-HTTPS Anycast Resolver
       rawWhoisText: rawWhois,
       dnsRecords: dnsRecordsList,
       httpStatus: { isOnline: aRecords.length > 0, ipAddress: aRecords[0] },
-      authoritativeSource: 'AUTHORITATIVE_DNS',
+      authoritativeSource: rdapCheck.status === 'found' ? 'LIVE_RDAP_DNS' : 'AUTHORITATIVE_DNS',
     };
   }
 
-  // Truly Available Domain
-  const availableText = `========================================================================
-DOMAINS REGISTRY SEARCH RESULT
-========================================================================
-Domain Name: ${domain.toUpperCase()}
-Status: AVAILABLE FOR IMMEDIATE REGISTRATION
-Registry Operator: ApexDomain Global Registrar Gateway
-Estimated Setup Time: Instant (under 60 seconds)
-Whois Privacy Protection: Included Free of Charge
-DNS Management: Apex Anycast DNS Included
-
-This domain is currently unregistered and available for first-come, first-served purchase.
-You can register this domain now with direct checkout or add it to your shopping cart.
-========================================================================`;
+  if (rdapCheck.status === 'not_found') {
+    return {
+      domainName: domain.toUpperCase(),
+      status: 'AVAILABLE FOR REGISTRATION',
+      detailedStatus: 'available',
+      statusMessage: 'Confirmed available for immediate registration.',
+      isAvailable: true,
+      isBrandRegistered: false,
+      registrar: 'ApexDomain Enterprise (Ready to Register)',
+      creationDate: 'N/A (Unregistered)',
+      updatedDate: 'N/A',
+      expirationDate: 'N/A',
+      registrantOrganization: 'N/A (Available)',
+      registrantCountry: 'N/A',
+      nameServers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
+      dnssec: 'Supported',
+      rawWhoisText: `Domain Name: ${domain.toUpperCase()}\nStatus: AVAILABLE FOR IMMEDIATE REGISTRATION\nVerified unregistered via Global RDAP Registry.`,
+      dnsRecords: [],
+      httpStatus: { isOnline: false },
+      authoritativeSource: 'LIVE_RDAP_DNS',
+    };
+  }
 
   return {
     domainName: domain.toUpperCase(),
-    status: 'AVAILABLE FOR REGISTRATION',
-    detailedStatus: 'available',
-    statusMessage: 'Available for immediate registration.',
-    isAvailable: true,
+    status: 'UNABLE TO VERIFY',
+    detailedStatus: 'unable_to_verify',
+    statusMessage: 'Unable to confirm live WHOIS/RDAP status right now.',
+    isAvailable: false,
     isBrandRegistered: false,
-    registrar: 'ApexDomain Enterprise (Ready to Register)',
-    creationDate: 'N/A (Unregistered)',
-    updatedDate: 'N/A',
-    expirationDate: 'N/A',
-    registrantOrganization: 'N/A (Available)',
-    registrantCountry: 'N/A',
-    nameServers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-    dnssec: 'Supported',
-    rawWhoisText: availableText,
+    registrar: 'Registry Lookup Timed Out',
+    creationDate: 'Unknown',
+    updatedDate: 'Unknown',
+    expirationDate: 'Unknown',
+    registrantOrganization: 'Unknown',
+    registrantCountry: 'Unknown',
+    nameServers: [],
+    dnssec: 'Unknown',
+    rawWhoisText: `Unable to retrieve authoritative WHOIS/RDAP record for ${domain.toUpperCase()}. Please retry.`,
     dnsRecords: [],
     httpStatus: { isOnline: false },
     authoritativeSource: 'LIVE_RDAP_DNS',

@@ -1003,8 +1003,18 @@ class SystemDatabaseEngine {
       };
     }
 
-    // 4. Check live registrar data (RDAP / DNS)
+    // 4. Check live registrar data (RDAP / WHOIS / DNS)
     if (liveRegistrarData) {
+      if (liveRegistrarData.unableToVerify === true) {
+        return {
+          detailedStatus: 'unable_to_verify',
+          statusMessage: 'Unable to confirm live registry availability right now. Please retry verification.',
+          isOwnedByYou: false,
+          isOwnedByPlatformCustomer: false,
+          timelineStep: 'pending',
+        };
+      }
+
       if (liveRegistrarData.isAvailable === false) {
         return {
           detailedStatus: 'external_registered',
@@ -1020,7 +1030,7 @@ class SystemDatabaseEngine {
       if (liveRegistrarData.isAvailable === true) {
         return {
           detailedStatus: 'available',
-          statusMessage: 'Available for immediate registration.',
+          statusMessage: 'Verified available for immediate registration.',
           isOwnedByYou: false,
           isOwnedByPlatformCustomer: false,
           timelineStep: 'available',
@@ -1028,10 +1038,10 @@ class SystemDatabaseEngine {
       }
     }
 
-    // Default fallback: available
+    // Default fallback prior to live verification
     return {
       detailedStatus: 'available',
-      statusMessage: 'Available for immediate registration.',
+      statusMessage: 'Checking live registry availability...',
       isOwnedByYou: false,
       isOwnedByPlatformCustomer: false,
       timelineStep: 'available',

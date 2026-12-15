@@ -1,12 +1,12 @@
 import dns from 'dns';
-import https from 'https';
-import http from 'http';
+import net from 'net';
 import { domainNameApiService } from './domainNameApiService.js';
 
 export interface AuthoritativeWhoisResult {
   domainName: string;
   status: string;
   isAvailable: boolean;
+  unableToVerify?: boolean;
   isBrandRegistered: boolean;
   brandRegistrar?: string;
   brandAccountEmail?: string;
@@ -28,7 +28,12 @@ export interface AuthoritativeWhoisResult {
     ipAddress?: string;
     protocol?: string;
   };
-  authoritativeSource: 'IN_HOUSE_BRAND_DATABASE' | 'LIVE_RDAP_DNS' | 'AUTHORITATIVE_DNS' | 'DOMAINNAMEAPI_RESELLER';
+  authoritativeSource:
+    | 'IN_HOUSE_BRAND_DATABASE'
+    | 'LIVE_RDAP_DNS'
+    | 'LIVE_WHOIS_REGISTRY'
+    | 'AUTHORITATIVE_DNS'
+    | 'DOMAINNAMEAPI_RESELLER';
   domainNameApiStatus?: string;
 }
 
@@ -108,6 +113,7 @@ try {
 export interface FastAvailabilityResult {
   domain: string;
   isAvailable: boolean;
+  unableToVerify?: boolean;
   isBrandRegistered: boolean;
   brandRegistrar?: string;
   ownerEmail?: string;
@@ -116,10 +122,96 @@ export interface FastAvailabilityResult {
   nameservers?: string[];
   creationDate?: string;
   expirationDate?: string;
+  authoritativeSource?: string;
 }
 
-const fastAvailabilityCache = new Map<string, { result: FastAvailabilityResult; timestamp: number }>();
-const FAST_CACHE_TTL_MS = 1000 * 60 * 15; // 15-minute cache
+const fastAvailabilityCache = new Map<string, { result: FastAvailabilityResult; timestamp: number; ttlMs: number }>();
+const TAKEN_CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes for registered domains
+const AVAILABLE_CACHE_TTL_MS = 1000 * 60 * 2; // 2 minutes for available domains (freshness)
+
+// Static pre-seeded IANA RDAP endpoints for instant zero-latency authoritative lookups
+const STATIC_RDAP_SERVERS: Record<string, string> = {
+  com: 'https://rdap.verisign.com/com/v1/',
+  net: 'https://rdap.verisign.com/net/v1/',
+  org: 'https://rdap.publicinterestregistry.org/rdap/',
+  info: 'https://rdap.identitydigital.services/rdap/',
+  biz: 'https://rdap.nic.biz/',
+  xyz: 'https://rdap.centralnic.com/xyz/',
+  online: 'https://rdap.radix.host/rdap/',
+  site: 'https://rdap.radix.host/rdap/',
+  tech: 'https://rdap.radix.host/rdap/',
+  store: 'https://rdap.radix.host/rdap/',
+  space: 'https://rdap.radix.host/rdap/',
+  website: 'https://rdap.radix.host/rdap/',
+  uk: 'https://rdap.nominet.uk/uk/',
+  top: 'https://rdap.zdnsgtld.com/top/',
+  app: 'https://pubapi.registry.google/rdap/',
+  dev: 'https://pubapi.registry.google/rdap/',
+  page: 'https://pubapi.registry.google/rdap/',
+  shop: 'https://rdap.gmoregistry.net/rdap/',
+  live: 'https://rdap.identitydigital.services/rdap/',
+  ai: 'https://rdap.identitydigital.services/rdap/',
+  cloud: 'https://rdap.registry.cloud/rdap/',
+  africa: 'https://rdap.nic.africa/rdap/',
+  edu: 'https://rdap.educause.edu/',
+  gov: 'https://rdap.dotgov.gov/',
+};
+
+// Authoritative Port-43 WHOIS servers for TLDs without public RDAP (or as backup)
+const STATIC_WHOIS_SERVERS: Record<string, string> = {
+  com: 'whois.verisign-grs.com',
+  net: 'whois.verisign-grs.com',
+  org: 'whois.pir.org',
+  info: 'whois.nic.info',
+  biz: 'whois.nic.biz',
+  xyz: 'whois.nic.xyz',
+  online: 'whois.nic.online',
+  site: 'whois.nic.site',
+  tech: 'whois.nic.tech',
+  store: 'whois.nic.store',
+  app: 'whois.nic.google',
+  dev: 'whois.nic.google',
+  shop: 'whois.nic.shop',
+  live: 'whois.nic.live',
+  cloud: 'whois.nic.cloud',
+  top: 'whois.nic.top',
+  uk: 'whois.nic.uk',
+  ai: 'whois.nic.ai',
+  co: 'whois.registry.co',
+  me: 'whois.nic.me',
+  us: 'whois.nic.us',
+  io: 'whois.nic.io',
+  gh: 'whois.nic.gh',
+  africa: 'whois.nic.africa',
+  ca: 'whois.cira.ca',
+  de: 'whois.denic.de',
+  ng: 'whois.nic.net.ng',
+  ke: 'whois.kenic.or.ke',
+  za: 'whois.registry.net.za',
+};
+
+let ianaRdapMap: Map<string, string> | null = null;
+let ianaRdapFetchedAt = 0;
+let ianaRdapFetchPromise: Promise<Map<string, string>> | null = null;
+const dynamicWhoisServerCache = new Map<string, string | null>();
+
+// Clean domain input (strip protocol, www, paths, query strings, ports, trailing dots)
+export function normalizeDomainInput(input: string): string {
+  return (input || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split(/[/?#]/)[0]
+    .split(':')[0]
+    .replace(/\.+$/, '')
+    .trim();
+}
+
+export function isValidDomainName(domain: string): boolean {
+  if (!domain || domain.length > 253 || !domain.includes('.')) return false;
+  return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(domain);
+}
 
 // Helper: Run async task with timeout
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -137,6 +229,58 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   });
 }
 
+async function getIanaRdapMap(): Promise<Map<string, string>> {
+  const now = Date.now();
+  if (ianaRdapMap && now - ianaRdapFetchedAt < 1000 * 60 * 60 * 12) {
+    return ianaRdapMap;
+  }
+  if (ianaRdapFetchPromise) {
+    return ianaRdapFetchPromise;
+  }
+
+  ianaRdapFetchPromise = (async () => {
+    const map = new Map<string, string>(Object.entries(STATIC_RDAP_SERVERS));
+    try {
+      const res = await fetch('https://data.iana.org/rdap/dns.json', {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) {
+        const json: any = await res.json();
+        if (Array.isArray(json?.services)) {
+          for (const [tlds, urls] of json.services) {
+            if (Array.isArray(tlds) && Array.isArray(urls) && urls[0]) {
+              const base = String(urls[0]).endsWith('/') ? String(urls[0]) : `${urls[0]}/`;
+              for (const tld of tlds) {
+                map.set(String(tld).toLowerCase(), base);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep pre-seeded map if IANA fetch fails
+    }
+    ianaRdapMap = map;
+    ianaRdapFetchedAt = Date.now();
+    ianaRdapFetchPromise = null;
+    return map;
+  })();
+
+  return ianaRdapFetchPromise;
+}
+
+async function getRdapBaseUrlForDomain(domain: string): Promise<string | null> {
+  const parts = domain.split('.');
+  const rootTld = parts[parts.length - 1]?.toLowerCase() || '';
+  if (!rootTld) return null;
+  if (STATIC_RDAP_SERVERS[rootTld]) {
+    return STATIC_RDAP_SERVERS[rootTld];
+  }
+  const map = await getIanaRdapMap();
+  return map.get(rootTld) || null;
+}
+
 // 1. Live Authoritative DNS Query Engine (Using High-Speed Anycast Resolver)
 export async function queryLiveDns(domain: string): Promise<{
   hasDns: boolean;
@@ -147,26 +291,24 @@ export async function queryLiveDns(domain: string): Promise<{
   txtRecords: string[];
   soaRecord: any | null;
 }> {
-  const cleanDomain = domain.toLowerCase().trim();
-
-  const nsPromise = withTimeout(fastResolver.resolveNs(cleanDomain), 1500, [] as string[]);
-  const aPromise = withTimeout(fastResolver.resolve4(cleanDomain), 1500, [] as string[]);
-  const aaaaPromise = withTimeout(fastResolver.resolve6(cleanDomain), 1500, [] as string[]);
-  const mxPromise = withTimeout(fastResolver.resolveMx(cleanDomain), 1500, [] as dns.MxRecord[]);
-  const txtPromise = withTimeout(fastResolver.resolveTxt(cleanDomain), 1500, [] as string[][]);
-  const soaPromise = withTimeout(fastResolver.resolveSoa(cleanDomain), 1500, null as dns.SoaRecord | null);
+  const cleanDomain = normalizeDomainInput(domain);
 
   const [ns, a, aaaa, mx, txtGroup, soa] = await Promise.all([
-    nsPromise,
-    aPromise,
-    aaaaPromise,
-    mxPromise,
-    txtPromise,
-    soaPromise,
+    withTimeout(fastResolver.resolveNs(cleanDomain), 1600, [] as string[]),
+    withTimeout(fastResolver.resolve4(cleanDomain), 1600, [] as string[]),
+    withTimeout(fastResolver.resolve6(cleanDomain), 1600, [] as string[]),
+    withTimeout(fastResolver.resolveMx(cleanDomain), 1600, [] as dns.MxRecord[]),
+    withTimeout(fastResolver.resolveTxt(cleanDomain), 1600, [] as string[][]),
+    withTimeout(fastResolver.resolveSoa(cleanDomain), 1600, null as dns.SoaRecord | null),
   ]);
 
   const flatTxt = txtGroup.map((t) => (Array.isArray(t) ? t.join('') : t));
-  const hasDns = (ns && ns.length > 0) || (a && a.length > 0) || (mx && mx.length > 0) || !!soa;
+  const hasDns =
+    (ns && ns.length > 0) ||
+    (a && a.length > 0) ||
+    (aaaa && aaaa.length > 0) ||
+    (mx && mx.length > 0) ||
+    !!soa;
 
   return {
     hasDns,
@@ -179,48 +321,268 @@ export async function queryLiveDns(domain: string): Promise<{
   };
 }
 
-// 2. Real-Time RDAP (Registration Data Access Protocol) Query Engine
+function extractRdapMetadata(data: any) {
+  let registrarName = 'Accredited Registrar';
+  let registrarIanaId = '';
+  let registrantOrg = 'Redacted for Privacy';
+  const registrantCountry = 'Global / Hidden';
+
+  if (Array.isArray(data?.entities)) {
+    for (const ent of data.entities) {
+      if (ent.roles?.includes('registrar')) {
+        registrarName = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'fn')?.[3] || ent.handle || registrarName;
+        const ianaEntry = ent.publicIds?.find((p: any) => p.type?.toLowerCase().includes('iana'));
+        if (ianaEntry) registrarIanaId = String(ianaEntry.identifier);
+      }
+      if (ent.roles?.includes('registrant')) {
+        const fn = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'fn')?.[3];
+        const org = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'org')?.[3];
+        registrantOrg = org || fn || registrantOrg;
+      }
+    }
+  }
+
+  let creationDate = 'Historical Record';
+  let updatedDate = 'Recent';
+  let expirationDate = 'Active Registration';
+
+  if (Array.isArray(data?.events)) {
+    data.events.forEach((ev: any) => {
+      if (ev.eventAction === 'registration') creationDate = ev.eventDate;
+      if (ev.eventAction === 'last changed' || ev.eventAction === 'last update') updatedDate = ev.eventDate;
+      if (ev.eventAction === 'expiration') expirationDate = ev.eventDate;
+    });
+  }
+
+  const nameservers: string[] = Array.isArray(data?.nameservers)
+    ? data.nameservers.map((n: any) => (typeof n === 'string' ? n : n.ldhName || n.handle || '')).filter(Boolean)
+    : [];
+
+  return {
+    registrarName,
+    registrarIanaId,
+    registrantOrg,
+    registrantCountry,
+    creationDate,
+    updatedDate,
+    expirationDate,
+    nameservers,
+  };
+}
+
+// 2. Real-Time Authoritative RDAP (IANA Bootstrap -> Direct Registry RDAP Server)
 export async function queryLiveRdap(domain: string): Promise<{
+  status: 'found' | 'not_found' | 'no_server' | 'error';
   found: boolean;
   data: any | null;
   rawJsonString: string;
+  rdapUrl?: string;
 }> {
-  const cleanDomain = domain.toLowerCase().trim();
-  const url = `https://rdap.org/domain/${encodeURIComponent(cleanDomain)}`;
+  const cleanDomain = normalizeDomainInput(domain);
+  const baseUrl = await getRdapBaseUrlForDomain(cleanDomain);
+
+  if (!baseUrl) {
+    return {
+      status: 'no_server',
+      found: false,
+      data: null,
+      rawJsonString: `No IANA RDAP server registered for TLD of ${cleanDomain}.`,
+    };
+  }
+
+  const url = `${baseUrl}domain/${encodeURIComponent(cleanDomain)}`;
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 4500);
 
     const resp = await fetch(url, {
       signal: controller.signal,
       headers: {
         Accept: 'application/rdap+json, application/json',
-        'User-Agent': 'ApexDomain-Enterprise-RDAP-Client/2.5',
+        'User-Agent': 'ApexDomain-Enterprise-RDAP-Client/3.0',
       },
     });
 
     clearTimeout(timer);
 
     if (resp.status === 404) {
-      return { found: false, data: null, rawJsonString: `Domain ${cleanDomain} returned HTTP 404 (Not Found in Global RDAP Registry).` };
+      return {
+        status: 'not_found',
+        found: false,
+        data: null,
+        rdapUrl: url,
+        rawJsonString: `Domain ${cleanDomain} returned HTTP 404 from ${baseUrl} (Not Found in Authoritative Registry).`,
+      };
     }
 
     if (!resp.ok) {
-      return { found: false, data: null, rawJsonString: `RDAP registry server responded with HTTP status ${resp.status}.` };
+      return {
+        status: 'error',
+        found: false,
+        data: null,
+        rdapUrl: url,
+        rawJsonString: `Authoritative RDAP server (${baseUrl}) responded with HTTP status ${resp.status}.`,
+      };
     }
 
     const json = await resp.json();
     return {
+      status: 'found',
       found: true,
       data: json,
+      rdapUrl: url,
       rawJsonString: JSON.stringify(json, null, 2),
     };
   } catch (err: any) {
     return {
+      status: 'error',
       found: false,
       data: null,
-      rawJsonString: `RDAP lookup timed out or network unreachable: ${err?.message || 'Error'}`,
+      rdapUrl: url,
+      rawJsonString: `Authoritative RDAP lookup error (${baseUrl}): ${err?.message || 'Timeout'}`,
+    };
+  }
+}
+
+// 2b. Authoritative Port-43 TCP WHOIS Engine (Covers .co, .io, .me, .us, .gh, .com.gh, and all ccTLDs)
+function rawTcpWhois(host: string, query: string, timeoutMs = 4000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(43, host, () => {
+      const payload = host === 'whois.denic.de' ? `-T dn,ace ${query}\r\n` : `${query}\r\n`;
+      socket.write(payload);
+    });
+
+    let chunks = '';
+    socket.setTimeout(timeoutMs);
+
+    socket.on('data', (chunk) => {
+      chunks += chunk.toString('utf8');
+      if (chunks.length > 65536) {
+        socket.destroy();
+        resolve(chunks);
+      }
+    });
+
+    socket.on('end', () => resolve(chunks));
+    socket.on('timeout', () => {
+      socket.destroy();
+      reject(new Error(`WHOIS timeout from ${host}`));
+    });
+    socket.on('error', (err) => {
+      socket.destroy();
+      reject(err);
+    });
+  });
+}
+
+async function resolveWhoisHostForDomain(domain: string): Promise<string | null> {
+  const parts = domain.split('.');
+  const rootTld = parts[parts.length - 1]?.toLowerCase() || '';
+  if (!rootTld) return null;
+
+  if (STATIC_WHOIS_SERVERS[rootTld]) {
+    return STATIC_WHOIS_SERVERS[rootTld];
+  }
+  if (dynamicWhoisServerCache.has(rootTld)) {
+    return dynamicWhoisServerCache.get(rootTld) || null;
+  }
+
+  try {
+    const ianaRaw = await rawTcpWhois('whois.iana.org', rootTld, 3000);
+    const match = ianaRaw.match(/^(?:whois|refer):\s*([^\s\r\n]+)/im);
+    const host = match?.[1]?.trim() || null;
+    dynamicWhoisServerCache.set(rootTld, host);
+    return host;
+  } catch {
+    dynamicWhoisServerCache.set(rootTld, null);
+    return null;
+  }
+}
+
+export async function queryLiveWhois(domain: string): Promise<{
+  status: 'found' | 'not_found' | 'no_server' | 'error';
+  rawText: string;
+  whoisServer?: string;
+  registrar?: string;
+  creationDate?: string;
+  expirationDate?: string;
+  nameservers: string[];
+}> {
+  const cleanDomain = normalizeDomainInput(domain);
+  const host = await resolveWhoisHostForDomain(cleanDomain);
+  if (!host) {
+    return { status: 'no_server', rawText: '', nameservers: [] };
+  }
+
+  try {
+    let raw = await rawTcpWhois(host, cleanDomain, 4000);
+    if (!raw || raw.trim().length === 0) {
+      return { status: 'error', rawText: 'Empty WHOIS response', whoisServer: host, nameservers: [] };
+    }
+
+    // Rate-limit detection
+    if (/rate limit|quota exceeded|too many requests|access denied|connection refused|try again later/i.test(raw)) {
+      return { status: 'error', rawText: raw, whoisServer: host, nameservers: [] };
+    }
+
+    // Explicit unregistered indicators across gTLDs & ccTLDs (.com/.net/.org/.io/.me/.us/.co/.gh/.uk/.de)
+    const notFoundPattern =
+      /no match for|domain not found|no data found|no object found|domain status:\s*no object found|status:\s*free|status:\s*available|no entries found|not found in database|is free|is available for registration|no matching record|nothing found|the queried object does not exist/i;
+
+    if (notFoundPattern.test(raw)) {
+      return {
+        status: 'not_found',
+        rawText: raw,
+        whoisServer: host,
+        nameservers: [],
+      };
+    }
+
+    // Check thin-registry referral (e.g. whois.verisign-grs.com -> Registrar WHOIS Server)
+    const referralMatch = raw.match(/Registrar WHOIS Server:\s*([^\s\r\n]+)/i);
+    const referralHost = referralMatch?.[1]?.trim();
+    if (referralHost && referralHost.toLowerCase() !== host.toLowerCase() && !referralHost.includes('://')) {
+      try {
+        const thickRaw = await rawTcpWhois(referralHost, cleanDomain, 3000);
+        if (thickRaw && thickRaw.length > 100 && !/rate limit|quota exceeded/i.test(thickRaw)) {
+          raw = `${raw}\n\n--- REGISTRAR WHOIS (${referralHost}) ---\n${thickRaw}`;
+        }
+      } catch {
+        // Keep thin WHOIS output if registrar WHOIS is unreachable
+      }
+    }
+
+    // Verify registered signals
+    const registeredPattern =
+      /registry domain id:|registrar:|creation date:|registry expiry date:|expiry date:|paid-till:|registered on:|domain name:|nserver:|name server:|status:\s*connect|this domain is protected by the registry lock/i;
+
+    if (registeredPattern.test(raw)) {
+      const regMatch = raw.match(/^\s*Registrar:\s*(.+)$/im);
+      const createdMatch = raw.match(/^\s*(?:Creation Date|Registered on|Created):\s*(.+)$/im);
+      const expiryMatch = raw.match(/^\s*(?:Registry Expiry Date|Registrar Registration Expiration Date|Expiry date|Expiration Date|Paid-till):\s*(.+)$/im);
+      const nsMatches = Array.from(raw.matchAll(/^\s*(?:Name Server|Nserver):\s*([^\s\r\n]+)/gim))
+        .map((m) => m[1].toLowerCase().replace(/\.$/, ''))
+        .filter(Boolean);
+
+      return {
+        status: 'found',
+        rawText: raw,
+        whoisServer: host,
+        registrar: regMatch?.[1]?.trim(),
+        creationDate: createdMatch?.[1]?.trim(),
+        expirationDate: expiryMatch?.[1]?.trim(),
+        nameservers: Array.from(new Set(nsMatches)),
+      };
+    }
+
+    return { status: 'error', rawText: raw, whoisServer: host, nameservers: [] };
+  } catch (err: any) {
+    return {
+      status: 'error',
+      rawText: err?.message || 'WHOIS connection failed',
+      whoisServer: host,
+      nameservers: [],
     };
   }
 }
@@ -233,7 +595,7 @@ export async function probeLiveWebServer(domain: string, ipFallback?: string): P
   ipAddress?: string;
   protocol?: string;
 }> {
-  const cleanDomain = domain.toLowerCase().trim();
+  const cleanDomain = normalizeDomainInput(domain);
 
   const checkHttp = async (protocol: 'https' | 'http') => {
     const controller = new AbortController();
@@ -269,14 +631,13 @@ export async function probeLiveWebServer(domain: string, ipFallback?: string): P
   return { isOnline: false, ipAddress: ipFallback };
 }
 
-// 4. Master Authoritative Domain Lookup Service
+// 4. Master Authoritative Domain Lookup Service (WHOIS / RDAP Modal & Full Inspection)
 export async function lookupDomainAuthoritative(domainInput: string): Promise<AuthoritativeWhoisResult> {
-  const domain = (domainInput || '').toLowerCase().trim().replace(/https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+  const domain = normalizeDomainInput(domainInput);
 
   // 1. Check in-house brand database FIRST
   if (IN_HOUSE_BRAND_DOMAINS.has(domain)) {
     const brandRecord = IN_HOUSE_BRAND_DOMAINS.get(domain)!;
-    const dnsInfo = await queryLiveDns(domain);
     const httpInfo = await probeLiveWebServer(domain, brandRecord.dnsRecords.find((r) => r.type === 'A')?.value);
 
     const rawWhoisText = `Domain Name: ${domain.toUpperCase()}
@@ -293,7 +654,7 @@ Registrar Abuse Contact Phone: +233.302918840
 Domain Status: ${brandRecord.locked ? 'clientTransferProhibited https://icann.org/epp#clientTransferProhibited' : 'ok'}
 Domain In-House Registration: REGISTERED WITH APEXDOMAIN / CELOXA TECHNOLOGY GROUP
 Owner Account: ${brandRecord.ownerName} (${brandRecord.ownerEmail})
-${brandRecord.nameservers.map((ns, idx) => `Name Server: ${ns.toUpperCase()}`).join('\n')}
+${brandRecord.nameservers.map((ns) => `Name Server: ${ns.toUpperCase()}`).join('\n')}
 DNSSEC: ${brandRecord.locked ? 'signedDelegation' : 'unsigned'}
 Authoritative DNS Zone: Host Cluster Anycast (Tier-3 Cloud DC Accra)`;
 
@@ -320,10 +681,11 @@ Authoritative DNS Zone: Host Cluster Anycast (Tier-3 Cloud DC Accra)`;
     };
   }
 
-  // 2. Parallel Live DNS, RDAP, and DomainNameAPI querying
-  const [dnsResult, rdapResult, dnaResult] = await Promise.all([
+  // 2. Parallel Live DNS, Authoritative RDAP, Port-43 WHOIS, and DomainNameAPI querying
+  const [dnsResult, rdapResult, whoisResult, dnaResult] = await Promise.all([
     queryLiveDns(domain),
     queryLiveRdap(domain),
+    queryLiveWhois(domain),
     domainNameApiService.checkSingleDomain(domain),
   ]);
 
@@ -335,13 +697,12 @@ Authoritative DNS Zone: Host Cluster Anycast (Tier-3 Cloud DC Accra)`;
   dnsResult.mxRecords.forEach((mx) => dnsRecordsList.push({ type: 'MX', name: '@', value: mx.exchange, ttl: 3600, priority: mx.priority }));
   dnsResult.txtRecords.forEach((txt) => dnsRecordsList.push({ type: 'TXT', name: '@', value: txt, ttl: 3600 }));
 
-  // Probe web server if DNS resolved
   let httpStatusResult: any = { isOnline: false };
   if (dnsResult.ipv4.length > 0 || dnsResult.hasDns) {
     httpStatusResult = await probeLiveWebServer(domain, dnsResult.ipv4[0]);
   }
 
-  // Check DomainNameAPI explicit rejection first if configured
+  // Check DomainNameAPI explicit rejection first if configured & reachable
   if (dnaResult && !dnaResult.isAvailable) {
     const rawWhois = `Domain Name: ${domain.toUpperCase()}
 Registry Status: REGISTERED (Reported Unavailable by DomainNameAPI Gateway)
@@ -349,7 +710,7 @@ Reseller Gateway: DomainNameAPI (https://www.domainnameapi.com)
 Status: ${dnaResult.status}
 Nameservers:
 ${dnsResult.nameservers.length > 0 ? dnsResult.nameservers.map((ns) => `  - ${ns}`).join('\n') : '  - External Registrar Nameservers'}
-Note: DomainNameAPI reseller verification confirms this domain is active and already taken.`;
+Note: DomainNameAPI reseller verification confirms this domain is already taken.`;
 
     return {
       domainName: domain.toUpperCase(),
@@ -372,64 +733,25 @@ Note: DomainNameAPI reseller verification confirms this domain is active and alr
     };
   }
 
-  // Extract metadata from RDAP
-  if (rdapResult.found && rdapResult.data) {
+  // Authoritative RDAP Found
+  if (rdapResult.status === 'found' && rdapResult.data) {
     const data = rdapResult.data;
-
-    // Find registrar name from entities
-    let registrarName = 'Accredited Registrar';
-    let registrarIanaId = '';
-    let registrantOrg = 'Redacted for Privacy';
-    let registrantCountry = 'Global / Hidden';
-
-    if (Array.isArray(data.entities)) {
-      for (const ent of data.entities) {
-        if (ent.roles?.includes('registrar')) {
-          registrarName = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'fn')?.[3] || ent.handle || registrarName;
-          const ianaEntry = ent.publicIds?.find((p: any) => p.type?.toLowerCase().includes('iana'));
-          if (ianaEntry) registrarIanaId = String(ianaEntry.identifier);
-        }
-        if (ent.roles?.includes('registrant')) {
-          const fn = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'fn')?.[3];
-          const org = ent.vcardArray?.[1]?.find((f: any) => f[0] === 'org')?.[3];
-          registrantOrg = org || fn || registrantOrg;
-        }
-      }
-    }
-
-    // Find creation, update, and expiration events
-    let creationDate = 'Historical Record';
-    let updatedDate = 'Recent';
-    let expirationDate = 'Active Registration';
-
-    if (Array.isArray(data.events)) {
-      data.events.forEach((ev: any) => {
-        if (ev.eventAction === 'registration') creationDate = ev.eventDate;
-        if (ev.eventAction === 'last changed' || ev.eventAction === 'last update') updatedDate = ev.eventDate;
-        if (ev.eventAction === 'expiration') expirationDate = ev.eventDate;
-      });
-    }
-
-    // Extract status codes
+    const meta = extractRdapMetadata(data);
     const statusCodes = Array.isArray(data.status) ? data.status.join(', ') : 'clientTransferProhibited, active';
-    const nsFromRdap = Array.isArray(data.nameservers)
-      ? data.nameservers.map((n: any) => (typeof n === 'string' ? n : n.ldhName || n.handle || ''))
-      : [];
-
-    const finalNameservers = nsFromRdap.length > 0 ? nsFromRdap : dnsResult.nameservers;
+    const finalNameservers = meta.nameservers.length > 0 ? meta.nameservers : dnsResult.nameservers;
 
     const rawWhois = `Domain Name: ${domain.toUpperCase()}
 Registry Domain ID: ${data.handle || 'N/A'}
-Registrar: ${registrarName}
-Registrar IANA ID: ${registrarIanaId || 'N/A'}
+Registrar: ${meta.registrarName}
+Registrar IANA ID: ${meta.registrarIanaId || 'N/A'}
 Domain Status: ${statusCodes}
-Creation Date: ${creationDate}
-Updated Date: ${updatedDate}
-Registry Expiry Date: ${expirationDate}
-Registrant Organization: ${registrantOrg}
+Creation Date: ${meta.creationDate}
+Updated Date: ${meta.updatedDate}
+Registry Expiry Date: ${meta.expirationDate}
+Registrant Organization: ${meta.registrantOrg}
 ${finalNameservers.map((ns: string) => `Name Server: ${ns.toUpperCase()}`).join('\n')}
 DNSSEC: ${data.secureDNS?.delegationSigned ? 'signedDelegation' : 'unsigned'}
-Authoritative RDAP URL: ${data.links?.[0]?.href || 'https://rdap.org/domain/' + domain}
+Authoritative RDAP URL: ${rdapResult.rdapUrl || data.links?.[0]?.href || ''}
 
 --- RAW RDAP REGISTRY PAYLOAD ---
 ${rdapResult.rawJsonString}`;
@@ -439,13 +761,13 @@ ${rdapResult.rawJsonString}`;
       status: `REGISTERED (${statusCodes.slice(0, 50)})`,
       isAvailable: false,
       isBrandRegistered: false,
-      registrar: registrarName,
-      registrarIanaId,
-      creationDate,
-      updatedDate,
-      expirationDate,
-      registrantOrganization: registrantOrg,
-      registrantCountry,
+      registrar: meta.registrarName,
+      registrarIanaId: meta.registrarIanaId,
+      creationDate: meta.creationDate,
+      updatedDate: meta.updatedDate,
+      expirationDate: meta.expirationDate,
+      registrantOrganization: meta.registrantOrg,
+      registrantCountry: meta.registrantCountry,
       nameServers: finalNameservers,
       dnssec: data.secureDNS?.delegationSigned ? 'signedDelegation' : 'unsigned',
       rawWhoisText: rawWhois,
@@ -455,7 +777,30 @@ ${rdapResult.rawJsonString}`;
     };
   }
 
-  // 3. If RDAP was not found but Authoritative DNS records exist:
+  // Authoritative Port-43 WHOIS Found (covers .gh, .com.gh, .io, .co, .me, .us, etc.)
+  if (whoisResult.status === 'found') {
+    const finalNameservers = whoisResult.nameservers.length > 0 ? whoisResult.nameservers : dnsResult.nameservers;
+    return {
+      domainName: domain.toUpperCase(),
+      status: 'REGISTERED (Authoritative WHOIS Registry Confirmed)',
+      isAvailable: false,
+      isBrandRegistered: false,
+      registrar: whoisResult.registrar || `Registry Operator (${whoisResult.whoisServer})`,
+      creationDate: whoisResult.creationDate || 'Active Registration',
+      updatedDate: new Date().toISOString().split('T')[0],
+      expirationDate: whoisResult.expirationDate || 'Active Registration',
+      registrantOrganization: 'Protected by Registry / Privacy Policy',
+      registrantCountry: 'Global',
+      nameServers: finalNameservers,
+      dnssec: 'unsigned',
+      rawWhoisText: whoisResult.rawText,
+      dnsRecords: dnsRecordsList,
+      httpStatus: httpStatusResult,
+      authoritativeSource: 'LIVE_WHOIS_REGISTRY',
+    };
+  }
+
+  // Active DNS records prove domain is registered even if RDAP/WHOIS was throttled
   if (dnsResult.hasDns) {
     const rawWhois = `Domain Name: ${domain.toUpperCase()}
 Registry Status: REGISTERED (Authoritative DNS Records Active Worldwide)
@@ -489,19 +834,45 @@ Note: Global root nameservers confirm active domain delegation.`;
     };
   }
 
-  // 4. If No RDAP and No DNS -> Truly AVAILABLE!
+  // Authoritative confirmation of availability requires RDAP 404 or WHOIS "Not Found"
+  const confirmedAvailable =
+    rdapResult.status === 'not_found' ||
+    whoisResult.status === 'not_found' ||
+    Boolean(dnaResult && dnaResult.isAvailable);
+
+  if (!confirmedAvailable) {
+    return {
+      domainName: domain.toUpperCase(),
+      status: 'UNABLE TO VERIFY (Registry Query Timed Out)',
+      isAvailable: false,
+      unableToVerify: true,
+      isBrandRegistered: false,
+      registrar: 'Registry Verification Incomplete',
+      creationDate: 'Unknown',
+      updatedDate: 'Unknown',
+      expirationDate: 'Unknown',
+      registrantOrganization: 'Unknown',
+      registrantCountry: 'Unknown',
+      nameServers: [],
+      dnssec: 'Unknown',
+      rawWhoisText: `Unable to confirm registration state for ${domain.toUpperCase()}.\nRDAP: ${rdapResult.rawJsonString}\nWHOIS: ${whoisResult.rawText}`,
+      dnsRecords: [],
+      httpStatus: { isOnline: false },
+      authoritativeSource: 'LIVE_RDAP_DNS',
+    };
+  }
+
   const availableText = `========================================================================
 DOMAINS REGISTRY SEARCH RESULT
 ========================================================================
 Domain Name: ${domain.toUpperCase()}
 Status: AVAILABLE FOR IMMEDIATE REGISTRATION
-Registry Operator: ApexDomain Global Registrar Gateway
+Registry Verification: Confirmed unregistered via authoritative registry
 Estimated Setup Time: Instant (under 60 seconds)
 Whois Privacy Protection: Included Free of Charge
 DNS Management: Apex Anycast DNS Included
 
 This domain is currently unregistered and available for first-come, first-served purchase.
-You can register this domain now with direct checkout or add it to your shopping cart.
 ========================================================================`;
 
   return {
@@ -520,14 +891,14 @@ You can register this domain now with direct checkout or add it to your shopping
     rawWhoisText: availableText,
     dnsRecords: [],
     httpStatus: { isOnline: false },
-    authoritativeSource: 'LIVE_RDAP_DNS',
+    authoritativeSource: rdapResult.status === 'not_found' ? 'LIVE_RDAP_DNS' : 'LIVE_WHOIS_REGISTRY',
   };
 }
 
-// 5. Fast Authoritative Single Domain Availability Checker
+// 5. Authoritative Single Domain Availability Checker (DNS + Direct RDAP + Port-43 WHOIS)
 export async function checkDomainFastAvailability(domainInput: string): Promise<FastAvailabilityResult> {
-  const clean = (domainInput || '').toLowerCase().trim().replace(/https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
-  if (!clean || !clean.includes('.')) {
+  const clean = normalizeDomainInput(domainInput);
+  if (!isValidDomainName(clean)) {
     return {
       domain: clean,
       isAvailable: false,
@@ -536,9 +907,9 @@ export async function checkDomainFastAvailability(domainInput: string): Promise<
     };
   }
 
-  // 1. Check fast memory cache
+  // 1. Check fast memory cache (never returns stale unableToVerify entries)
   const cached = fastAvailabilityCache.get(clean);
-  if (cached && Date.now() - cached.timestamp < FAST_CACHE_TTL_MS) {
+  if (cached && Date.now() - cached.timestamp < cached.ttlMs) {
     return cached.result;
   }
 
@@ -556,35 +927,38 @@ export async function checkDomainFastAvailability(domainInput: string): Promise<
       nameservers: brand.nameservers,
       creationDate: brand.registeredDate,
       expirationDate: brand.expiryDate,
+      authoritativeSource: 'IN_HOUSE_BRAND_DATABASE',
     };
-    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
+    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
     return res;
   }
 
-  // 3. Check reserved global brands & registry protected entities
-  const sld = clean.split('.')[0];
-  const GLOBAL_RESERVED = new Set([
-    'google', 'apple', 'amazon', 'microsoft', 'meta', 'twitter', 'facebook', 'openai', 
-    'stripe', 'github', 'tesla', 'uber', 'airbnb', 'netflix', 'spotify', 'zoom', 'paystack',
-    'youtube', 'instagram', 'linkedin', 'whatsapp', 'paypal', 'ebay', 'walmart', 'oracle',
-    'intel', 'adobe', 'salesforce', 'cloudflare', 'godaddy', 'namecheap', 'yahoo', 'bing',
-    'reddit', 'quora', 'pinterest', 'snapchat', 'tiktok', 'telegram', 'discord', 'dropbox',
-    'slack', 'figma', 'notion', 'atlassian', 'canva', 'shopify', 'hubspot', 'mailchimp',
-    'nike', 'adidas', 'bmw', 'mercedes', 'toyota', 'samsung', 'sony', 'cisco', 'ibm', 'icann'
+  // 3. Check exact ICANN / IANA / Infrastructure reserved domains (never block whole SLD across unrelated TLDs)
+  const EXACT_RESERVED = new Set([
+    'icann.org',
+    'iana.org',
+    'root-servers.net',
+    'example.com',
+    'example.org',
+    'example.net',
+    'localhost.com',
+    'nic.uk',
+    'nic.gh',
   ]);
-  if (GLOBAL_RESERVED.has(sld)) {
+  if (EXACT_RESERVED.has(clean)) {
     const res: FastAvailabilityResult = {
       domain: clean,
       isAvailable: false,
       isBrandRegistered: false,
-      registrar: 'Global Registry / Restricted Entity',
-      status: 'REGISTERED (Accredited Registrar / Global Brand)',
+      registrar: 'IANA / Registry Reserved',
+      status: 'RESTRICTED / RESERVED BY REGISTRY POLICY',
+      authoritativeSource: 'IANA_RESERVED',
     };
-    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
+    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
     return res;
   }
 
-  // 4. Parallel authoritative DNS queries via fastResolver
+  // 4. Fast DNS check first (sub-100ms for active domains)
   try {
     const [ns, soa, a, mx] = await Promise.all([
       withTimeout(fastResolver.resolveNs(clean), 1500, [] as string[]),
@@ -599,7 +973,7 @@ export async function checkDomainFastAvailability(domainInput: string): Promise<
     const hasMx = Array.isArray(mx) && mx.length > 0;
 
     if (hasNs || hasSoa || hasA || hasMx) {
-      const detectedNs = hasNs ? ns : (soa?.nsname ? [soa.nsname] : ['Accredited Registrar DNS']);
+      const detectedNs = hasNs ? ns : soa?.nsname ? [soa.nsname] : ['Accredited Registrar DNS'];
       const res: FastAvailabilityResult = {
         domain: clean,
         isAvailable: false,
@@ -607,16 +981,83 @@ export async function checkDomainFastAvailability(domainInput: string): Promise<
         registrar: 'External Registrar (Active DNS Delegation)',
         nameservers: detectedNs,
         status: 'REGISTERED (Active DNS Zone Delegated)',
+        authoritativeSource: 'AUTHORITATIVE_DNS',
       };
-      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
+      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
       return res;
     }
 
-    // Double-check via Cloudflare DoH to confirm NXDOMAIN
+    // 5. DNS returned NXDOMAIN or empty: MUST confirm via authoritative RDAP / WHOIS
+    //    because registered domains with clientHold/serverHold/parked/missing NS return NXDOMAIN in DNS!
+    const rdapResult = await queryLiveRdap(clean);
+    if (rdapResult.status === 'found' && rdapResult.data) {
+      const meta = extractRdapMetadata(rdapResult.data);
+      const res: FastAvailabilityResult = {
+        domain: clean,
+        isAvailable: false,
+        isBrandRegistered: false,
+        registrar: meta.registrarName,
+        nameservers: meta.nameservers.length > 0 ? meta.nameservers : undefined,
+        creationDate: meta.creationDate,
+        expirationDate: meta.expirationDate,
+        status: 'REGISTERED (Authoritative RDAP Registry Confirmed)',
+        authoritativeSource: 'LIVE_RDAP',
+      };
+      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
+      return res;
+    }
+
+    if (rdapResult.status === 'not_found') {
+      const res: FastAvailabilityResult = {
+        domain: clean,
+        isAvailable: true,
+        isBrandRegistered: false,
+        registrar: 'ApexDomain Enterprise (Ready to Register)',
+        nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
+        status: 'AVAILABLE FOR REGISTRATION',
+        authoritativeSource: 'LIVE_RDAP',
+      };
+      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: AVAILABLE_CACHE_TTL_MS });
+      return res;
+    }
+
+    // 6. Fallback to Authoritative TCP Port-43 WHOIS (for .co, .io, .me, .us, .gh, .com.gh, or if RDAP errored)
+    const whoisResult = await queryLiveWhois(clean);
+    if (whoisResult.status === 'found') {
+      const res: FastAvailabilityResult = {
+        domain: clean,
+        isAvailable: false,
+        isBrandRegistered: false,
+        registrar: whoisResult.registrar || `Registry (${whoisResult.whoisServer || 'WHOIS'})`,
+        nameservers: whoisResult.nameservers.length > 0 ? whoisResult.nameservers : undefined,
+        creationDate: whoisResult.creationDate,
+        expirationDate: whoisResult.expirationDate,
+        status: 'REGISTERED (Authoritative WHOIS Registry Confirmed)',
+        authoritativeSource: 'LIVE_WHOIS',
+      };
+      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
+      return res;
+    }
+
+    if (whoisResult.status === 'not_found') {
+      const res: FastAvailabilityResult = {
+        domain: clean,
+        isAvailable: true,
+        isBrandRegistered: false,
+        registrar: 'ApexDomain Enterprise (Ready to Register)',
+        nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
+        status: 'AVAILABLE FOR REGISTRATION',
+        authoritativeSource: 'LIVE_WHOIS',
+      };
+      fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: AVAILABLE_CACHE_TTL_MS });
+      return res;
+    }
+
+    // 7. Last-chance Cloudflare DoH check for active DNS
     try {
       const dohRes = await fetch(
         `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=NS`,
-        { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(1200) }
+        { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(1500) }
       );
       if (dohRes.ok) {
         const dohData: any = await dohRes.json().catch(() => null);
@@ -629,45 +1070,46 @@ export async function checkDomainFastAvailability(domainInput: string): Promise<
             registrar: 'External Registrar',
             nameservers: dohNs,
             status: 'REGISTERED (Active DNS Zone Delegated)',
+            authoritativeSource: 'CLOUDFLARE_DOH',
           };
-          fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
+          fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now(), ttlMs: TAKEN_CACHE_TTL_MS });
           return res;
         }
       }
     } catch {
-      // DoH fallback check optional, continue
+      // DoH unavailable
     }
 
-    // No DNS zone, no SOA, no DoH records -> 100% AVAILABLE FOR REGISTRATION!
-    const res: FastAvailabilityResult = {
+    // Never falsely report a domain as Available when RDAP & WHOIS both could not confirm!
+    return {
       domain: clean,
-      isAvailable: true,
+      isAvailable: false,
+      unableToVerify: true,
       isBrandRegistered: false,
-      registrar: 'ApexDomain Enterprise (Ready to Register)',
-      nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-      status: 'AVAILABLE FOR REGISTRATION',
+      registrar: 'Registry Verification Timeout',
+      status: 'UNABLE_TO_VERIFY',
+      authoritativeSource: 'UNVERIFIED',
     };
-    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
-    return res;
   } catch {
-    // Fail-safe: Always provide clean definitive status, never throw UNABLE_TO_VERIFY
-    const res: FastAvailabilityResult = {
+    return {
       domain: clean,
-      isAvailable: true,
+      isAvailable: false,
+      unableToVerify: true,
       isBrandRegistered: false,
-      registrar: 'ApexDomain Enterprise',
-      status: 'AVAILABLE FOR REGISTRATION',
+      registrar: 'Verification Error',
+      status: 'UNABLE_TO_VERIFY',
+      authoritativeSource: 'UNVERIFIED',
     };
-    fastAvailabilityCache.set(clean, { result: res, timestamp: Date.now() });
-    return res;
   }
 }
 
 // 6. High-Performance Batch Availability Checker
 export async function batchCheckAvailability(domains: string[]): Promise<FastAvailabilityResult[]> {
-  const targetList = Array.isArray(domains) ? domains.slice(0, 100) : [];
+  const targetList = Array.isArray(domains)
+    ? Array.from(new Set(domains.map((d) => normalizeDomainInput(d)).filter(Boolean))).slice(0, 100)
+    : [];
 
-  // Pre-query DomainNameAPI batch if configured
+  // Pre-query DomainNameAPI batch only if configured and enabled
   let dnaBatchMap: Record<string, any> = {};
   if (domainNameApiService.isConfigured()) {
     try {
@@ -677,24 +1119,25 @@ export async function batchCheckAvailability(domains: string[]): Promise<FastAva
     }
   }
 
-  // Chunk processing into parallel groups of 15 for optimal speed without OS socket starvation
-  const chunkSize = 15;
+  // Warm IANA RDAP bootstrap map once before fanning out batch
+  await getIanaRdapMap().catch(() => null);
+
+  // Chunk processing into parallel groups of 10 to prevent registry/WHOIS rate throttling
+  const chunkSize = 10;
   const results: FastAvailabilityResult[] = [];
 
   for (let i = 0; i < targetList.length; i += chunkSize) {
     const chunk = targetList.slice(i, i + chunkSize);
     const chunkResults = await Promise.all(
-      chunk.map(async (dom) => {
-        const clean = dom.toLowerCase().trim();
-
-        // Check DomainNameAPI explicit batch rejection if present
-        if (dnaBatchMap[clean] && !dnaBatchMap[clean].isAvailable) {
+      chunk.map(async (clean) => {
+        if (dnaBatchMap[clean] && dnaBatchMap[clean].status === 'UNAVAILABLE' && !dnaBatchMap[clean].isAvailable) {
           return {
             domain: clean,
             isAvailable: false,
             isBrandRegistered: false,
             registrar: 'DomainNameAPI Registry / External Registrar',
             status: 'REGISTERED (DomainNameAPI Confirmed)',
+            authoritativeSource: 'DOMAINNAMEAPI_RESELLER',
           };
         }
 
@@ -707,9 +1150,9 @@ export async function batchCheckAvailability(domains: string[]): Promise<FastAva
   return results;
 }
 
-// 6. In-house Registration Mutator
+// 7. In-house Registration Mutator
 export function registerDomainInHouse(record: BrandDomainRecord) {
-  IN_HOUSE_BRAND_DOMAINS.set(record.domain.toLowerCase().trim(), record);
+  IN_HOUSE_BRAND_DOMAINS.set(normalizeDomainInput(record.domain), record);
 }
 
 export function getAllBrandRegisteredDomains(): BrandDomainRecord[] {

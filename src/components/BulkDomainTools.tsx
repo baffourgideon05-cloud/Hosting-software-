@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Layers, Search, RefreshCw, ArrowRightLeft, Server, Download, CheckCircle2, ShoppingCart, Check } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Layers, Search, RefreshCw, ArrowRightLeft, Download, CheckCircle2, AlertCircle, Clock, Lock } from 'lucide-react';
 import { DomainResult, Currency } from '../types';
-import { generateDomainResults, formatPrice } from '../utils/domainSearchEngine';
+import { generateDomainResults, enrichResultsWithLiveAvailability, formatPrice, parseDomainSearchInput } from '../utils/domainSearchEngine';
 
 interface BulkDomainToolsProps {
   currency: Currency;
@@ -17,31 +17,63 @@ export const BulkDomainTools: React.FC<BulkDomainToolsProps> = ({
   const [activeTab, setActiveTab] = useState<'search' | 'transfer' | 'renew' | 'export'>('search');
   const [bulkInput, setBulkInput] = useState('nexusapp.com\ncloudstack.io\nventurelabs.ai\nmybrand.app\nstorefront.shop');
   const [bulkResults, setBulkResults] = useState<DomainResult[]>([]);
+  const [isCheckingBulk, setIsCheckingBulk] = useState(false);
   const [eppCodes, setEppCodes] = useState('');
+  const bulkSeqRef = useRef(0);
 
-  const handleBulkSearch = (e: React.FormEvent) => {
+  const handleBulkSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const lines = bulkInput
-      .split(/[\n,]+/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(0, 50);
+    const lines = Array.from(
+      new Set(
+        bulkInput
+          .split(/[\n,]+/)
+          .map((l) => l.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    ).slice(0, 50);
+
+    if (lines.length === 0) {
+      setBulkResults([]);
+      return;
+    }
 
     const compiled: DomainResult[] = [];
+    const seen = new Set<string>();
+
     lines.forEach((line) => {
-      const res = generateDomainResults(line);
-      if (res.length > 0) compiled.push(res[0]);
+      const parsed = parseDomainSearchInput(line);
+      if (!parsed.name) return;
+      const queryToCheck = parsed.explicitTld ? `${parsed.name}${parsed.explicitTld}` : `${parsed.name}.com`;
+      const res = generateDomainResults(queryToCheck);
+      const exact = res.find((r) => r.domain.toLowerCase() === queryToCheck.toLowerCase()) || res[0];
+      if (exact && !seen.has(exact.domain.toLowerCase())) {
+        seen.add(exact.domain.toLowerCase());
+        compiled.push(exact);
+      }
     });
 
+    const seq = ++bulkSeqRef.current;
     setBulkResults(compiled);
+    setIsCheckingBulk(true);
+
+    try {
+      const enriched = await enrichResultsWithLiveAvailability(compiled);
+      if (seq !== bulkSeqRef.current) return;
+      setBulkResults(enriched);
+    } finally {
+      if (seq === bulkSeqRef.current) {
+        setIsCheckingBulk(false);
+      }
+    }
   };
 
   const handleExportCsv = () => {
     if (bulkResults.length === 0) return;
-    const header = 'Domain,Available,Registration Price,Renewal Price,Category\n';
+    const header = 'Domain,Status,Available,Registration Price,Renewal Price,Category\n';
     const rows = bulkResults
       .map(
-        (r) => `${r.domain},${r.isAvailable},${r.registrationPrice},${r.renewalPrice},${r.category}`
+        (r) =>
+          `${r.domain},${r.detailedStatus || (r.isAvailable ? 'available' : 'registered')},${r.isAvailable && r.detailedStatus !== 'unable_to_verify'},${r.registrationPrice},${r.renewalPrice},${r.category}`
       )
       .join('\n');
 
@@ -63,7 +95,7 @@ export const BulkDomainTools: React.FC<BulkDomainToolsProps> = ({
         </div>
         <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white">Bulk Domain Tools</h1>
         <p className="text-sm text-slate-500 max-w-2xl">
-          Search, register, renew, or transfer up to 50 domains simultaneously with automated CSV reporting.
+          Search, register, renew, or transfer up to 50 domains simultaneously with live registry checks and CSV reporting.
         </p>
       </div>
 
@@ -123,9 +155,11 @@ export const BulkDomainTools: React.FC<BulkDomainToolsProps> = ({
 
             <button
               onClick={handleBulkSearch}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
+              disabled={isCheckingBulk}
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
             >
-              Check Availability (Up to 50 Domains)
+              {isCheckingBulk && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isCheckingBulk ? 'Checking Live Registry...' : 'Check Availability (Up to 50 Domains)'}</span>
             </button>
           </div>
 
@@ -164,23 +198,40 @@ export const BulkDomainTools: React.FC<BulkDomainToolsProps> = ({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {bulkResults.map((item) => {
                       const inCart = cartItemIds.includes(item.id);
+                      const isChecking = Boolean(item.isCheckingLive);
+                      const isUnable = !isChecking && item.detailedStatus === 'unable_to_verify';
+                      const canRegister = !isChecking && !isUnable && item.isAvailable;
                       return (
                         <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="p-3 font-extrabold text-slate-900 dark:text-white">{item.domain}</td>
                           <td className="p-3">
-                            {item.isAvailable ? (
+                            {isChecking ? (
+                              <span className="text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1 animate-pulse">
+                                <Clock className="w-3.5 h-3.5" /> Checking...
+                              </span>
+                            ) : isUnable ? (
+                              <span className="text-orange-600 dark:text-orange-400 font-bold flex items-center gap-1">
+                                <AlertCircle className="w-3.5 h-3.5" /> Unable to Verify
+                              </span>
+                            ) : canRegister ? (
                               <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
                                 <CheckCircle2 className="w-3.5 h-3.5" /> Available
                               </span>
                             ) : (
-                              <span className="text-slate-400">Registered</span>
+                              <span className="text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1">
+                                <Lock className="w-3 h-3" /> Registered
+                              </span>
                             )}
                           </td>
                           <td className="p-3 font-bold text-slate-900 dark:text-white">
                             {formatPrice(item.registrationPrice, currency, item.totalPriceGhs ?? item.priceGhs)}
                           </td>
                           <td className="p-3 text-right">
-                            {item.isAvailable ? (
+                            {isChecking ? (
+                              <span className="text-blue-500 text-[11px] font-semibold">Verifying...</span>
+                            ) : isUnable ? (
+                              <span className="text-orange-500 text-[11px] font-semibold">Retry Needed</span>
+                            ) : canRegister ? (
                               <button
                                 onClick={() => onAddToCart(item)}
                                 className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${

@@ -316,22 +316,81 @@ export function calculateTaxBreakdown(params: {
   };
 }
 
+/**
+ * Parse any user input (plain label, domain.com, shop.co.uk, https://www.example.com/path?x=1)
+ * cleanly into a sanitized SLD label and optional explicit TLD.
+ */
+export function parseDomainSearchInput(
+  searchTerm: string,
+  catalogOverride?: TLDDetail[]
+): { name: string; explicitTld: string; fullExplicitDomain: string } {
+  if (!searchTerm || typeof searchTerm !== 'string') {
+    return { name: '', explicitTld: '', fullExplicitDomain: '' };
+  }
+
+  const stripped = searchTerm
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split(/[/?#]/)[0]
+    .split(':')[0]
+    .replace(/\.+$/, '')
+    .trim();
+
+  if (!stripped) {
+    return { name: '', explicitTld: '', fullExplicitDomain: '' };
+  }
+
+  const catalog = catalogOverride && catalogOverride.length > 0 ? catalogOverride : getActiveTldCatalog();
+  const sortedTlds = [...catalog]
+    .map((t) => t.tld.toLowerCase())
+    .sort((a, b) => b.length - a.length);
+
+  // Check multi-level catalog TLDs (e.g. .com.gh, .co.uk) before single-level dots
+  for (const ext of sortedTlds) {
+    if (stripped.endsWith(ext) && stripped.length > ext.length) {
+      const prefix = stripped.slice(0, stripped.length - ext.length);
+      // If user typed a subdomain like "app.mybrand.com", use the primary SLD label or cleaned prefix
+      const cleanLabel = prefix
+        .split('.')
+        .filter(Boolean)
+        .join('')
+        .replace(/[^a-z0-9-]/g, '')
+        .replace(/^-+|-+$/g, '');
+      if (cleanLabel) {
+        return {
+          name: cleanLabel,
+          explicitTld: ext,
+          fullExplicitDomain: `${cleanLabel}${ext}`,
+        };
+      }
+    }
+  }
+
+  // Check generic / custom TLDs not in catalog (e.g. .ca, .ng, .gov.gh, .org.uk)
+  const firstDot = stripped.indexOf('.');
+  if (firstDot > 0) {
+    const rawSld = stripped.slice(0, firstDot).replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
+    const rawExt = stripped.slice(firstDot).replace(/[^a-z0-9.-]/g, '');
+    if (rawSld && rawExt.length > 1) {
+      return {
+        name: rawSld,
+        explicitTld: rawExt,
+        fullExplicitDomain: `${rawSld}${rawExt}`,
+      };
+    }
+  }
+
+  const cleanOnly = stripped.replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
+  return { name: cleanOnly, explicitTld: '', fullExplicitDomain: '' };
+}
+
 export function generateDomainResults(searchTerm: string): DomainResult[] {
   if (!searchTerm || typeof searchTerm !== 'string' || !searchTerm.trim()) return [];
 
-  const rawClean = (searchTerm || '').toLowerCase().trim().replace(/https?:\/\//, '').replace(/^www\./, '');
-  
-  // Extract name and explicit TLD if typed e.g. "nexus.io" -> name: "nexus", explicitTld: ".io"
-  let name = rawClean;
-  let explicitTld = '';
-  
-  const dotIndex = rawClean.indexOf('.');
-  if (dotIndex > 0) {
-    name = rawClean.slice(0, dotIndex).replace(/[^a-z0-9-]/g, '');
-    explicitTld = rawClean.slice(dotIndex);
-  } else {
-    name = rawClean.replace(/[^a-z0-9-]/g, '');
-  }
+  const activeCatalog = getActiveTldCatalog();
+  const { name, explicitTld } = parseDomainSearchInput(searchTerm, activeCatalog);
 
   if (!name) return [];
 
@@ -343,44 +402,34 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
     'celoxaghana.com',
   ];
 
-  // Known active global brands & reserved registry names
-  const reservedTaken = new Set([
-    'google', 'apple', 'amazon', 'microsoft', 'meta', 'twitter', 'facebook', 'openai', 
-    'stripe', 'github', 'tesla', 'uber', 'airbnb', 'netflix', 'spotify', 'zoom', 'paystack',
-    'youtube', 'instagram', 'linkedin', 'whatsapp', 'paypal', 'ebay', 'walmart', 'oracle',
-    'intel', 'adobe', 'salesforce', 'cloudflare', 'godaddy', 'namecheap', 'yahoo', 'bing',
-    'reddit', 'quora', 'pinterest', 'snapchat', 'tiktok', 'telegram', 'discord', 'dropbox',
-    'slack', 'figma', 'notion', 'atlassian', 'canva', 'shopify', 'hubspot', 'mailchimp',
-    'nike', 'adidas', 'bmw', 'mercedes', 'toyota', 'samsung', 'sony', 'cisco', 'ibm'
-  ]);
   const premiumKeywords = ['ai', 'cloud', 'nexus', 'app', 'dev', 'meta', 'pay', 'coin', 'trade', 'shop', 'tech', 'smart', 'data', 'block', 'hub', 'bot', 'flow'];
 
-  const activeCatalog = (systemDatabase && typeof systemDatabase.getTlds === 'function') 
-    ? systemDatabase.getTlds() 
-    : TLD_CATALOG;
-
-  // 1. Direct TLD variations for exact clean name across official catalog
-  activeCatalog.forEach((tldInfo) => {
+  const buildResultForTld = (tldInfo: TLDDetail): DomainResult => {
     const fullDomain = `${name}${tldInfo.tld}`.toLowerCase();
-    const isExplicit = explicitTld && explicitTld.toLowerCase() === tldInfo.tld.toLowerCase();
-    
+    const isExplicit = Boolean(explicitTld && explicitTld.toLowerCase() === tldInfo.tld.toLowerCase());
+
     // Evaluate authoritative internal status & ownership
     const evalStatus = systemDatabase.evaluateDomainStatus(fullDomain);
     const isBrand = evalStatus.isOwnedByPlatformCustomer || inHouseBrandDomains.includes(fullDomain);
-    const isKnownGlobalActive = reservedTaken.has(name);
+    const isKnownInternalOrReserved =
+      isBrand ||
+      evalStatus.isOwnedByYou ||
+      evalStatus.detailedStatus === 'registration_pending' ||
+      evalStatus.detailedStatus === 'reserved';
+
     const isReserved = evalStatus.detailedStatus === 'reserved' || (name.length <= 2 && tldInfo.tld === '.com');
-    const isPremium = !isBrand && !isReserved && !isKnownGlobalActive && premiumKeywords.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.ai' || tldInfo.tld === '.io');
+    const isPremium = !isBrand && !isReserved && premiumKeywords.includes(name) && (tldInfo.tld === '.com' || tldInfo.tld === '.ai' || tldInfo.tld === '.io');
 
     let initialDetailedStatus = evalStatus.detailedStatus;
-    let initialStatusMessage = evalStatus.statusMessage;
+    let initialStatusMessage = isKnownInternalOrReserved
+      ? evalStatus.statusMessage
+      : 'Checking live registry availability...';
 
-    if (isKnownGlobalActive) {
-      initialDetailedStatus = 'external_registered';
-      initialStatusMessage = 'Active Registration (Accredited Registrar / Global Brand)';
-    } else if (isPremium && initialDetailedStatus === 'available') {
+    if (isPremium && initialDetailedStatus === 'available') {
       initialDetailedStatus = 'premium';
     } else if (isReserved && initialDetailedStatus === 'available') {
       initialDetailedStatus = 'reserved';
+      initialStatusMessage = 'This short domain is reserved by registry policy.';
     }
 
     let regPrice = tldInfo.registrationPrice;
@@ -388,7 +437,8 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       regPrice = regPrice * 25 + 499;
     }
 
-    const isAvail = (initialDetailedStatus === 'available' || initialDetailedStatus === 'premium') && !isKnownGlobalActive && !isBrand;
+    // Only treat as immediately available if not reserved/brand/owned; UI waits for isCheckingLive: false
+    const isAvail = (initialDetailedStatus === 'available' || initialDetailedStatus === 'premium') && !isBrand;
 
     // Priority scoring: explicit search gets 100, then top global TLDs
     let popularityScore = 80;
@@ -406,7 +456,7 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       ? Number((standardPriceGhs * 25 + 499 * 15.5).toFixed(2))
       : standardPriceGhs;
 
-    results.push({
+    return {
       id: `search-dom-${fullDomain.replace(/[^a-z0-9]/g, '-')}`,
       domain: fullDomain,
       name: name,
@@ -432,16 +482,42 @@ export function generateDomainResults(searchTerm: string): DomainResult[] {
       transferPriceGhs: tldInfo.transferPriceGhs ?? Number((tldInfo.transferPrice * 15.5).toFixed(2)),
       totalPriceGhs: resolvedPriceGhs,
       category: tldInfo.category,
-      description: isBrand 
-        ? (evalStatus.isOwnedByYou ? 'Managed in your ApexDomain Account' : 'Registered in-house with ApexDomain / Celoxa Group') 
+      description: isBrand
+        ? (evalStatus.isOwnedByYou ? 'Managed in your ApexDomain Account' : 'Registered in-house with ApexDomain / Celoxa Group')
         : tldInfo.description,
       timeEstimate: tldInfo.tld === '.com' || tldInfo.tld === '.net' || tldInfo.tld === '.org' ? 'Instant' : '1-3 minutes',
       popularityScore,
       characterLength: fullDomain.length,
       brandScore: Math.min(99, Math.max(70, 100 - name.length * 2 + (tldInfo.tld === '.com' || tldInfo.tld === '.net' ? 10 : 5))),
       hasPrivacyIncluded: true,
-      isCheckingLive: true,
-    });
+      isCheckingLive: !isKnownInternalOrReserved && !isReserved,
+    };
+  };
+
+  // If the user explicitly typed an extension not in the standard catalog (e.g. .ca, .ng, .gov.gh), include it first
+  if (explicitTld && !activeCatalog.some((t) => t.tld.toLowerCase() === explicitTld.toLowerCase())) {
+    const customTld: TLDDetail = {
+      tld: explicitTld,
+      name: `${explicitTld.toUpperCase()} Extension`,
+      category: 'International',
+      priceGhs: 250,
+      renewalPriceGhs: 250,
+      transferPriceGhs: 250,
+      totalPriceGhs: 250,
+      registrationPrice: 16.13,
+      renewalPrice: 16.13,
+      transferPrice: 16.13,
+      restorePrice: 80,
+      icannFee: 0.18,
+      description: `Direct registry lookup for ${name}${explicitTld}.`,
+      status: 'active',
+    };
+    results.push(buildResultForTld(customTld));
+  }
+
+  // Direct TLD variations across active catalog
+  activeCatalog.forEach((tldInfo) => {
+    results.push(buildResultForTld(tldInfo));
   });
 
   // Ensure strict uniqueness and sort by priority
@@ -468,16 +544,18 @@ export async function enrichResultsWithLiveAvailability(
 ): Promise<DomainResult[]> {
   if (!results || results.length === 0) return [];
 
-  // Verify all searched TLD extensions in real time
-  const domainsToQuery = results.slice(0, 50).map((r) => r.domain);
+  // Verify ALL searched TLD extensions in real time in batches of 50
+  const allDomains = Array.from(new Set(results.map((r) => r.domain.toLowerCase())));
+  const statusMap = new Map<string, LiveDomainVerificationResult>();
 
   try {
-    const verifiedResults: LiveDomainVerificationResult[] = await verifyDomainAvailabilityBatch(domainsToQuery);
-
-    const statusMap = new Map<string, LiveDomainVerificationResult>();
-    verifiedResults.forEach((item) => {
-      statusMap.set(item.domain.toLowerCase(), item);
-    });
+    for (let i = 0; i < allDomains.length; i += 50) {
+      const batch = allDomains.slice(i, i + 50);
+      const verifiedResults = await verifyDomainAvailabilityBatch(batch);
+      verifiedResults.forEach((item) => {
+        statusMap.set(item.domain.toLowerCase(), item);
+      });
+    }
 
     return results.map((r) => {
       const match = statusMap.get(r.domain.toLowerCase());
@@ -491,36 +569,48 @@ export async function enrichResultsWithLiveAvailability(
           unableToVerify: match.unableToVerify,
         });
 
-        const isAvail = evalStatus.detailedStatus === 'available' || evalStatus.detailedStatus === 'premium';
+        let finalStatus = evalStatus.detailedStatus;
+        if (finalStatus === 'available' && r.isPremium) {
+          finalStatus = 'premium';
+        }
+        const isAvail = finalStatus === 'available' || finalStatus === 'premium';
 
         return {
           ...r,
           isAvailable: isAvail,
-          detailedStatus: evalStatus.detailedStatus,
+          detailedStatus: finalStatus,
           statusMessage: evalStatus.statusMessage,
           isOwnedByCurrentUser: evalStatus.isOwnedByYou,
           ownershipRecordId: evalStatus.ownership?.id,
           expiryDate: evalStatus.expiryDate,
           creationDate: evalStatus.creationDate,
           timelineStep: evalStatus.timelineStep,
-          isBrandRegistered: evalStatus.isOwnedByPlatformCustomer,
+          isBrandRegistered: evalStatus.isOwnedByPlatformCustomer || Boolean(match.isBrandRegistered),
           brandRegistrar: match.brandRegistrar || r.brandRegistrar,
-          registeredOwnerEmail: evalStatus.isOwnedByYou ? evalStatus.ownership?.ownerEmail : undefined, // Privacy protected!
+          registeredOwnerEmail: evalStatus.isOwnedByYou ? evalStatus.ownership?.ownerEmail : undefined,
           realRegistrarName: match.registrar,
           isCheckingLive: false,
         };
       }
-      return { ...r, isCheckingLive: false };
+      return {
+        ...r,
+        isAvailable: false,
+        detailedStatus: 'unable_to_verify',
+        statusMessage: 'Unable to confirm live registry status right now. Retry verification.',
+        isCheckingLive: false,
+      };
     });
   } catch (err) {
     console.error('Failed to verify live domain availability batch:', err);
     return results.map((r) => {
-      const evalStatus = systemDatabase.evaluateDomainStatus(r.domain);
+      const evalStatus = systemDatabase.evaluateDomainStatus(r.domain, undefined, {
+        unableToVerify: true,
+      });
       return {
         ...r,
         detailedStatus: evalStatus.detailedStatus,
         statusMessage: evalStatus.statusMessage,
-        isAvailable: evalStatus.detailedStatus === 'available' || evalStatus.detailedStatus === 'premium',
+        isAvailable: false,
         isCheckingLive: false,
       };
     });
@@ -528,7 +618,7 @@ export async function enrichResultsWithLiveAvailability(
 }
 
 export function getLiveSearchSuggestions(query: string): DomainResult[] {
-  if (!query || query.length < 2) return [];
+  if (!query || query.trim().length < 2) return [];
   const all = generateDomainResults(query);
   return all.slice(0, 5);
 }

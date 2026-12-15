@@ -70,7 +70,7 @@ app.use((req, res, next) => {
     "default-src 'self'; " +
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.paystack.co; " +
     "frame-src 'self' https://checkout.paystack.com https://js.paystack.co; " +
-    "connect-src 'self' https://api.paystack.co https://*.paystack.co https://*.googleapis.com ws: wss:; " +
+    "connect-src 'self' https://api.paystack.co https://*.paystack.co https://*.googleapis.com https://cloudflare-dns.com https://1.1.1.1 https://dns.google https://rdap.org https://*.verisign.com https://rdap.publicinterestregistry.org https://pubapi.registry.google https://rdap.identitydigital.services https://rdap.radix.host https://rdap.centralnic.com https://rdap.nominet.uk ws: wss:; " +
     "img-src 'self' data: https: blob:; " +
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
     "font-src 'self' https://fonts.gstatic.com data:; " +
@@ -423,6 +423,7 @@ app.all(["/api/domains/check-availability", "/api/domains/check"], async (req, r
     res.json({
       domain: fastCheck.domain.toLowerCase(),
       isAvailable: fastCheck.isAvailable,
+      unableToVerify: Boolean(fastCheck.unableToVerify),
       isBrandRegistered: fastCheck.isBrandRegistered,
       brandRegistrar: fastCheck.brandRegistrar,
       brandAccountEmail: fastCheck.ownerEmail,
@@ -431,7 +432,7 @@ app.all(["/api/domains/check-availability", "/api/domains/check"], async (req, r
       nameservers: fastCheck.nameservers,
       creationDate: fastCheck.creationDate,
       expirationDate: fastCheck.expirationDate,
-      authoritativeSource: "FAST_ANYCAST_DNS",
+      authoritativeSource: fastCheck.authoritativeSource || "LIVE_RDAP_WHOIS_DNS",
     });
   } catch (err: any) {
     console.error("Availability check error:", err);

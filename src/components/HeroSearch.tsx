@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Search, Sparkles, Clock, X, ArrowRight, CheckCircle2, Zap, Lock, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DomainResult, Currency, TLDDetail } from '../types';
-import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
+import { formatPrice, getActiveTldCatalog, parseDomainSearchInput } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
 
 interface HeroSearchProps {
@@ -79,16 +79,21 @@ export const HeroSearch: React.FC<HeroSearchProps> = ({
   };
 
   // Suggestions generated on the fly while typing using authoritative TLD catalog pricing
-  const cleanTerm = (currentTerm || '').toLowerCase().trim().split('.')[0].replace(/[^a-z0-9-]/g, '');
+  const parsedInput = parseDomainSearchInput(currentTerm, catalogTlds);
+  const cleanTerm = parsedInput.name;
+  const fallbackExtensions = ['.com', '.net', '.org', '.online', '.site', '.shop'];
+  const orderedFallbackExtensions = parsedInput.explicitTld
+    ? [parsedInput.explicitTld, ...fallbackExtensions.filter((e) => e !== parsedInput.explicitTld)].slice(0, 6)
+    : fallbackExtensions;
 
   const generatedSuggestions = cleanTerm
-    ? ['.com', '.net', '.org', '.online', '.site', '.shop'].map((ext) => {
+    ? orderedFallbackExtensions.map((ext) => {
         const entry = catalogTlds.find((t) => t.tld.toLowerCase() === ext);
-        const regUsd = entry?.registrationPrice ?? 10.32;
-        const regGhs = entry ? (entry.totalPriceGhs ?? entry.priceGhs) : 160;
+        const regUsd = entry?.registrationPrice ?? 16.13;
+        const regGhs = entry ? (entry.totalPriceGhs ?? entry.priceGhs) : 250;
         return {
           label: `${cleanTerm}${ext}`,
-          type: entry?.name || 'Domain Extension',
+          type: entry?.name || `${ext.toUpperCase()} Extension`,
           badge: entry?.promoTag || entry?.category || 'Standard',
           price: formatPrice(regUsd, currency, regGhs),
         };

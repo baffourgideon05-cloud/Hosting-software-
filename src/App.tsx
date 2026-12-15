@@ -639,11 +639,17 @@ export default function App() {
     }
   }, [isDarkMode]);
 
+  // Sequence guards prevent out-of-order async verification responses from overwriting newer searches
+  const searchSeqRef = useRef(0);
+  const suggestionSeqRef = useRef(0);
+
   // Initial default domain results
   useEffect(() => {
+    const seq = ++searchSeqRef.current;
     const initial = generateDomainResults('apexdomain');
     setDomainResults(initial);
     enrichResultsWithLiveAvailability(initial).then((enriched) => {
+      if (seq !== searchSeqRef.current) return;
       setDomainResults(enriched);
     });
   }, []);
@@ -654,6 +660,7 @@ export default function App() {
   const handleQueryChange = (text: string) => {
     setSearchQuery(text);
     if (text.trim().length >= 2) {
+      const seq = ++suggestionSeqRef.current;
       const liveSugg = getLiveSearchSuggestions(text);
       setSuggestions(liveSugg);
 
@@ -662,10 +669,12 @@ export default function App() {
       }
       suggestionDebounceRef.current = setTimeout(() => {
         enrichResultsWithLiveAvailability(liveSugg).then((enriched) => {
+          if (seq !== suggestionSeqRef.current) return;
           setSuggestions(enriched);
         });
-      }, 150);
+      }, 180);
     } else {
+      suggestionSeqRef.current++;
       if (suggestionDebounceRef.current) {
         clearTimeout(suggestionDebounceRef.current);
       }
@@ -675,19 +684,20 @@ export default function App() {
 
   // Perform Search with Authoritative Live Registry Enrichment
   const handleExecuteSearch = (queryToSearch?: string) => {
-    const q = queryToSearch || searchQuery;
-    if (!q.trim()) return;
+    const q = (queryToSearch ?? searchQuery).trim();
+    if (!q) return;
 
+    const seq = ++searchSeqRef.current;
     setActiveQuery(q);
     setSearchQuery(q);
     const results = generateDomainResults(q);
     setDomainResults(results);
     setSuggestions([]);
 
-    // Query live authoritative DNS / RDAP & brand database asynchronously
+    // Query live authoritative DNS / RDAP / WHOIS & brand database asynchronously
     enrichResultsWithLiveAvailability(results).then((enriched) => {
+      if (seq !== searchSeqRef.current) return;
       setDomainResults(enriched);
-      // Track real search event in realTimeAnalyticsEngine
       try {
         const availableTlds = enriched.filter((r) => r.isAvailable).map((r) => r.tld);
         realTimeAnalyticsEngine.trackDomainSearch(q, enriched.length, availableTlds);
@@ -695,8 +705,36 @@ export default function App() {
     });
 
     // Update history
-    setSearchHistory((prev) => Array.from(new Set([q.trim(), ...prev])).slice(0, 8));
+    setSearchHistory((prev) => Array.from(new Set([q, ...prev])).slice(0, 8));
     setCurrentView('search');
+  };
+
+  // Retry live registry check for a single unverified domain
+  const handleRetryDomainCheck = async (domainName: string) => {
+    const target = domainName.toLowerCase().trim();
+    const seq = searchSeqRef.current;
+    setDomainResults((prev) =>
+      prev.map((d) =>
+        d.domain.toLowerCase() === target ? { ...d, isCheckingLive: true, statusMessage: 'Retrying live registry check...' } : d
+      )
+    );
+    try {
+      const { clearDomainVerificationCache } = await import('./services/universalDomainVerifier');
+      clearDomainVerificationCache(target);
+      const matching = domainResults.filter((d) => d.domain.toLowerCase() === target);
+      if (matching.length === 0) return;
+      const enriched = await enrichResultsWithLiveAvailability(matching);
+      if (seq !== searchSeqRef.current || enriched.length === 0) return;
+      const updatedItem = enriched[0];
+      setDomainResults((prev) =>
+        prev.map((d) => (d.domain.toLowerCase() === target ? updatedItem : d))
+      );
+    } catch {
+      if (seq !== searchSeqRef.current) return;
+      setDomainResults((prev) =>
+        prev.map((d) => (d.domain.toLowerCase() === target ? { ...d, isCheckingLive: false } : d))
+      );
+    }
   };
 
   const handleClearHistory = () => {
@@ -1177,6 +1215,7 @@ export default function App() {
             onOpenWhois={(dName) => setWhoisDomain(dName)}
             onOpenBroker={(dName) => setBrokerDomain(dName)}
             onOpenTransfer={(dName) => setTransferDomain(dName)}
+            onRetryCheck={handleRetryDomainCheck}
             onOpenCart={() => setIsWizardOpen(true)}
             onNavigateView={(v) => handleNavigateView(v)}
           />

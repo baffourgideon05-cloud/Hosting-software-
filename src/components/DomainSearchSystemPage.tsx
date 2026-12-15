@@ -16,7 +16,7 @@ import {
   X
 } from 'lucide-react';
 import { DomainResult, ViewMode, Currency, TLDDetail } from '../types';
-import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
+import { formatPrice, getActiveTldCatalog, parseDomainSearchInput } from '../utils/domainSearchEngine';
 import { HeroSearch } from './HeroSearch';
 import { SearchFiltersBar } from './SearchFiltersBar';
 import { DomainCard } from './DomainCard';
@@ -62,6 +62,7 @@ interface DomainSearchSystemPageProps {
   onOpenWhois: (domainName: string) => void;
   onOpenBroker?: (domainName: string) => void;
   onOpenTransfer?: (domainName: string) => void;
+  onRetryCheck?: (domainName: string) => void;
   onOpenCart: () => void;
   onNavigateView: (view: string) => void;
 }
@@ -102,6 +103,7 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
   onOpenWhois,
   onOpenBroker,
   onOpenTransfer,
+  onRetryCheck,
   onOpenCart,
   onNavigateView,
 }) => {
@@ -152,7 +154,8 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
   });
 
   const handleTldQuickClick = (tld: string) => {
-    const baseName = searchQuery.trim() ? searchQuery.split('.')[0] : 'mybrand';
+    const parsed = parseDomainSearchInput(searchQuery || activeQuery, catalogTlds);
+    const baseName = parsed.name || 'mybrand';
     const finalQuery = `${baseName}${tld}`;
     onQueryChange(finalQuery);
     onExecuteSearch(finalQuery);
@@ -316,11 +319,16 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
               </div>
               <div>
                 <div className="text-[10px] text-blue-300 font-extrabold uppercase tracking-wider">Search Query Results</div>
-                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                  <span>"{searchQuery || activeQuery}"</span>
+                <h3 className="text-base sm:text-lg font-black text-white flex flex-wrap items-center gap-2">
+                  <span>"{activeQuery || searchQuery}"</span>
                   <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-bold border border-cyan-500/30">
                     {filteredResults.length} TLDs Found
                   </span>
+                  {filteredResults.some((r) => r.isCheckingLive) && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 text-[11px] font-bold border border-blue-400/30 animate-pulse">
+                      Verifying Live Registry...
+                    </span>
+                  )}
                 </h3>
               </div>
             </div>
@@ -410,6 +418,7 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
                       onOpenWhois={onOpenWhois}
                       onOpenBroker={onOpenBroker}
                       onOpenTransfer={onOpenTransfer}
+                      onRetryCheck={onRetryCheck}
                       onManageDomain={() => onNavigateView('management')}
                     />
                   ))}
@@ -440,6 +449,7 @@ export const DomainSearchSystemPage: React.FC<DomainSearchSystemPageProps> = ({
                   onOpenWhois={onOpenWhois}
                   onOpenBroker={onOpenBroker}
                   onOpenTransfer={onOpenTransfer}
+                  onRetryCheck={onRetryCheck}
                   onManageDomain={() => onNavigateView('management')}
                 />
               ))}

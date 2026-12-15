@@ -147,6 +147,8 @@ export const HostingDomainSelectorModal: React.FC<HostingDomainSelectorModalProp
     });
   }, [isOpen, cleanOwnedDomains]);
 
+  const domainSearchSeqRef = React.useRef(0);
+
   if (!isOpen || !plan) return null;
 
   const isFreePlan = Boolean(plan.isFreePackage || calculatedHostingPriceUsd === 0);
@@ -182,19 +184,23 @@ export const HostingDomainSelectorModal: React.FC<HostingDomainSelectorModalProp
     setIsSearching(true);
     setSelectedNewDomain(null);
 
+    const seq = ++domainSearchSeqRef.current;
     const initial = generateDomainResults(raw).slice(0, 8);
     setSearchResults(initial);
 
     try {
       const enriched = await enrichResultsWithLiveAvailability(initial);
+      if (seq !== domainSearchSeqRef.current) return;
       setSearchResults(enriched);
-      const firstAvail = enriched.find((r) => r.isAvailable);
+      const firstAvail = enriched.find((r) => r.isAvailable && r.detailedStatus !== 'unable_to_verify');
       if (firstAvail) setSelectedNewDomain(firstAvail);
     } catch {
-      const firstAvail = initial.find((r) => r.isAvailable);
-      if (firstAvail) setSelectedNewDomain(firstAvail);
+      if (seq !== domainSearchSeqRef.current) return;
+      setSearchResults(initial.map((item) => ({ ...item, isCheckingLive: false, isAvailable: false, detailedStatus: 'unable_to_verify' as const })));
     } finally {
-      setIsSearching(false);
+      if (seq === domainSearchSeqRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 

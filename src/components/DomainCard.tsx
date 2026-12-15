@@ -45,6 +45,7 @@ interface DomainCardProps {
   onManageDomain?: (domainName: string) => void;
   onOpenBroker?: (domainName: string) => void;
   onOpenTransfer?: (domainName: string) => void;
+  onRetryCheck?: (domainName: string) => void;
 }
 
 export const DomainCard: React.FC<DomainCardProps> = ({
@@ -63,6 +64,7 @@ export const DomainCard: React.FC<DomainCardProps> = ({
   onManageDomain,
   onOpenBroker,
   onOpenTransfer,
+  onRetryCheck,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
@@ -93,14 +95,15 @@ export const DomainCard: React.FC<DomainCardProps> = ({
     'external_registered'
   );
 
+  const isChecking = Boolean(domain.isCheckingLive);
   const isOwnedByYou = status === 'owned_by_you' || !!domain.isOwnedByCurrentUser;
   const isPlatformOwned = status === 'owned_by_platform_customer';
   const isExternal = status === 'external_registered';
   const isPending = status === 'registration_pending';
   const isPremium = status === 'premium' || !!domain.isPremium;
   const isReserved = status === 'reserved';
-  const isUnable = false;
-  const isAvailable = (status === 'available' || status === 'premium' || status === 'unable_to_verify') && !isOwnedByYou && !isPlatformOwned && !isExternal && !isPending && !isReserved;
+  const isUnable = !isChecking && status === 'unable_to_verify' && !isOwnedByYou && !isPlatformOwned && !isExternal && !isPending && !isReserved;
+  const isAvailable = !isChecking && (status === 'available' || status === 'premium') && !isOwnedByYou && !isPlatformOwned && !isExternal && !isPending && !isReserved && !isUnable;
 
   // Render Status Badge
   const renderStatusBadge = (compact = false) => {
@@ -117,6 +120,14 @@ export const DomainCard: React.FC<DomainCardProps> = ({
         <span className={`inline-flex items-center gap-1 font-bold bg-slate-800 text-slate-100 dark:bg-slate-800 dark:text-slate-200 border border-slate-700 rounded-full ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs'}`}>
           <Lock className={compact ? "w-2.5 h-2.5" : "w-3.5 h-3.5"} />
           <span>Registered (In-House)</span>
+        </span>
+      );
+    }
+    if (isChecking) {
+      return (
+        <span className={`inline-flex items-center gap-1 font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse rounded-full ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs'}`}>
+          <Clock className={compact ? "w-2.5 h-2.5" : "w-3.5 h-3.5"} />
+          <span>Checking Live...</span>
         </span>
       );
     }
@@ -146,7 +157,7 @@ export const DomainCard: React.FC<DomainCardProps> = ({
     }
     if (isUnable) {
       return (
-        <span className={`inline-flex items-center gap-1 font-bold bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 rounded-full ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs'}`}>
+        <span className={`inline-flex items-center gap-1 font-bold bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border border-orange-200 dark:border-orange-800 rounded-full ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs'}`}>
           <AlertCircle className={compact ? "w-2.5 h-2.5" : "w-3.5 h-3.5"} />
           <span>Unable to Verify</span>
         </span>
@@ -246,6 +257,17 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                     </button>
                   )}
                 </div>
+              ) : isChecking ? (
+                <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
+                  Checking...
+                </span>
+              ) : isUnable ? (
+                <button
+                  onClick={() => (onRetryCheck ? onRetryCheck(domain.domain) : onOpenWhois(domain.domain))}
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100"
+                >
+                  Retry Check
+                </button>
               ) : (
                 <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
                   Registered
@@ -325,6 +347,17 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                   </button>
                 )}
               </div>
+            ) : isChecking ? (
+              <span className="px-2 py-1 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 animate-pulse">
+                Checking...
+              </span>
+            ) : isUnable ? (
+              <button
+                onClick={() => (onRetryCheck ? onRetryCheck(domain.domain) : onOpenWhois(domain.domain))}
+                className="px-2 py-1 rounded-lg text-xs font-bold bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800"
+              >
+                Retry
+              </button>
             ) : (
               <span className="px-2 py-1 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
                 Taken
@@ -431,6 +464,17 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                     </button>
                   )}
                 </div>
+              ) : isChecking ? (
+                <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
+                  Verifying Live...
+                </span>
+              ) : isUnable ? (
+                <button
+                  onClick={() => (onRetryCheck ? onRetryCheck(domain.domain) : onOpenWhois(domain.domain))}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100"
+                >
+                  Retry Verification
+                </button>
               ) : (
                 <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
                   Registered
@@ -523,7 +567,7 @@ export const DomainCard: React.FC<DomainCardProps> = ({
           <div className="flex justify-between">
             <span className="text-slate-400 font-normal">Lifecycle State:</span>
             <span className="font-semibold capitalize text-slate-700 dark:text-slate-200">
-              {domain.timelineStep || (isOwnedByYou ? 'Active' : isAvailable ? 'Available' : 'Registered')}
+              {isChecking ? 'Verifying...' : isUnable ? 'Unverified' : (domain.timelineStep || (isOwnedByYou ? 'Active' : isAvailable ? 'Available' : 'Registered'))}
             </span>
           </div>
           <div className="flex justify-between">
@@ -606,6 +650,17 @@ export const DomainCard: React.FC<DomainCardProps> = ({
                 </button>
               )}
             </div>
+          ) : isChecking ? (
+            <span className="px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
+              Checking Live...
+            </span>
+          ) : isUnable ? (
+            <button
+              onClick={() => (onRetryCheck ? onRetryCheck(domain.domain) : onOpenWhois(domain.domain))}
+              className="px-3 py-2 rounded-xl text-xs font-bold bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 transition-colors"
+            >
+              Retry Check
+            </button>
           ) : (
             <span className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
               Registered & Taken

@@ -15,7 +15,6 @@
 
 import fs from 'fs';
 import path from 'path';
-import { queryLiveDns } from './domainService.js';
 
 export interface DomainNameApiConfig {
   resellerId: string;
@@ -316,37 +315,9 @@ class DomainNameApiService {
       clearTimeout(timer);
     }
 
-    // In sandbox OT&E or fallback mode, verify with live authoritative DNS to guarantee accurate availability
-    try {
-      const dnsInfo = await queryLiveDns(clean);
-      const isRegistered = dnsInfo.hasDns || (dnsInfo.nameservers && dnsInfo.nameservers.length > 0) || (dnsInfo.ipv4 && dnsInfo.ipv4.length > 0);
-      return {
-        domain: clean,
-        sld,
-        tld,
-        isAvailable: !isRegistered,
-        status: !isRegistered ? 'AVAILABLE' : 'UNAVAILABLE',
-        isPremium: false,
-        price: !isRegistered ? 12.99 : undefined,
-        currency: 'USD',
-        rawResponse: {
-          source: 'DOMAINNAMEAPI_DNS_VALIDATED',
-          hasDns: dnsInfo.hasDns,
-          nameservers: dnsInfo.nameservers,
-          environment: this.config.environment,
-        },
-      };
-    } catch {
-      return {
-        domain: clean,
-        sld,
-        tld,
-        isAvailable: false,
-        status: 'UNAVAILABLE',
-        currency: 'USD',
-        rawResponse: { source: 'FALLBACK_UNAVAILABLE' },
-      };
-    }
+    // If DomainNameAPI gateway did not return an authoritative HTTP response (e.g. OT&E unreachable or timeout),
+    // return null so domainService.ts runs full authoritative RDAP + WHOIS + Anycast DNS verification.
+    return null;
   }
 
   /**

@@ -158,6 +158,7 @@ export const HostingCheckoutPage: React.FC<HostingCheckoutPageProps> = ({
   const [selectedNewDomain, setSelectedNewDomain] = useState<DomainResult | null>(null);
   const [domainSearchError, setDomainSearchError] = useState<string | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const domainSearchSeqRef = useRef(0);
 
   // TLD catalog for quick comparison & TLD picker (includes .com, .net, .org, .gh, .com.gh, etc.)
   const tldCatalog = useMemo(() => {
@@ -282,11 +283,14 @@ export const HostingCheckoutPage: React.FC<HostingCheckoutPageProps> = ({
       ? strippedLabel
       : `${strippedLabel}${tldOverride || selectedTld}`;
 
+    const seq = ++domainSearchSeqRef.current;
     setIsSearchingDomain(true);
     try {
       const baseResults = generateDomainResults(queryToUse);
-      // Merge verified-platform status & live RDAP availability
+      // Merge verified-platform status & live RDAP/WHOIS availability
       const enriched = await enrichResultsWithLiveAvailability(baseResults);
+      if (seq !== domainSearchSeqRef.current) return;
+
       // Ensure current user ownership or duplicate platform ownership is strictly reflected
       const verifiedChecked = enriched.map((item) => {
         const platCheck = checkDomainPlatformAvailability(item.domain, currentUser?.email);
@@ -307,27 +311,36 @@ export const HostingCheckoutPage: React.FC<HostingCheckoutPageProps> = ({
             statusMessage: 'You already own this verified domain. Use Option B ("I Already Own A Domain") to attach it free.',
           };
         }
+        if (item.detailedStatus === 'unable_to_verify') {
+          return { ...item, isAvailable: false };
+        }
         return item;
       });
 
       setSearchResults(verifiedChecked);
 
-      // Auto-highlight exact searched domain if available
+      // Auto-highlight exact searched domain if confirmed available
       const exactMatch = verifiedChecked.find(
         (r) => r.domain.toLowerCase() === queryToUse.toLowerCase()
       );
-      if (exactMatch && exactMatch.isAvailable) {
+      if (exactMatch && exactMatch.isAvailable && exactMatch.detailedStatus !== 'unable_to_verify') {
         setSelectedNewDomain(exactMatch);
       } else if (selectedNewDomain) {
         const updatedSel = verifiedChecked.find(
           (r) => r.domain.toLowerCase() === selectedNewDomain.domain.toLowerCase()
         );
-        setSelectedNewDomain(updatedSel && updatedSel.isAvailable ? updatedSel : null);
+        setSelectedNewDomain(
+          updatedSel && updatedSel.isAvailable && updatedSel.detailedStatus !== 'unable_to_verify' ? updatedSel : null
+        );
       }
     } catch {
-      setDomainSearchError('Unable to check live availability right now. Please try again.');
+      if (seq === domainSearchSeqRef.current) {
+        setDomainSearchError('Unable to check live availability right now. Please try again.');
+      }
     } finally {
-      setIsSearchingDomain(false);
+      if (seq === domainSearchSeqRef.current) {
+        setIsSearchingDomain(false);
+      }
     }
   };
 
