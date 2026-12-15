@@ -41,15 +41,25 @@ import {
 } from '../types';
 import { systemDatabase } from '../services/systemDatabase';
 import { formatPrice } from '../utils/domainSearchEngine';
+import {
+  HostingDomainSelectorModal,
+  HostingDomainSelectionResult,
+} from './HostingDomainSelectorModal';
+import {
+  normalizeHostingDomainInput,
+  resolveSystemNameservers,
+  validateHostingDomain,
+} from '../utils/hostingDomainValidation';
 
 interface HostingPackagesFrontendPageProps {
   hostingPackages?: WhmcsHostingPackage[];
   cartItems: CartItem[];
-  onAddToCart: (item: CartItem) => void;
+  onAddToCart: (item: CartItem | CartItem[], openCart?: boolean) => void;
   onOpenCart: () => void;
   userDomains?: string[];
   currency?: Currency;
   onNavigateView?: (view: string) => void;
+  onStartHostingCheckout?: (plan: HostingPlan, cycle: HostingBillingCycle) => void;
   initialCategorySlug?: string;
 }
 
@@ -57,11 +67,16 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
   cartItems,
   onAddToCart,
   onOpenCart,
-  userDomains = ['nexustech.io', 'apexdomain.com'],
+  userDomains = [],
   currency = 'USD',
   onNavigateView,
+  onStartHostingCheckout,
   initialCategorySlug = 'all'
 }) => {
+  const validUserDomains = (userDomains || [])
+    .map((d) => normalizeHostingDomainInput(d))
+    .filter((d) => validateHostingDomain(d).valid);
+
   // Database State
   const [categories, setCategories] = useState<HostingCategory[]>([]);
   const [plans, setPlans] = useState<HostingPlan[]>([]);
@@ -72,10 +87,19 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(initialCategorySlug || 'all');
   const [billingCycle, setBillingCycle] = useState<HostingBillingCycle>('annual');
   const [selectedServerId, setSelectedServerId] = useState<string>('srv-gh-01');
-  const [targetDomain, setTargetDomain] = useState<string>(userDomains[0] || 'mysite.com');
+  const [targetDomain, setTargetDomain] = useState<string>(validUserDomains[0] || '');
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
-  const [useCustomDomain, setUseCustomDomain] = useState<boolean>(false);
+  const [useCustomDomain, setUseCustomDomain] = useState<boolean>(validUserDomains.length === 0);
   const [addedSuccessId, setAddedSuccessId] = useState<string | null>(null);
+  const [domainSelectorState, setDomainSelectorState] = useState<{
+    isOpen: boolean;
+    plan: HostingPlan | null;
+    checkoutImmediately: boolean;
+  }>({ isOpen: false, plan: null, checkoutImmediately: true });
+  const [systemNsHint, setSystemNsHint] = useState<string[]>([
+    'ns1.azevoro.com',
+    'ns2.azevoro.com',
+  ]);
 
   // Sync initialCategorySlug if changed from parent
   useEffect(() => {
@@ -83,6 +107,12 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
       setSelectedCategorySlug(initialCategorySlug);
     }
   }, [initialCategorySlug]);
+
+  useEffect(() => {
+    resolveSystemNameservers().then((res) => {
+      if (res.nameservers.length > 0) setSystemNsHint(res.nameservers);
+    });
+  }, []);
 
   // Coupon / Promo Code State
   const [couponInput, setCouponInput] = useState('');
@@ -201,44 +231,31 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
     };
   };
 
-  // Handle Add to Cart
+  // Redirect direct orders to dedicated Hosting Checkout / Domain Selection page; keep modal for Add to Cart
   const handleAddPlanToCart = (plan: HostingPlan, checkoutImmediately: boolean = false) => {
-    const boundDomain = useCustomDomain && customDomainInput.trim() ? customDomainInput.trim() : targetDomain;
-    const pricing = getCyclePricing(plan);
-    const selectedServer = servers.find((s) => s.id === selectedServerId);
-
-    const categoryObj = categories.find((c) => c.id === plan.categoryId);
-
-    const newItem: CartItem = {
-      id: `cart-hosting-${plan.id}-${Date.now()}`,
-      domain: boundDomain,
-      tld: boundDomain.split('.').pop() || 'com',
-      registrationPrice: pricing.totalBilled,
-      renewalPrice: pricing.rawTotal,
-      years: pricing.years,
-      privacyProtection: true,
-      emailForwarding: true,
-      dnssecEnabled: true,
-      hostingAddon: false,
-      icannFee: 0,
-      isPremium: false,
-      itemType: 'hosting',
-      packageName: plan.name,
-      planId: plan.id,
-      billingCycle,
-      serverRegion: selectedServer ? `${selectedServer.name} (${selectedServer.location})` : 'Accra MDXi Datacenter',
-      diskLimitMb: plan.resources.storageGb === 'unlimited' ? 0 : Number(plan.resources.storageGb) * 1024,
-      bandwidthLimitGb: plan.resources.bandwidthGb === 'unlimited' ? 0 : Number(plan.resources.bandwidthGb),
-      module: plan.controlPanels[0] || 'cpanel',
-    };
-
-    onAddToCart(newItem);
-    setAddedSuccessId(plan.id);
-    setTimeout(() => setAddedSuccessId(null), 3000);
-
-    if (checkoutImmediately) {
-      onOpenCart();
+    if (checkoutImmediately && onStartHostingCheckout) {
+      onStartHostingCheckout(plan, billingCycle);
+      return;
     }
+    setDomainSelectorState({
+      isOpen: true,
+      plan,
+      checkoutImmediately,
+    });
+  };
+
+  const handleConfirmDomainSelection = (selection: HostingDomainSelectionResult) => {
+    const itemsToAdd: CartItem[] = [];
+    if (selection.domainItem) {
+      itemsToAdd.push(selection.domainItem);
+    }
+    itemsToAdd.push(selection.hostingItem);
+
+    onAddToCart(itemsToAdd, selection.checkoutImmediately);
+    setAddedSuccessId(selection.hostingItem.planId || selection.hostingItem.id);
+    setTargetDomain(selection.hostingItem.domain);
+    setDomainSelectorState({ isOpen: false, plan: null, checkoutImmediately: true });
+    setTimeout(() => setAddedSuccessId(null), 3000);
   };
 
   // Coupon Verification
@@ -459,47 +476,33 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full lg:w-auto">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
               <Globe className="w-4 h-4 text-cyan-400" />
-              <span>Link Domain to Package:</span>
+              <span>Domain Requirement:</span>
             </div>
 
-            {useCustomDomain ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  placeholder="e.g. mynewbrand.com"
-                  value={customDomainInput}
-                  onChange={(e) => setCustomDomainInput(e.target.value)}
-                  className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                />
-                <button
-                  onClick={() => setUseCustomDomain(false)}
-                  className="text-xs text-cyan-400 hover:underline font-bold"
-                >
-                  Choose Existing
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {validUserDomains.length > 0 && !useCustomDomain ? (
                 <select
                   value={targetDomain}
                   onChange={(e) => setTargetDomain(e.target.value)}
                   className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-cyan-400"
                 >
-                  {userDomains.map((dom, domIdx) => (
+                  {validUserDomains.map((dom, domIdx) => (
                     <option key={`usr-dom-${dom}-${domIdx}`} value={dom}>
                       {dom}
                     </option>
                   ))}
-                  <option key="opt-default-demo" value="mysite.com">mysite.com (Default Demo)</option>
                 </select>
-                <button
-                  onClick={() => setUseCustomDomain(true)}
-                  className="text-xs text-cyan-400 hover:underline font-bold whitespace-nowrap"
-                >
-                  + Enter Other
-                </button>
-              </div>
-            )}
+              ) : (
+                <span className="px-3 py-1.5 bg-slate-800 border border-cyan-500/30 rounded-xl text-xs font-semibold text-cyan-200">
+                  {targetDomain && validateHostingDomain(targetDomain).valid
+                    ? `Selected: ${targetDomain}`
+                    : 'Choose or bundle a domain when ordering any package below'}
+                </span>
+              )}
+              <span className="text-[11px] text-slate-400 font-mono">
+                NS: {systemNsHint.slice(0, 2).join(', ')}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -590,7 +593,7 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
                   onClick={() => setSelectedCategorySlug('all')}
                   className={`w-full text-left px-4 py-3 text-xs font-bold flex items-center justify-between transition-colors ${
                     selectedCategorySlug === 'all'
-                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 font-black border-l-4 border-blue-600'
+                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 font-black'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -609,7 +612,7 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
                       onClick={() => setSelectedCategorySlug(cat.slug)}
                       className={`w-full text-left px-4 py-3 text-xs font-bold flex items-center justify-between transition-colors ${
                         isSelected
-                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 font-black border-l-4 border-blue-600'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 font-black'
                           : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
@@ -1120,6 +1123,31 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
           ))}
         </div>
       </section>
+
+      {/* Required Domain / Bundle Selector Modal */}
+      {domainSelectorState.isOpen && domainSelectorState.plan && (() => {
+        const pricing = getCyclePricing(domainSelectorState.plan);
+        const srv = servers.find((s) => s.id === selectedServerId);
+        return (
+          <HostingDomainSelectorModal
+            isOpen={domainSelectorState.isOpen}
+            onClose={() =>
+              setDomainSelectorState({ isOpen: false, plan: null, checkoutImmediately: true })
+            }
+            plan={domainSelectorState.plan}
+            billingCycle={billingCycle}
+            calculatedHostingPriceUsd={pricing.totalBilled}
+            calculatedHostingRawUsd={pricing.rawTotal}
+            serverRegion={
+              srv ? `${srv.name} (${srv.location})` : 'Accra MDXi Datacenter'
+            }
+            userDomains={validUserDomains}
+            currency={currency}
+            checkoutImmediatelyDefault={domainSelectorState.checkoutImmediately}
+            onConfirmSelection={handleConfirmDomainSelection}
+          />
+        );
+      })()}
 
     </div>
   );

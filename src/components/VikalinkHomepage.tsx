@@ -29,17 +29,27 @@ import { formatPrice, getActiveTldCatalog } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
 import { homepageMediaService, HomepageVisualConfig } from '../services/homepageMediaService';
 import { FrontendImageSlider } from './FrontendImageSlider';
+import {
+  HostingDomainSelectorModal,
+  HostingDomainSelectionResult,
+} from './HostingDomainSelectorModal';
+import {
+  normalizeHostingDomainInput,
+  validateHostingDomain,
+} from '../utils/hostingDomainValidation';
 
 interface VikalinkHomepageProps {
   onExecuteSearch: (query: string) => void;
   currency: Currency;
   onOpenAuthModal?: () => void;
   onOpenHostingModal?: () => void;
-  onAddToCart?: (item: any) => void;
+  onAddToCart?: (item: any, openCart?: boolean) => void;
   onOpenCart?: () => void;
   hostingPackages?: WhmcsHostingPackage[];
   cartItems?: any[];
+  userDomains?: string[];
   onNavigateView?: (view: string) => void;
+  onStartHostingCheckout?: (plan: HostingPlan, cycle: 'monthly' | 'annually') => void;
 }
 
 export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
@@ -50,12 +60,23 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
   onAddToCart,
   onOpenCart,
   cartItems = [],
-  onNavigateView
+  userDomains = [],
+  onNavigateView,
+  onStartHostingCheckout
 }) => {
   const [heroSearchInput, setHeroSearchInput] = useState('');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annually'>('annually');
   const [addedSuccessId, setAddedSuccessId] = useState<string | null>(null);
-  
+  const [domainSelectorState, setDomainSelectorState] = useState<{
+    isOpen: boolean;
+    plan: HostingPlan | null;
+    checkoutImmediately: boolean;
+  }>({ isOpen: false, plan: null, checkoutImmediately: true });
+
+  const validUserDomains = (userDomains || [])
+    .map((d) => normalizeHostingDomainInput(d))
+    .filter((d) => validateHostingDomain(d).valid);
+
   // Dynamic Homepage Visual Customization State (Configured via Admin Portal)
   const [visualConfig, setVisualConfig] = useState<HomepageVisualConfig>(() => homepageMediaService.getConfig());
   const [catalogTlds, setCatalogTlds] = useState<TLDDetail[]>(() => getActiveTldCatalog());
@@ -90,40 +111,31 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
   };
 
   const handleAddPlanToCart = (plan: HostingPlan) => {
-    const isAnnual = billingCycle === 'annually';
-    const price = isAnnual ? (plan.pricing.annual ?? 0) : (plan.pricing.monthly ?? 0);
-    const targetDomain = `mysite-${plan.slug}.com`;
-    const cartItem: CartItem = {
-      id: `hosting-${plan.id}-${Date.now()}`,
-      itemType: 'hosting',
-      domain: targetDomain,
-      tld: 'com',
-      registrationPrice: price,
-      renewalPrice: price,
-      years: 1,
-      privacyProtection: true,
-      emailForwarding: true,
-      dnssecEnabled: true,
-      hostingAddon: false,
-      icannFee: 0,
-      isPremium: false,
-      planId: plan.id,
-      packageName: plan.name,
-      billingCycle: isAnnual ? 'annually' : 'monthly',
-      diskLimitMb: (typeof plan.resources.storageGb === 'number' ? plan.resources.storageGb : (parseInt(String(plan.resources.storageGb), 10) || 50)) * 1024,
-      bandwidthLimitGb: plan.resources.bandwidthGb === 'unlimited' ? 9999 : Number(plan.resources.bandwidthGb) || 100,
-    };
-
-    onAddToCart?.(cartItem);
-    setAddedSuccessId(plan.id);
-    setTimeout(() => {
-      setAddedSuccessId(null);
-    }, 2000);
+    setDomainSelectorState({ isOpen: true, plan, checkoutImmediately: false });
   };
 
   const handleOrderNowDirect = (plan: HostingPlan) => {
-    handleAddPlanToCart(plan);
-    onOpenCart?.();
+    if (onStartHostingCheckout) {
+      onStartHostingCheckout(plan, billingCycle);
+      return;
+    }
+    setDomainSelectorState({ isOpen: true, plan, checkoutImmediately: true });
+  };
+
+  const handleConfirmDomainSelection = (selection: HostingDomainSelectionResult) => {
+    const itemsToAdd: CartItem[] = [];
+    if (selection.domainItem) itemsToAdd.push(selection.domainItem);
+    itemsToAdd.push(selection.hostingItem);
+
+    onAddToCart?.(itemsToAdd, selection.checkoutImmediately);
+    setAddedSuccessId(selection.hostingItem.planId || selection.hostingItem.id);
+    setDomainSelectorState({ isOpen: false, plan: null, checkoutImmediately: true });
+    setTimeout(() => {
+      setAddedSuccessId(null);
+    }, 2000);
+    if (selection.checkoutImmediately) {
+      onOpenCart?.();
+    }
   };
 
   const isPlanInCart = (planId: string) => {
@@ -757,6 +769,29 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
           </a>
         </div>
       </section>
+
+      {domainSelectorState.isOpen && domainSelectorState.plan && (() => {
+        const plan = domainSelectorState.plan;
+        const isAnnual = billingCycle === 'annually';
+        const price = isAnnual ? (plan.pricing.annual ?? 0) : (plan.pricing.monthly ?? 0);
+        return (
+          <HostingDomainSelectorModal
+            isOpen={domainSelectorState.isOpen}
+            onClose={() =>
+              setDomainSelectorState({ isOpen: false, plan: null, checkoutImmediately: true })
+            }
+            plan={plan}
+            billingCycle={isAnnual ? 'annual' : 'monthly'}
+            calculatedHostingPriceUsd={price}
+            calculatedHostingRawUsd={price}
+            serverRegion="Accra MDXi Datacenter"
+            userDomains={validUserDomains}
+            currency={currency}
+            checkoutImmediatelyDefault={domainSelectorState.checkoutImmediately}
+            onConfirmSelection={handleConfirmDomainSelection}
+          />
+        );
+      })()}
 
     </div>
   );

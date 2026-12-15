@@ -88,6 +88,8 @@ export interface DomainOwnershipRecord {
   dnsRecords?: DNSRecord[];
   orderId?: string;
   paymentVerified?: boolean;
+  nameserverStatus?: 'active' | 'pending_update';
+  freeSslStatus?: 'active' | 'pending_dns';
   createdAt?: string;
   updatedAt?: string;
 }
@@ -254,6 +256,12 @@ export interface CartItem {
   renewalPriceGhs?: number;
   transferPriceGhs?: number;
   totalPriceGhs?: number;
+  domainBindingMode?: 'register_bundle' | 'existing_external' | 'existing_account' | 'transfer' | 'skip_later';
+  bundledFreeDomain?: boolean;
+  bundledWithPlanId?: string;
+  requiredNameservers?: string[];
+  nameserverConfirmed?: boolean;
+  autoRenew?: boolean;
 }
 
 export interface DNSRecord {
@@ -297,6 +305,8 @@ export interface RegisteredDomain {
   orderId?: string;
   invoiceId?: string;
   paymentStatus?: 'Paid' | 'Unpaid' | 'Pending';
+  nameserverStatus?: 'active' | 'pending_update';
+  freeSslStatus?: 'active' | 'pending_dns';
   serviceId?: string;
   customerName?: string;
   customerEmail?: string;
@@ -449,6 +459,11 @@ export interface HostingService {
   expiryDate: string;
   autoRenew: boolean;
   status: ServiceStatus;
+  domainConnectionStatus?: 'active' | 'pending_domain' | 'pending_nameserver';
+  freeSslStatus?: 'active' | 'pending_dns' | 'installing';
+  domainBindingMode?: 'register_bundle' | 'existing_external' | 'existing_account' | 'transfer' | 'skip_later';
+  planId?: string;
+  orderId?: string;
   timeline: ServiceTimelineEvent[];
   suspensionReason?: string;
   customerEmail?: string;
@@ -1654,6 +1669,7 @@ export type EmailTemplateId =
   | 'HOSTING_ACCOUNT_CREATED'
   | 'DOMAIN_REGISTERED'
   | 'DOMAIN_RENEWAL'
+  | 'NAMESERVER_REMINDER_LATER'
   | 'PROVISIONING_FAILED'
   | 'SERVICE_SUSPENDED'
   | 'SERVICE_TERMINATED'

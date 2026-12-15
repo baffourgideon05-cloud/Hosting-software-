@@ -72,7 +72,7 @@ export function getActiveTldCatalog(): TLDDetail[] {
       ? systemDatabase.getTlds()
       : TLD_CATALOG;
   const list = Array.isArray(raw) && raw.length > 0 ? raw : TLD_CATALOG;
-  return list.filter((t) => t && t.tld && !t.tld.toLowerCase().endsWith('.gh') && t.status !== 'hidden');
+  return list.filter((t) => t && t.tld && t.status !== 'hidden');
 }
 
 /**

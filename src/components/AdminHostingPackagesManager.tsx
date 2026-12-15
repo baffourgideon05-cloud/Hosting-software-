@@ -1114,6 +1114,19 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
             );
           })()}
 
+          {/* Bundle & Nameserver Enforcement Recommendation Banner */}
+          <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-black text-blue-900 dark:text-cyan-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-cyan-400" />
+                <span>Domain-Bound Hosting Activation &amp; Bundle Policy Active</span>
+              </div>
+              <p className="text-slate-600 dark:text-slate-300">
+                Customers must bundle a new domain (or confirm nameserver updates on their own existing domain) before any hosting plan can activate. Configure eligible Free Domain Bundle TLDs inside each plan below.
+              </p>
+            </div>
+          </div>
+
           {/* Filter Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-center justify-between shadow-sm">
             <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
@@ -2181,26 +2194,52 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 pt-2">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={planForm.freeDomainEligible}
-                      onChange={(e) => setPlanForm({ ...planForm, freeDomainEligible: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Free Domain Name Eligible on Annual Plans</span>
-                  </label>
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={planForm.freeDomainEligible}
+                        onChange={(e) => setPlanForm({ ...planForm, freeDomainEligible: e.target.checked })}
+                        className="rounded text-blue-600"
+                      />
+                      <span>Free Domain Name Bundle Eligible on Annual Plans</span>
+                    </label>
 
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={planForm.featured}
-                      onChange={(e) => setPlanForm({ ...planForm, featured: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Highlight as Featured Plan</span>
-                  </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={planForm.featured}
+                        onChange={(e) => setPlanForm({ ...planForm, featured: e.target.checked })}
+                        className="rounded text-blue-600"
+                      />
+                      <span>Highlight as Featured Plan</span>
+                    </label>
+                  </div>
+
+                  {planForm.freeDomainEligible && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        Included Free Bundle Extensions (comma-separated TLDs):
+                      </label>
+                      <input
+                        type="text"
+                        value={(planForm.freeDomainTlds || ['.com', '.online', '.org', '.site']).join(', ')}
+                        onChange={(e) =>
+                          setPlanForm({
+                            ...planForm,
+                            freeDomainTlds: e.target.value
+                              .split(',')
+                              .map((s) => s.trim().toLowerCase())
+                              .filter(Boolean)
+                              .map((t) => (t.startsWith('.') ? t : `.${t}`)),
+                          })
+                        }
+                        placeholder=".com, .online, .org, .site"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

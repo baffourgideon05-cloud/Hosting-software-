@@ -63,3 +63,4 @@ export { SeoSystemDashboard } from './SeoSystemDashboard';
 export { PrivacyPolicyView } from './PrivacyPolicyView';
 export { AdminSecurityCommandCenter } from './AdminSecurityCommandCenter';
 export { DomainBrokerModal } from './DomainBrokerModal';
+export { HostingCheckoutPage } from './HostingCheckoutPage';

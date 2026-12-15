@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Tag, Check, ArrowRightLeft, Server, Globe, Lock, User, Sparkles } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Tag, Check, ArrowRightLeft, Server, Globe, Lock, User, Sparkles, AlertCircle, Copy } from 'lucide-react';
 import { CartItem, Currency, Coupon } from '../types';
 import {
   formatPrice,
@@ -9,6 +9,12 @@ import {
   CURRENCY_RATES,
 } from '../utils/domainSearchEngine';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
+import {
+  checkHostingCartItemReadiness,
+  normalizeHostingDomainInput,
+  resolveSystemNameservers,
+  validateHostingDomain,
+} from '../utils/hostingDomainValidation';
 
 interface FloatingCartDrawerProps {
   isOpen: boolean;
@@ -16,6 +22,8 @@ interface FloatingCartDrawerProps {
   cartItems: CartItem[];
   onRemoveItem: (id: string) => void;
   onUpdateYears: (id: string, years: number) => void;
+  onUpdateCartItem?: (id: string, patch: Partial<CartItem>) => void;
+  userDomains?: string[];
   onStartWizard: () => void;
   currency: Currency;
   currentUser?: SystemUser | null;
@@ -28,6 +36,8 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
   cartItems,
   onRemoveItem,
   onUpdateYears,
+  onUpdateCartItem,
+  userDomains = [],
   onStartWizard,
   currency,
   currentUser,
@@ -36,8 +46,28 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponError, setCouponError] = useState('');
+  const [systemNs, setSystemNs] = useState<string[]>(['ns1.azevoro.com', 'ns2.azevoro.com']);
+  const [inlineDomainDrafts, setInlineDomainDrafts] = useState<Record<string, string>>({});
+  const [inlineErrors, setInlineErrors] = useState<Record<string, string>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    resolveSystemNameservers().then((res) => {
+      if (res.nameservers.length > 0) setSystemNs(res.nameservers);
+    });
+  }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const hostingIssues = cartItems
+    .filter((i) => i.itemType === 'hosting')
+    .map((item) => ({
+      item,
+      status: checkHostingCartItemReadiness(item, cartItems, userDomains),
+    }));
+  const unreadyHosting = hostingIssues.filter((h) => !h.status.ready);
+  const canProceedCheckout = unreadyHosting.length === 0;
 
   const handleApplyCoupon = (e?: React.FormEvent, directCode?: string) => {
     if (e) e.preventDefault();
@@ -213,20 +243,134 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          {item.itemType === 'hosting' ? (
-                            <div>
-                              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold uppercase mb-1">
-                                <Server className="w-3 h-3 text-indigo-500" />
-                                <span>Hosting Package</span>
+                          {item.itemType === 'hosting' ? (() => {
+                            const readiness = checkHostingCartItemReadiness(item, cartItems, userDomains);
+                            const domValid = validateHostingDomain(item.domain || '');
+                            const effectiveNs = item.requiredNameservers && item.requiredNameservers.length >= 2
+                              ? item.requiredNameservers
+                              : systemNs;
+                            return (
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold uppercase">
+                                    <Server className="w-3 h-3 text-indigo-500" />
+                                    <span>Hosting Package</span>
+                                  </div>
+                                  {readiness.isPendingDomainLater ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-black">
+                                      Pending Domain (Connect Later)
+                                    </span>
+                                  ) : readiness.matchedInCartDomain ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                                      {item.bundledFreeDomain ? 'Domain Bundle (Free 1st Yr)' : 'Bundled Domain'}
+                                    </span>
+                                  ) : readiness.ready && readiness.needsNameserverUpdate ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-black">
+                                      External NS Confirmed
+                                    </span>
+                                  ) : readiness.ready ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                                      Owned Domain
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-black">
+                                      Domain Action Needed
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="font-extrabold text-sm text-slate-900 dark:text-white">
+                                  {item.packageName || 'Web Hosting'}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                                  {readiness.isPendingDomainLater ? (
+                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                      Connect a domain anytime from Dashboard
+                                    </span>
+                                  ) : (
+                                    <>
+                                      Bound to:{' '}
+                                      <span className={`font-mono font-bold ${domValid.valid ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-500'}`}>
+                                        {item.domain || 'None selected'}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+
+                                {!readiness.ready && onUpdateCartItem && (
+                                  <div className="mt-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2 text-[11px]">
+                                    <div className="font-bold text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                      <span>{readiness.issue}</span>
+                                    </div>
+                                    {!domValid.valid ? (
+                                      <div className="flex gap-1.5">
+                                        <input
+                                          type="text"
+                                          value={inlineDomainDrafts[item.id] ?? ''}
+                                          onChange={(e) => {
+                                            setInlineDomainDrafts((prev) => ({ ...prev, [item.id]: e.target.value }));
+                                            setInlineErrors((prev) => ({ ...prev, [item.id]: '' }));
+                                          }}
+                                          placeholder="e.g. mybrand.com"
+                                          className="flex-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-900 dark:text-white"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const check = validateHostingDomain(inlineDomainDrafts[item.id] || '');
+                                            if (!check.valid) {
+                                              setInlineErrors((prev) => ({ ...prev, [item.id]: check.reason || 'Invalid domain' }));
+                                              return;
+                                            }
+                                            const isExt = !userDomains.some((d) => normalizeHostingDomainInput(d) === check.normalized);
+                                            onUpdateCartItem(item.id, {
+                                              domain: check.normalized,
+                                              tld: check.normalized.split('.').pop() || 'com',
+                                              domainBindingMode: isExt ? 'existing_external' : 'existing_account',
+                                              requiredNameservers: effectiveNs,
+                                              nameserverConfirmed: !isExt,
+                                            });
+                                          }}
+                                          className="px-2.5 py-1 rounded bg-blue-600 text-white font-bold text-[11px]"
+                                        >
+                                          Bind
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div className="space-y-1.5">
+                                        <div className="font-mono text-[10px] text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 bg-white/80 dark:bg-slate-900 px-2 py-1 rounded">
+                                          <span>NS: {effectiveNs.slice(0, 2).join(', ')}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(effectiveNs.slice(0, 2).join('\n'));
+                                              setCopiedKey(item.id);
+                                              setTimeout(() => setCopiedKey(null), 1500);
+                                            }}
+                                            className="text-blue-600 dark:text-cyan-400 font-bold flex items-center gap-1"
+                                          >
+                                            {copiedKey === item.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                            <span>{copiedKey === item.id ? 'Copied' : 'Copy'}</span>
+                                          </button>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => onUpdateCartItem(item.id, { nameserverConfirmed: true, requiredNameservers: effectiveNs })}
+                                          className="w-full py-1 px-2 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px]"
+                                        >
+                                          Confirm: I Will Update Nameservers
+                                        </button>
+                                      </div>
+                                    )}
+                                    {inlineErrors[item.id] && (
+                                      <div className="text-[10px] font-bold text-rose-600">{inlineErrors[item.id]}</div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                              <div className="font-extrabold text-sm text-slate-900 dark:text-white">
-                                {item.packageName || 'Web Hosting'}
-                              </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                                Bound to: <span className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">{item.domain}</span>
-                              </div>
-                            </div>
-                          ) : (
+                            );
+                          })() : (
                             <div>
                               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 text-[10px] font-bold uppercase mb-1">
                                 <Globe className="w-3 h-3 text-blue-500" />
@@ -376,14 +520,29 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
                     </div>
                   </div>
 
+                  {!canProceedCheckout && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Resolve the hosting domain binding above (bind a real domain or confirm nameserver update) before checking out.
+                      </span>
+                    </div>
+                  )}
+
                   <button
                     onClick={() => {
+                      if (!canProceedCheckout) return;
                       onClose();
                       onStartWizard();
                     }}
-                    className="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                    disabled={!canProceedCheckout}
+                    className={`w-full py-3.5 rounded-xl text-white font-extrabold text-sm flex items-center justify-center gap-2 transition-all ${
+                      canProceedCheckout
+                        ? 'bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-600/30 hover:scale-[1.01]'
+                        : 'bg-slate-400 dark:bg-slate-700 cursor-not-allowed'
+                    }`}
                   >
-                    <span>Proceed to Checkout Wizard</span>
+                    <span>{canProceedCheckout ? 'Proceed to Checkout Wizard' : 'Configure Hosting Domain Above'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 

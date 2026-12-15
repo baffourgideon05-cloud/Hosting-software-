@@ -4,6 +4,7 @@ import { hostingControlPanelManager } from './hostingControlPanelManager';
 import { emailTemplateEngine } from './emailTemplateEngine';
 import { systemDatabase } from './systemDatabase';
 import { commerceEngine } from './commerceEngine';
+import { validateHostingDomain, normalizeHostingDomainInput } from '../utils/hostingDomainValidation';
 
 const STORAGE_QUEUE_KEY = 'CELOXA_PROVISIONING_QUEUE_V1';
 
@@ -99,6 +100,7 @@ class ProvisioningQueueEngine {
       { name: 'Dispatch Welcome Credentials Email', status: 'pending' as const },
     ];
 
+    const cleanDomain = normalizeHostingDomainInput(params.domain || '');
     const job: ProvisioningJob = {
       id: `job-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       orderId: params.orderId,
@@ -106,7 +108,7 @@ class ProvisioningQueueEngine {
       customerId: params.customerId,
       customerName: params.customerName,
       customerEmail: params.customerEmail,
-      domain: params.domain || 'mysite.online',
+      domain: cleanDomain,
       packageName: params.packageName || 'Cloud Hosting Starter',
       planId: params.planId,
       serviceType: params.serviceType,
@@ -141,6 +143,12 @@ class ProvisioningQueueEngine {
     this.updateJobStatus(jobId, { status: 'provisioning', currentStep: 'Starting automated pipeline...' });
 
     try {
+      const domainValidation = validateHostingDomain(job.domain || '');
+      if (!domainValidation.valid) {
+        throw new Error(domainValidation.reason || 'A valid domain name is required before provisioning can proceed.');
+      }
+      const verifiedDomain = domainValidation.normalized;
+
       let cpanelUsername = '';
       let cpanelUrl = '';
       let tempPassword = '';
@@ -152,7 +160,7 @@ class ProvisioningQueueEngine {
         this.updateStep(jobId, 'Hosting Account Creation (WHM/cPanel)', 'in_progress');
         
         const hostResult = await hostingControlPanelManager.provisionAccount({
-          domain: job.domain || 'mysite.online',
+          domain: verifiedDomain,
           packageName: job.packageName || 'Standard Cloud',
           customerName: job.customerName,
           customerEmail: job.customerEmail,
@@ -177,7 +185,7 @@ class ProvisioningQueueEngine {
         this.updateStep(jobId, 'Domain Registration (Registrar API)', 'in_progress');
 
         const domainResult = await registrarManager.registerDomain({
-          domain: job.domain || 'mysite.online',
+          domain: verifiedDomain,
           years: 1,
           customerName: job.customerName,
           customerEmail: job.customerEmail,
@@ -193,7 +201,7 @@ class ProvisioningQueueEngine {
 
         // 3. Push Nameservers Step
         this.updateStep(jobId, 'Push DNS & Nameservers', 'in_progress');
-        await registrarManager.updateNameservers(job.domain || 'mysite.online', job.nameservers, job.registrarProvider);
+        await registrarManager.updateNameservers(verifiedDomain, job.nameservers, job.registrarProvider);
         this.updateStep(jobId, 'Push DNS & Nameservers', 'completed', `Nameservers active: ${job.nameservers.slice(0, 2).join(', ')}`);
       }
 
@@ -214,7 +222,7 @@ class ProvisioningQueueEngine {
         };
 
         systemDatabase.registerNewDomain({
-          domain: job.domain || 'mysite.online',
+          domain: verifiedDomain,
           ownerUserId: job.customerId,
           ownerEmail: job.customerEmail,
           ownerName: job.customerName,
@@ -246,8 +254,8 @@ class ProvisioningQueueEngine {
 
         systemDatabase.provisionHostingAccountDirectly({
           id: `srv-${Date.now()}`,
-          name: `${job.domain} (${job.packageName})`,
-          domain: job.domain || 'mysite.online',
+          name: `${verifiedDomain} (${job.packageName})`,
+          domain: verifiedDomain,
           planName: job.packageName || 'Cloud Hosting',
           diskUsageMb: 24,
           diskLimitMb: 10000,

@@ -171,7 +171,7 @@ class CentralEventEngine {
     this.on('hosting.activated', (payload) => {
       const custName = payload.customerName || 'Valued Customer';
       const custEmail = payload.customerEmail || 'client@celoxaghana.online';
-      const domain = payload.domain || 'mysite.com';
+      const domain = (payload.domain || '').trim() || 'Pending Domain';
       const plan = payload.hostingPlan || 'NVMe cPanel Cloud';
 
       const subject = this.interpolate(STANDARD_EMAIL_TEMPLATES.HOSTING_ACTIVATED.subjectTemplate, {

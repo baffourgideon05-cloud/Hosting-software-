@@ -462,10 +462,10 @@ class SystemDatabaseEngine {
           TLD_CATALOG.forEach((catTld) => {
             tldMap.set(catTld.tld.toLowerCase(), { ...catTld });
           });
-          // Preserve any custom admin-added non-.gh TLDs
+          // Preserve any custom admin-added TLDs
           rawTlds.forEach((t) => {
             const low = (t?.tld || '').toLowerCase();
-            if (low && !low.endsWith('.gh') && !tldMap.has(low)) {
+            if (low && !tldMap.has(low)) {
               tldMap.set(low, t);
             }
           });
@@ -775,13 +775,15 @@ class SystemDatabaseEngine {
       locked: true,
       whoisPrivacy: true,
       authCode: `EPP-${clean.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase()}-GH`,
-      nameservers: purchase.nameservers || ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+      nameservers: purchase.nameservers && purchase.nameservers.length >= 2 ? purchase.nameservers : ['ns1.azevoro.com', 'ns2.azevoro.com'],
       registrarName: 'Celoxa Technology Group Ltd / ApexDomain (IANA ID 9942)',
       dnsRecords: [
         { id: 'dns-1', type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
         { id: 'dns-2', type: 'CNAME', name: 'www', value: clean, ttl: 3600 },
       ],
       paymentVerified: true,
+      nameserverStatus: 'active',
+      freeSslStatus: 'active',
       orderId: purchase.orderId,
     };
 
@@ -870,9 +872,11 @@ class SystemDatabaseEngine {
       targetEmail = cur.email;
     }
     const cleanEmail = (targetEmail || '').toLowerCase().trim();
-    return list.filter((d) => 
-      (targetUserId && d.ownerUserId === targetUserId) || 
-      (cleanEmail && d.ownerEmail.toLowerCase().trim() === cleanEmail)
+    return list.filter((d) =>
+      d.paymentVerified === true &&
+      d.status === 'active' &&
+      ((targetUserId && d.ownerUserId === targetUserId) ||
+        (cleanEmail && d.ownerEmail.toLowerCase().trim() === cleanEmail))
     );
   }
 
@@ -940,8 +944,19 @@ class SystemDatabaseEngine {
     const user = currentUser !== undefined ? currentUser : this.state.currentUser;
     const ownership = this.findDomainOwnership(clean);
 
-    // 1. Check internal platform ownership first
-    if (ownership) {
+    // 1. Check pending registration / unverified state first
+    if (ownership && (ownership.status === 'pending_registration' || ownership.paymentVerified !== true)) {
+      return {
+        detailedStatus: 'registration_pending',
+        statusMessage: 'Domain registration payment is pending verification.',
+        isOwnedByYou: false,
+        isOwnedByPlatformCustomer: true,
+        timelineStep: 'pending',
+      };
+    }
+
+    // 2. Check verified internal platform ownership
+    if (ownership && ownership.paymentVerified === true && ownership.status === 'active') {
       const isOwner = !!user && (
         ownership.ownerUserId === user.id || 
         ownership.ownerEmail.toLowerCase().trim() === user.email.toLowerCase().trim()
@@ -950,7 +965,7 @@ class SystemDatabaseEngine {
       if (isOwner) {
         return {
           detailedStatus: 'owned_by_you',
-          statusMessage: 'You already own this domain on ApexDomain.',
+          statusMessage: 'You already own this verified domain on your account.',
           isOwnedByYou: true,
           isOwnedByPlatformCustomer: true,
           ownership,
@@ -962,7 +977,7 @@ class SystemDatabaseEngine {
         // Strict privacy: Never leak other customer's email, name, or account ID
         return {
           detailedStatus: 'owned_by_platform_customer',
-          statusMessage: 'Already registered through our platform by another customer.',
+          statusMessage: 'Already taken — registered through our platform by another customer.',
           isOwnedByYou: false,
           isOwnedByPlatformCustomer: true,
           ownership: undefined, // Conceal PII
@@ -971,17 +986,6 @@ class SystemDatabaseEngine {
           creationDate: ownership.registeredDate,
         };
       }
-    }
-
-    // 2. Check pending registration state
-    if (ownership?.status === 'pending_registration') {
-      return {
-        detailedStatus: 'registration_pending',
-        statusMessage: 'Domain registration is currently processing.',
-        isOwnedByYou: false,
-        isOwnedByPlatformCustomer: true,
-        timelineStep: 'pending',
-      };
     }
 
     // 3. Check reserved / restricted names

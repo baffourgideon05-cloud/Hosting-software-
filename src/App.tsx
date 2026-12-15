@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Sparkles, ShoppingCart, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 import { 
+  validateHostingDomain, 
+  normalizeHostingDomainInput, 
+  DEFAULT_SYSTEM_NAMESERVERS 
+} from './utils/hostingDomainValidation';
+import { commerceEngine } from './services/commerceEngine';
+import { 
   Navbar, 
   HeroSearch, 
   SearchFiltersBar, 
@@ -45,7 +51,8 @@ import {
   PrivacyPolicyView,
   AdminSecurityCommandCenter,
   DomainBrokerModal,
-  DomainTransferModal
+  DomainTransferModal,
+  HostingCheckoutPage
 } from './components';
 
 import { 
@@ -58,7 +65,9 @@ import {
   PaymentSubmission,
   ImpersonationState,
   GlobalSearchResultItem,
-  WhmcsHostingPackage
+  WhmcsHostingPackage,
+  HostingPlan,
+  HostingBillingCycle
 } from './types';
 
 import { 
@@ -371,21 +380,40 @@ export default function App() {
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isAiBrainOpen, setIsAiBrainOpen] = useState(false);
 
-  // User Registered Domains state (loaded from genuine verified purchased domains)
+  // Hosting Checkout dedicated selection state (Buy New / Already Own / Update Later)
+  const [checkoutHostingState, setCheckoutHostingState] = useState<{
+    plan: HostingPlan;
+    cycle?: HostingBillingCycle | 'monthly' | 'annually' | 'triennially';
+  } | null>(null);
+
+  const handleStartHostingCheckout = (
+    plan: HostingPlan,
+    cycle?: HostingBillingCycle | 'monthly' | 'annually' | 'triennially'
+  ) => {
+    setCheckoutHostingState({ plan, cycle });
+    setCurrentView('hosting_checkout');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  // User Registered Domains state (strictly scoped to verified purchases of signed-in user)
   const [userDomains, setUserDomains] = useState<RegisteredDomain[]>(() => {
-    const verified = systemDatabase.getActuallyPurchasedDomains();
+    const activeU = systemDatabase.getCurrentUser();
+    if (!activeU) return [];
+    const verified = systemDatabase.getDomainOwnershipRecordsForUser(activeU.id, activeU.email);
     return verified.map((rec) => ({
       id: rec.id,
       domain: rec.domain,
-      registeredDate: rec.purchasedAt.slice(0, 10),
+      registeredDate: rec.registeredDate,
       expiryDate: rec.expiryDate,
-      autoRenew: true,
-      status: 'active' as const,
-      nameservers: rec.nameservers || ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-      whoisPrivacy: true,
-      locked: true,
-      authCode: `EPP-${rec.domain.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase()}-GH`,
-      dnsRecords: [],
+      autoRenew: rec.autoRenew,
+      status: rec.status,
+      nameservers: rec.nameservers?.length >= 2 ? rec.nameservers : [...DEFAULT_SYSTEM_NAMESERVERS],
+      whoisPrivacy: rec.whoisPrivacy,
+      locked: rec.locked,
+      authCode: rec.authCode,
+      dnsRecords: rec.dnsRecords || [],
       emailForwarding: [],
     }));
   });
@@ -465,52 +493,66 @@ export default function App() {
       });
     } catch {}
 
-    // If completed immediately (e.g. Paystack / Card), auto-register domains
+    // Only activate domain records if payment is explicitly verified/completed
     if (submission.status === 'completed') {
-      submission.domains.forEach((domName) => {
-        const newDom: RegisteredDomain = {
-          id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
-          domain: domName,
-          registeredDate: new Date().toISOString().split('T')[0],
-          expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
-          autoRenew: true,
-          status: 'active',
-          nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-          whoisPrivacy: true,
-          locked: true,
-          authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-          dnsRecords: [
-            { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
-            { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
-          ],
-          emailForwarding: [],
-        };
+      const matchedOrder = submission.orderId
+        ? commerceEngine.getOrders().find((o) => o.id === submission.orderId)
+        : undefined;
+      if (matchedOrder && matchedOrder.status !== 'PAID' && matchedOrder.status !== 'COMPLETED') {
+        commerceEngine.markOrderPaidAndProvision(
+          matchedOrder.id,
+          submission.paystackReference || submission.id,
+          submission.paymentMethod === 'wallet' ? 'wallet' : 'custom_manual',
+          submission.amount
+        );
+        return;
+      }
 
-        setUserDomains((prevD) => {
-          if (prevD.some((d) => d.domain === domName)) return prevD;
-          return [newDom, ...prevD];
-        });
+      if (!matchedOrder) {
+        submission.domains.forEach((domName) => {
+          const newDom: RegisteredDomain = {
+            id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+            domain: domName,
+            registeredDate: new Date().toISOString().split('T')[0],
+            expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+            autoRenew: true,
+            status: 'active',
+            nameservers: [...DEFAULT_SYSTEM_NAMESERVERS],
+            whoisPrivacy: true,
+            locked: true,
+            authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+            dnsRecords: [
+              { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
+              { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
+            ],
+            emailForwarding: [],
+          };
 
-        // Record in systemDatabase genuine verified purchase ledger
-        systemDatabase.recordVerifiedDomainPurchase({
-          id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          domain: domName,
-          orderId: submission.orderId || submission.id,
-          paymentId: submission.id,
-          customerEmail: submission.customerEmail,
-          customerName: submission.customerName || 'Verified Client',
-          amountPaid: submission.amount,
-          currency: submission.currency,
-          paymentMethod: submission.paymentMethod,
-          paymentReference: submission.paystackReference || submission.id,
-          purchasedAt: new Date().toISOString(),
-          registrationYears: 1,
-          expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
-          status: 'active',
-          receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-          nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+          setUserDomains((prevD) => {
+            if (prevD.some((d) => d.domain === domName)) return prevD;
+            return [newDom, ...prevD];
+          });
+
+          systemDatabase.recordVerifiedDomainPurchase({
+            id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            domain: domName,
+            orderId: submission.orderId || submission.id,
+            paymentId: submission.id,
+            customerEmail: submission.customerEmail,
+            customerName: submission.customerName || 'Verified Client',
+            amountPaid: submission.amount,
+            currency: submission.currency,
+            paymentMethod: submission.paymentMethod,
+            paymentReference: submission.paystackReference || submission.id,
+            purchasedAt: new Date().toISOString(),
+            registrationYears: 1,
+            expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+            status: 'active',
+            receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+            nameservers: [...DEFAULT_SYSTEM_NAMESERVERS],
+          });
         });
-      });
+      }
     }
   };
 
@@ -518,51 +560,62 @@ export default function App() {
     setPaymentSubmissions((prev) =>
       prev.map((sub) => {
         if (sub.id === submissionId) {
-          // Provision domains
-          sub.domains.forEach((domName) => {
-            const newDom: RegisteredDomain = {
-              id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
-              domain: domName,
-              registeredDate: new Date().toISOString().split('T')[0],
-              expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
-              autoRenew: true,
-              status: 'active',
-              nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
-              whoisPrivacy: true,
-              locked: true,
-              authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-              dnsRecords: [
-                { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
-                { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
-              ],
-              emailForwarding: [],
-            };
+          const matchedOrder = sub.orderId
+            ? commerceEngine.getOrders().find((o) => o.id === sub.orderId)
+            : undefined;
+          if (matchedOrder) {
+            // Unified provisioning triggers HostingService creation (Active/Pending Domain) + Verified Domains + Emails
+            commerceEngine.markOrderPaidAndProvision(
+              matchedOrder.id,
+              sub.paystackReference || sub.id,
+              'custom_manual',
+              sub.amount
+            );
+          } else {
+            sub.domains.forEach((domName) => {
+              const newDom: RegisteredDomain = {
+                id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+                domain: domName,
+                registeredDate: new Date().toISOString().split('T')[0],
+                expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+                autoRenew: true,
+                status: 'active',
+                nameservers: [...DEFAULT_SYSTEM_NAMESERVERS],
+                whoisPrivacy: true,
+                locked: true,
+                authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+                dnsRecords: [
+                  { id: '1', type: 'A', name: '@', value: '192.0.2.1', ttl: 3600 },
+                  { id: '2', type: 'CNAME', name: 'www', value: domName, ttl: 3600 },
+                ],
+                emailForwarding: [],
+              };
 
-            setUserDomains((prevD) => {
-              if (prevD.some((d) => d.domain === domName)) return prevD;
-              return [newDom, ...prevD];
-            });
+              setUserDomains((prevD) => {
+                if (prevD.some((d) => d.domain === domName)) return prevD;
+                return [newDom, ...prevD];
+              });
 
-            // Record in systemDatabase genuine verified purchase ledger
-            systemDatabase.recordVerifiedDomainPurchase({
-              id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              domain: domName,
-              orderId: sub.orderId || sub.id,
-              paymentId: sub.id,
-              customerEmail: sub.customerEmail,
-              customerName: sub.customerName || 'Verified Client',
-              amountPaid: sub.amount,
-              currency: sub.currency,
-              paymentMethod: sub.paymentMethod,
-              paymentReference: sub.paystackReference || sub.id,
-              purchasedAt: new Date().toISOString(),
-              registrationYears: 1,
-              expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
-              status: 'active',
-              receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-              nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com'],
+              systemDatabase.recordVerifiedDomainPurchase({
+                id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                domain: domName,
+                orderId: sub.orderId || sub.id,
+                paymentId: sub.id,
+                customerEmail: sub.customerEmail,
+                customerName: sub.customerName || 'Verified Client',
+                amountPaid: sub.amount,
+                currency: sub.currency,
+                paymentMethod: sub.paymentMethod,
+                paymentReference: sub.paystackReference || sub.id,
+                purchasedAt: new Date().toISOString(),
+                registrationYears: 1,
+                expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+                status: 'active',
+                receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+                nameservers: [...DEFAULT_SYSTEM_NAMESERVERS],
+              });
             });
-          });
+          }
 
           return { ...sub, status: 'completed' };
         }
@@ -695,81 +748,122 @@ export default function App() {
   };
 
   const handleHostingAddToCart = (
-    pkgOrItem: WhmcsHostingPackage | CartItem,
-    boundDomain?: string,
+    pkgOrItemOrList: WhmcsHostingPackage | CartItem | CartItem[],
+    boundDomainOrOpenCart?: string | boolean,
     billingCycle: 'monthly' | 'annually' | 'triennially' = 'annually',
     serverRegion: string = 'US-East Equinix NY4'
   ) => {
-    let newItem: CartItem;
+    const itemsList = Array.isArray(pkgOrItemOrList) ? pkgOrItemOrList : [pkgOrItemOrList];
+    const resolvedItems: CartItem[] = [];
 
-    if ('itemType' in pkgOrItem && pkgOrItem.itemType === 'hosting') {
-      newItem = pkgOrItem as CartItem;
-    } else {
-      const pkg = pkgOrItem as WhmcsHostingPackage;
-      const targetDom = boundDomain || userDomains[0]?.domain || 'mysite.com';
-      let price = pkg.priceAnnually;
-      let years = 1;
+    for (const entry of itemsList) {
+      if ('itemType' in entry && (entry.itemType === 'hosting' || entry.itemType === 'domain' || !entry.itemType)) {
+        const cartEntry = { ...(entry as CartItem) };
+        if (cartEntry.itemType === 'hosting' && cartEntry.domainBindingMode !== 'skip_later') {
+          const domCheck = validateHostingDomain(cartEntry.domain || '');
+          if (!domCheck.valid) {
+            return;
+          }
+          cartEntry.domain = domCheck.normalized;
+        } else if (cartEntry.itemType === 'hosting' && cartEntry.domainBindingMode === 'skip_later') {
+          cartEntry.domain = '';
+        }
+        resolvedItems.push(cartEntry);
+      } else {
+        const pkg = entry as WhmcsHostingPackage;
+        const explicitDomain = typeof boundDomainOrOpenCart === 'string' ? boundDomainOrOpenCart : '';
+        const targetDomRaw = explicitDomain || userDomains[0]?.domain || '';
+        const domCheck = validateHostingDomain(targetDomRaw);
+        if (!domCheck.valid) {
+          setCurrentView('hosting_packages');
+          return;
+        }
+        const targetDom = domCheck.normalized;
+        let price = pkg.priceAnnually;
+        let years = 1;
 
-      if (billingCycle === 'monthly') {
-        price = pkg.priceMonthly;
-        years = 1;
-      } else if (billingCycle === 'annually') {
-        price = pkg.priceAnnually;
-        years = 1;
-      } else if (billingCycle === 'triennially') {
-        price = pkg.priceAnnually * 2.5;
-        years = 3;
+        if (billingCycle === 'monthly') {
+          price = pkg.priceMonthly;
+          years = 1;
+        } else if (billingCycle === 'annually') {
+          price = pkg.priceAnnually;
+          years = 1;
+        } else if (billingCycle === 'triennially') {
+          price = pkg.priceAnnually * 2.5;
+          years = 3;
+        }
+
+        resolvedItems.push({
+          id: `cart-hosting-${pkg.id}-${Date.now()}`,
+          domain: targetDom,
+          tld: targetDom.split('.').pop() || 'com',
+          registrationPrice: price,
+          renewalPrice: price,
+          years,
+          privacyProtection: true,
+          emailForwarding: true,
+          dnssecEnabled: true,
+          hostingAddon: false,
+          icannFee: 0,
+          isPremium: false,
+          itemType: 'hosting',
+          packageName: pkg.name,
+          planId: pkg.id,
+          billingCycle,
+          serverRegion,
+          diskLimitMb: pkg.diskLimitMb,
+          bandwidthLimitGb: pkg.bandwidthLimitGb,
+          module: pkg.module,
+          domainBindingMode: userDomains.some((d) => normalizeHostingDomainInput(d.domain) === targetDom)
+            ? 'existing_account'
+            : 'existing_external',
+        });
       }
-
-      newItem = {
-        id: `cart-hosting-${pkg.id}-${Date.now()}`,
-        domain: targetDom,
-        tld: targetDom.split('.').pop() || 'com',
-        registrationPrice: price,
-        renewalPrice: price,
-        years,
-        privacyProtection: true,
-        emailForwarding: true,
-        dnssecEnabled: true,
-        hostingAddon: false,
-        icannFee: 0,
-        isPremium: false,
-        itemType: 'hosting',
-        packageName: pkg.name,
-        planId: pkg.id,
-        billingCycle,
-        serverRegion,
-        diskLimitMb: pkg.diskLimitMb,
-        bandwidthLimitGb: pkg.bandwidthLimitGb,
-        module: pkg.module,
-      };
     }
 
-    // Track hosting cart addition telemetry
-    try {
-      const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
-      realTimeAnalyticsEngine.trackCartAdd({
-        name: newItem.packageName || newItem.domain,
-        type: 'hosting',
-        priceUsd: newItem.registrationPrice,
-        priceGhs: newItem.totalPriceGhs ?? newItem.priceGhs ?? Number((newItem.registrationPrice * ghsRate).toFixed(2)),
-      });
-    } catch {}
+    if (resolvedItems.length === 0) return;
+
+    // Track cart addition telemetry
+    resolvedItems.forEach((newItem) => {
+      try {
+        const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+        realTimeAnalyticsEngine.trackCartAdd({
+          name: newItem.packageName || newItem.domain,
+          type: newItem.itemType === 'hosting' ? 'hosting' : 'domain',
+          priceUsd: newItem.registrationPrice,
+          priceGhs: newItem.totalPriceGhs ?? newItem.priceGhs ?? Number((newItem.registrationPrice * ghsRate).toFixed(2)),
+        });
+      } catch {}
+    });
 
     const activeUser = systemDatabase.getCurrentUser();
     if (!activeUser) {
-      cartScopeManager.addItem(newItem, null);
+      resolvedItems.forEach((item) => cartScopeManager.addItem(item, null));
       setIsCartOpen(true);
       return;
     }
 
     setCart((prev) => {
-      const exists = prev.some((item) => item.id === newItem.id);
-      if (exists) return prev;
-      return [...prev, newItem];
+      const next = [...prev];
+      resolvedItems.forEach((newItem) => {
+        const normDom = (newItem.domain || '').toLowerCase().trim();
+        const exists = next.some(
+          (item) =>
+            item.id === newItem.id ||
+            (normDom &&
+              item.domain?.toLowerCase().trim() === normDom &&
+              item.itemType === newItem.itemType)
+        );
+        if (!exists) next.push(newItem);
+      });
+      return next;
     });
 
     setIsCartOpen(true);
+  };
+
+  const handleUpdateCartItem = (id: string, patch: Partial<CartItem>) => {
+    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   };
 
   const handleRemoveFromCart = (id: string) => {
@@ -965,6 +1059,7 @@ export default function App() {
         {(currentView === 'client_portal' || currentView === 'dashboard') && (
           <ClientDashboard
             registeredDomains={userDomains}
+            paymentSubmissions={paymentSubmissions}
             onOpenDomainHub={(domainName) => setCurrentView('management')}
             onNavigateToHostingStore={(catSlug) => {
               if (catSlug) setHostingStoreCategory(catSlug);
@@ -983,6 +1078,24 @@ export default function App() {
           />
         )}
 
+        {/* VIEW: DEDICATED HOSTING CHECKOUT & DOMAIN SELECTION */}
+        {currentView === 'hosting_checkout' && (
+          <HostingCheckoutPage
+            plan={checkoutHostingState?.plan || null}
+            initialBillingCycle={checkoutHostingState?.cycle}
+            currency={currency}
+            paymentSettings={paymentSettings}
+            paymentSubmissions={paymentSubmissions}
+            onBack={() => setCurrentView('hosting_packages')}
+            onGoToDashboard={() => setCurrentView('client_portal')}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+            onAddSubmission={handleAddSubmission}
+            onChangePlan={(nextPlan) =>
+              setCheckoutHostingState((prev) => ({ plan: nextPlan, cycle: prev?.cycle }))
+            }
+          />
+        )}
+
         {/* VIEW: OFFICIAL CELOXA HOMEPAGE */}
         {currentView === 'home' && (
           <VikalinkHomepage
@@ -994,7 +1107,8 @@ export default function App() {
             currency={currency}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onOpenHostingModal={() => setCurrentView('hosting_packages')}
-            onAddToCart={handleAddToCart}
+            onAddToCart={handleHostingAddToCart}
+            onStartHostingCheckout={handleStartHostingCheckout}
             onOpenCart={() => {
               if (!currentUser) {
                 setIsAuthModalOpen(true);
@@ -1004,6 +1118,7 @@ export default function App() {
             }}
             hostingPackages={hostingPackages}
             cartItems={currentUser ? cart : []}
+            userDomains={userDomains.map((d) => d.domain)}
             onNavigateView={(v) => {
               if (
                 v === 'hosting' || 
@@ -1092,6 +1207,7 @@ export default function App() {
           <DomainManagementHub
             domains={userDomains}
             setDomains={setUserDomains}
+            paymentSubmissions={paymentSubmissions}
             currency={currency}
             onNavigateToHosting={(domain) => setCurrentView('hosting_packages')}
             onOpenSupportTicket={(domain) => setCurrentView('search')}
@@ -1156,6 +1272,7 @@ export default function App() {
               hostingPackages={hostingPackages}
               cartItems={currentUser ? cart : []}
               onAddToCart={handleHostingAddToCart}
+              onStartHostingCheckout={handleStartHostingCheckout}
               onOpenCart={() => {
                 if (!currentUser) {
                   setIsAuthModalOpen(true);
@@ -1200,6 +1317,7 @@ export default function App() {
             // Non-staff redirected to client portal
             <ClientDashboard
               registeredDomains={userDomains}
+              paymentSubmissions={paymentSubmissions}
               currency={currency}
               onOpenDomainHub={(domainName) => setCurrentView('management')}
               onNavigateToHostingStore={(catSlug) => {
@@ -1239,6 +1357,7 @@ export default function App() {
               hostingPackages={hostingPackages}
               cartItems={currentUser ? cart : []}
               onAddToCart={handleHostingAddToCart}
+              onStartHostingCheckout={handleStartHostingCheckout}
               onOpenCart={() => {
                 if (!currentUser) {
                   setIsAuthModalOpen(true);
@@ -1260,6 +1379,7 @@ export default function App() {
             hostingPackages={hostingPackages}
             cartItems={currentUser ? cart : []}
             onAddToCart={handleHostingAddToCart}
+            onStartHostingCheckout={handleStartHostingCheckout}
             onOpenCart={() => {
               if (!currentUser) {
                 setIsAuthModalOpen(true);
@@ -1538,6 +1658,8 @@ export default function App() {
         cartItems={currentUser ? cart : []}
         onRemoveItem={handleRemoveFromCart}
         onUpdateYears={handleUpdateCartYears}
+        onUpdateCartItem={handleUpdateCartItem}
+        userDomains={userDomains.map((d) => d.domain)}
         onStartWizard={() => {
           if (!currentUser) {
             setIsCartOpen(false);

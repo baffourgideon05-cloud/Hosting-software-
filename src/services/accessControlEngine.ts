@@ -54,6 +54,7 @@ export class AccessControlEngine {
       'articles',
       'visitor_analytics',
       'hosting_packages',
+      'hosting_checkout',
       'bulk',
       'about',
       'contact',

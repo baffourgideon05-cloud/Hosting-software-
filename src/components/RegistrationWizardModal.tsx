@@ -47,6 +47,14 @@ import { DEFAULT_PAYMENT_SETTINGS } from '../data/paymentSettings';
 import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
 import { commerceEngine } from '../services/commerceEngine';
+import {
+  DEFAULT_SYSTEM_NAMESERVERS,
+  checkHostingCartItemReadiness,
+  getCustomerDomainInventory,
+  normalizeHostingDomainInput,
+  resolveSystemNameservers,
+  validateHostingDomain,
+} from '../utils/hostingDomainValidation';
 
 export interface RegistrationWizardModalProps {
   cartItems: CartItem[];
@@ -128,21 +136,49 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   // Nameserver choice
   const [nameserverMode, setNameserverMode] = useState<'system_default' | 'custom'>('system_default');
-  const [customNs1, setCustomNs1] = useState('ns1.celoxaghana.online');
-  const [customNs2, setCustomNs2] = useState('ns2.celoxaghana.online');
+  const [customNs1, setCustomNs1] = useState<string>(DEFAULT_SYSTEM_NAMESERVERS[0]);
+  const [customNs2, setCustomNs2] = useState<string>(DEFAULT_SYSTEM_NAMESERVERS[1]);
   const [customNs3, setCustomNs3] = useState('');
   const [customNs4, setCustomNs4] = useState('');
 
   const [orderId] = useState(() => `APX-${Math.floor(100000 + Math.random() * 900000)}`);
 
-  // Extract account domain list for binding
+  const [systemNs, setSystemNs] = useState<string[]>([...DEFAULT_SYSTEM_NAMESERVERS]);
+  const [serverIp, setServerIp] = useState('');
+  const [inlineExternalMode, setInlineExternalMode] = useState<Record<string, boolean>>({});
+  const [inlineDomainText, setInlineDomainText] = useState<Record<string, string>>({});
+
+  React.useEffect(() => {
+    resolveSystemNameservers().then((res) => {
+      if (res.nameservers.length > 0) setSystemNs(res.nameservers);
+      if (res.serverIp) setServerIp(res.serverIp);
+    });
+  }, []);
+
+  const domainInventory = useMemo(
+    () =>
+      getCustomerDomainInventory({
+        userId: currentUser?.id,
+        userEmail: currentUser?.email,
+        orders: commerceEngine.getOrders(),
+      }),
+    [currentUser?.id, currentUser?.email]
+  );
+
+  // Extract strictly VERIFIED account domains + domains currently being bought in cart
   const accountDomains: string[] = useMemo(() => {
+    const verifiedList =
+      domainInventory.verifiedDomains.length > 0
+        ? domainInventory.verifiedDomains.map((d) => d.domain)
+        : userDomains.map((d) => (typeof d === 'string' ? d : d?.domain)).filter(Boolean);
     const raw = [
-      ...userDomains.map((d) => (typeof d === 'string' ? d : d?.domain)).filter(Boolean),
-      ...cartItems.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain).filter(Boolean),
-    ];
+      ...verifiedList,
+      ...items.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain).filter(Boolean),
+    ]
+      .map((d) => normalizeHostingDomainInput(d))
+      .filter((d) => validateHostingDomain(d).valid);
     return Array.from(new Set(raw));
-  }, [userDomains, cartItems]);
+  }, [domainInventory.verifiedDomains, userDomains, items]);
 
   const handleCopyText = (text: string, id: string) => {
     navigator.clipboard?.writeText(text);
@@ -156,10 +192,18 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     );
   };
 
-  const updateItemDomain = (id: string, domain: string) => {
+  const updateItemDomain = (id: string, domain: string, extra?: Partial<CartItem>) => {
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, domain } : item))
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, domain: normalizeHostingDomainInput(domain), ...extra }
+          : item
+      )
     );
+  };
+
+  const updateItemPatch = (id: string, patch: Partial<CartItem>) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   };
 
   const updateHostingBillingCycle = (
@@ -280,6 +324,27 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const userWalletGhs = currentUser?.walletBalanceGhs || 0;
   const hasEnoughWalletBalance = userWalletGhs >= grandTotalGhs;
 
+  const ownedAccountDomainList = useMemo(() => {
+    if (domainInventory.verifiedDomains.length > 0) {
+      return domainInventory.verifiedDomains.map((d) => d.domain);
+    }
+    return userDomains
+      .map((d) => normalizeHostingDomainInput(typeof d === 'string' ? d : d?.domain || ''))
+      .filter((d) => validateHostingDomain(d).valid);
+  }, [domainInventory.verifiedDomains, userDomains]);
+
+  const hostingBlockingIssue = useMemo(() => {
+    for (const it of items) {
+      if (it.itemType === 'hosting') {
+        const res = checkHostingCartItemReadiness(it, items, ownedAccountDomainList);
+        if (!res.ready) {
+          return res.issue || `Hosting plan "${it.packageName}" requires a valid domain before activation.`;
+        }
+      }
+    }
+    return null;
+  }, [items, ownedAccountDomainList]);
+
   // Handle Wallet Payment (Instant 0-second Checkout!)
   const handlePayWithWallet = () => {
     if (!currentUser) {
@@ -327,7 +392,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       const newSubmission: PaymentSubmission = {
         id: `sub-${Date.now()}`,
         orderId: order.id,
-        domains: items.map((i) => i.domain),
+        domains: items.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain),
         amount: grandTotal,
         currency,
         paymentMethod: 'wallet',
@@ -354,10 +419,16 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   // Main payment submission trigger
   const handleProceedToPayment = () => {
+    if (hostingBlockingIssue) {
+      setWalletError(hostingBlockingIssue);
+      return;
+    }
+    setWalletError('');
     if (grandTotal <= 0) {
       const order = commerceEngine.createOrderFromCart({
         items,
         currency,
+        user: currentUser || undefined,
         customerName: `${contactInfo.firstName} ${contactInfo.lastName}`,
         customerEmail: contactInfo.email,
         customerPhone: contactInfo.phone,
@@ -373,7 +444,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       const newSubmission: PaymentSubmission = {
         id: `sub-${Date.now()}`,
         orderId: order.id,
-        domains: items.map((i) => i.domain),
+        domains: items.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain),
         amount: 0,
         currency,
         paymentMethod: 'wallet',
@@ -404,6 +475,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       const order = commerceEngine.createOrderFromCart({
         items,
         currency,
+        user: currentUser || undefined,
         customerName: `${contactInfo.firstName} ${contactInfo.lastName}`,
         customerEmail: contactInfo.email,
         customerPhone: contactInfo.phone,
@@ -416,7 +488,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       const newSubmission: PaymentSubmission = {
         id: `sub-${Date.now()}`,
         orderId: order.id,
-        domains: items.map((i) => i.domain),
+        domains: items.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain),
         amount: grandTotal,
         currency,
         paymentMethod: 'custom_manual',
@@ -450,6 +522,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     const order = commerceEngine.createOrderFromCart({
       items,
       currency,
+      user: currentUser || undefined,
       customerName: `${contactInfo.firstName} ${contactInfo.lastName}`,
       customerEmail: contactInfo.email,
       customerPhone: contactInfo.phone,
@@ -469,7 +542,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     const newSubmission: PaymentSubmission = {
       id: `sub-${Date.now()}`,
       orderId: order.id,
-      domains: items.map((i) => i.domain),
+      domains: items.filter((i) => i.itemType !== 'hosting' && i.domain).map((i) => i.domain),
       amount: verifiedPayment?.paidAmount || verifiedPaidUsd,
       currency,
       paymentMethod: 'paystack',
@@ -583,28 +656,85 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                 </div>
               </div>
 
-              {/* Direct Links to Domain */}
-              <div className="space-y-2 text-left">
+              {/* Registered Domains & DNS Status Links */}
+              <div className="space-y-2.5 text-left">
                 <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
-                  Registered Service Addresses:
+                  Service Domain &amp; DNS Propagation Status:
                 </div>
-                {items.map((item) => (
-                  <div key={item.id} className="p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex items-center justify-between gap-3 shadow-sm">
-                    <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-blue-500 shrink-0" />
-                      <span>https://{item.domain}</span>
+                {items.map((item) => {
+                  const isSkipLater = item.domainBindingMode === 'skip_later';
+                  const isExternal = item.domainBindingMode === 'existing_external';
+                  const isNewReg = item.itemType !== 'hosting' || item.domainBindingMode === 'register_bundle' || item.domainBindingMode === 'transfer';
+                  const nsList = (item.requiredNameservers && item.requiredNameservers.length >= 2)
+                    ? item.requiredNameservers
+                    : systemNs;
+                  return (
+                    <div key={item.id} className="p-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2 shadow-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-2">
+                            <Globe className="w-4 h-4 text-blue-500 shrink-0" />
+                            <span>{isSkipLater ? `${item.packageName} (Pending Domain)` : item.domain}</span>
+                          </div>
+                          <div className="text-[11px] mt-0.5">
+                            {isSkipLater ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-bold">
+                                Pending Domain — Connect a domain anytime from your Client Dashboard
+                              </span>
+                            ) : isExternal ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-bold">
+                                Nameserver Update Required Before Site Goes Live
+                              </span>
+                            ) : isNewReg ? (
+                              <span className="text-cyan-600 dark:text-cyan-400 font-bold">
+                                Domain Registered — DNS Propagation in Progress (5–30 mins)
+                              </span>
+                            ) : (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                Active &amp; Bound via Automated DNS
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {!isExternal && !isSkipLater && item.domain && (
+                          <a
+                            href={`https://${item.domain}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`px-3 py-1.5 font-bold text-xs rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
+                              isNewReg
+                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
+                            }`}
+                          >
+                            <span>{isNewReg ? 'Open Once Propagated' : 'Visit Live URL'}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+
+                      {isExternal && (
+                        <div className="p-2.5 rounded-lg bg-slate-900 text-slate-200 text-[11px] space-y-1.5 font-mono">
+                          <div className="font-sans font-bold text-amber-300">
+                            Point your registrar&apos;s nameservers to activate your website &amp; SSL:
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>{nsList.slice(0, 2).join('  •  ')}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(nsList.slice(0, 2).join('\n'), `receipt-ns-${item.id}`)}
+                              className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-sans font-bold text-[10px] flex items-center gap-1"
+                            >
+                              {copiedItem === `receipt-ns-${item.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              <span>{copiedItem === `receipt-ns-${item.id}` ? 'Copied' : 'Copy NS'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <a
-                      href={`https://${item.domain}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition-all shadow shrink-0"
-                    >
-                      <span>Visit Live URL</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
@@ -694,37 +824,183 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                <div>
-                                  <label className="text-[11px] font-bold text-slate-500 block mb-1">Bind to Domain:</label>
-                                  <select
-                                    value={accountDomains.includes(item.domain) ? item.domain : 'custom'}
-                                    onChange={(e) => {
-                                      if (e.target.value !== 'custom') {
-                                        updateItemDomain(item.id, e.target.value);
-                                      }
-                                    }}
-                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold"
-                                  >
-                                    {accountDomains.map((dom, idx) => (
-                                      <option key={`dom-${dom}-${idx}`} value={dom}>{dom}</option>
-                                    ))}
-                                  </select>
-                                </div>
+                              {(() => {
+                                const readiness = checkHostingCartItemReadiness(item, items, ownedAccountDomainList);
+                                const isShowingExtInput =
+                                  inlineExternalMode[item.id] ??
+                                  (!accountDomains.includes(normalizeHostingDomainInput(item.domain)) || accountDomains.length === 0);
+                                const nsList =
+                                  item.requiredNameservers && item.requiredNameservers.length >= 2
+                                    ? item.requiredNameservers
+                                    : systemNs;
+                                return (
+                                  <div className="space-y-2.5">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                      <div>
+                                        <div className="flex items-center justify-between mb-1 gap-2">
+                                          <label className="text-[11px] font-bold text-slate-500">Bind to Domain:</label>
+                                          <div className="flex items-center gap-2">
+                                            {accountDomains.length > 0 && item.domainBindingMode !== 'skip_later' && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setInlineExternalMode((prev) => ({
+                                                    ...prev,
+                                                    [item.id]: !isShowingExtInput,
+                                                  }))
+                                                }
+                                                className="text-[10px] font-bold text-blue-600 dark:text-cyan-400 hover:underline"
+                                              >
+                                                {isShowingExtInput ? 'Choose Verified' : 'Enter External'}
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                updateItemPatch(item.id, {
+                                                  domainBindingMode:
+                                                    item.domainBindingMode === 'skip_later'
+                                                      ? 'existing_external'
+                                                      : 'skip_later',
+                                                  domain:
+                                                    item.domainBindingMode === 'skip_later'
+                                                      ? inlineDomainText[item.id] || ''
+                                                      : '',
+                                                  nameserverConfirmed: true,
+                                                  requiredNameservers: nsList,
+                                                })
+                                              }
+                                              className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                                            >
+                                              {item.domainBindingMode === 'skip_later'
+                                                ? 'Attach Domain'
+                                                : 'Update NS Later'}
+                                            </button>
+                                          </div>
+                                        </div>
 
-                                <div>
-                                  <label className="text-[11px] font-bold text-slate-500 block mb-1">Billing Term:</label>
-                                  <select
-                                    value={item.billingCycle || 'annually'}
-                                    onChange={(e) => updateHostingBillingCycle(item.id, e.target.value as any)}
-                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"
-                                  >
-                                    <option value="monthly">Monthly Cycle</option>
-                                    <option value="annually">1 Year (Annual)</option>
-                                    <option value="triennially">3 Years (Max Discount)</option>
-                                  </select>
-                                </div>
-                              </div>
+                                        {item.domainBindingMode === 'skip_later' ? (
+                                          <div className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-xs font-bold text-amber-800 dark:text-amber-300">
+                                            Pending Domain — Connect Later from Dashboard
+                                          </div>
+                                        ) : isShowingExtInput ? (
+                                          <div className="flex gap-1.5">
+                                            <input
+                                              type="text"
+                                              value={inlineDomainText[item.id] ?? item.domain ?? ''}
+                                              onChange={(e) => {
+                                                const v = e.target.value;
+                                                setInlineDomainText((prev) => ({ ...prev, [item.id]: v }));
+                                                const norm = normalizeHostingDomainInput(v);
+                                                updateItemDomain(item.id, norm, {
+                                                  domainBindingMode: ownedAccountDomainList.includes(norm)
+                                                    ? 'existing_account'
+                                                    : items.some((other) => other.id !== item.id && other.itemType !== 'hosting' && normalizeHostingDomainInput(other.domain) === norm)
+                                                    ? 'register_bundle'
+                                                    : 'existing_external',
+                                                  requiredNameservers: nsList,
+                                                });
+                                              }}
+                                              placeholder="e.g. mybusiness.com"
+                                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold"
+                                            />
+                                          </div>
+                                        ) : (
+                                          <select
+                                            value={accountDomains.includes(normalizeHostingDomainInput(item.domain)) ? normalizeHostingDomainInput(item.domain) : ''}
+                                            onChange={(e) => {
+                                              const chosen = e.target.value;
+                                              const matchedCartDom = items.some(
+                                                (other) =>
+                                                  other.id !== item.id &&
+                                                  other.itemType !== 'hosting' &&
+                                                  normalizeHostingDomainInput(other.domain) === chosen
+                                              );
+                                              updateItemDomain(item.id, chosen, {
+                                                domainBindingMode: matchedCartDom ? 'register_bundle' : 'existing_account',
+                                                nameserverConfirmed: true,
+                                              });
+                                            }}
+                                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold"
+                                          >
+                                            {accountDomains.map((dom, idx) => (
+                                              <option key={`dom-${dom}-${idx}`} value={dom}>{dom}</option>
+                                            ))}
+                                          </select>
+                                        )}
+                                      </div>
+
+                                      <div>
+                                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Billing Term:</label>
+                                        <select
+                                          value={item.billingCycle || 'annually'}
+                                          onChange={(e) => updateHostingBillingCycle(item.id, e.target.value as any)}
+                                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"
+                                        >
+                                          <option value="monthly">Monthly Cycle</option>
+                                          <option value="annually">1 Year (Annual)</option>
+                                          <option value="triennially">3 Years (Max Discount)</option>
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    {domainInventory.pendingPaymentDomains.length > 0 && (
+                                      <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+                                        Payment Pending domains cannot be selected yet:{' '}
+                                        <span className="font-mono font-bold">
+                                          {domainInventory.pendingPaymentDomains.map((p) => p.domain).join(', ')}
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {readiness.needsNameserverUpdate && validateHostingDomain(item.domain).valid && (
+                                      <div className="p-2.5 rounded-xl bg-slate-900 text-slate-200 border border-slate-700 space-y-1.5 text-[11px]">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-cyan-300">
+                                            External Domain Nameservers ({item.domain}):
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyText(nsList.slice(0, 2).join('\n'), `wiz-ns-${item.id}`)}
+                                            className="text-cyan-300 hover:underline font-bold flex items-center gap-1 text-[10px]"
+                                          >
+                                            {copiedItem === `wiz-ns-${item.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                            <span>{copiedItem === `wiz-ns-${item.id}` ? 'Copied' : 'Copy NS'}</span>
+                                          </button>
+                                        </div>
+                                        <div className="font-mono text-white text-[11px]">
+                                          {nsList.slice(0, 2).join('  •  ')}
+                                          {serverIp ? `  (A Record IP: ${serverIp})` : ''}
+                                        </div>
+                                        <label className="flex items-start gap-2 cursor-pointer text-[11px] text-amber-200 pt-0.5">
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(item.nameserverConfirmed)}
+                                            onChange={(e) =>
+                                              updateItemPatch(item.id, {
+                                                nameserverConfirmed: e.target.checked,
+                                                domainBindingMode: 'existing_external',
+                                                requiredNameservers: nsList,
+                                              })
+                                            }
+                                            className="mt-0.5 rounded text-blue-600"
+                                          />
+                                          <span>
+                                            I confirm I will point my domain&apos;s nameservers above before expecting live web &amp; SSL routing.
+                                          </span>
+                                        </label>
+                                      </div>
+                                    )}
+
+                                    {!readiness.ready && (
+                                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-200 flex items-center gap-2">
+                                        <AlertCircle className="w-4 h-4 shrink-0" />
+                                        <span>{readiness.issue}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           ) : (
                             /* Domain Item */
@@ -891,7 +1167,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                               onChange={() => setNameserverMode('system_default')}
                               className="text-blue-600"
                             />
-                            <span className="font-bold text-slate-800 dark:text-slate-200">Anycast Default (ns1-ns4.celoxaghana.online)</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                              Anycast Default ({systemNs.slice(0, 2).join(', ')})
+                            </span>
                           </label>
                           <label className="flex items-center gap-2 cursor-pointer">
                             <input
@@ -1172,13 +1450,20 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     </div>
                   )}
 
+                  {hostingBlockingIssue && (
+                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{hostingBlockingIssue}</span>
+                    </div>
+                  )}
+
                   {/* 3. PRIMARY ONE-CLICK CHECKOUT ACTION BUTTON */}
                   <div className="pt-2 space-y-2">
                     <button
                       type="button"
                       onClick={handleProceedToPayment}
-                      disabled={items.length === 0 || isWalletPaying || (grandTotal > 0 && paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
-                      className={`w-full py-4 px-6 rounded-2xl text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all shadow-xl hover:scale-[1.01] active:scale-[0.99] ${
+                      disabled={items.length === 0 || Boolean(hostingBlockingIssue) || isWalletPaying || (grandTotal > 0 && paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
+                      className={`w-full py-4 px-6 rounded-2xl text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all shadow-xl hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 ${
                         grandTotal <= 0
                           ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/25'
                           : paymentMethod === 'paystack'

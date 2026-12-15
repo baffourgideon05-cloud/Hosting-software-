@@ -15,20 +15,26 @@ import {
   Zap, 
   Activity, 
   ArrowUpRight, 
-  X 
+  X,
+  Clock,
+  Copy
 } from 'lucide-react';
 import { 
   RegisteredDomain, 
   Currency, 
-  PaystackConfig 
+  PaystackConfig,
+  PaymentSubmission 
 } from '../types';
 import { formatCurrencyAmount } from '../utils/domainSearchEngine';
 import { PaystackCheckoutModal } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
+import { commerceEngine } from '../services/commerceEngine';
+import { DEFAULT_SYSTEM_NAMESERVERS, getCustomerDomainInventory } from '../utils/hostingDomainValidation';
 
 interface DomainManagementHubProps {
   domains: RegisteredDomain[];
   setDomains: React.Dispatch<React.SetStateAction<RegisteredDomain[]>>;
+  paymentSubmissions?: PaymentSubmission[];
   currency?: Currency;
   onNavigateToHosting?: (domainName?: string) => void;
   onOpenSupportTicket?: (domainName?: string) => void;
@@ -37,11 +43,13 @@ interface DomainManagementHubProps {
 export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({ 
   domains, 
   setDomains,
+  paymentSubmissions = [],
   currency = 'GHS',
   onNavigateToHosting,
   onOpenSupportTicket
 }) => {
   const [selectedDomainId, setSelectedDomainId] = useState<string>(domains[0]?.id || '');
+  const [copiedNs, setCopiedNs] = useState<string | null>(null);
   
   // Modals
   const [showRenewModal, setShowRenewModal] = useState(false);
@@ -58,12 +66,26 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
   const [nsMode, setNsMode] = useState<'system_default' | 'custom'>(
     selectedDomain?.nameserverMode || 'system_default'
   );
-  const [ns1, setNs1] = useState(selectedDomain?.customNameservers?.[0] || selectedDomain?.nameservers?.[0] || 'ns1.apexdomain.com');
-  const [ns2, setNs2] = useState(selectedDomain?.customNameservers?.[1] || selectedDomain?.nameservers?.[1] || 'ns2.apexdomain.com');
+  const [ns1, setNs1] = useState(selectedDomain?.customNameservers?.[0] || selectedDomain?.nameservers?.[0] || DEFAULT_SYSTEM_NAMESERVERS[0]);
+  const [ns2, setNs2] = useState(selectedDomain?.customNameservers?.[1] || selectedDomain?.nameservers?.[1] || DEFAULT_SYSTEM_NAMESERVERS[1]);
   const [ns3, setNs3] = useState(selectedDomain?.customNameservers?.[2] || '');
   const [ns4, setNs4] = useState(selectedDomain?.customNameservers?.[3] || '');
 
   const activeUser = systemDatabase.getCurrentUser();
+  const domainInventory = getCustomerDomainInventory({
+    userId: activeUser?.id,
+    userEmail: activeUser?.email,
+    orders: commerceEngine.getOrders(),
+    paymentSubmissions,
+  });
+
+  const handleCopyNs = (ns: string) => {
+    try {
+      navigator.clipboard.writeText(ns);
+      setCopiedNs(ns);
+      setTimeout(() => setCopiedNs(null), 2000);
+    } catch {}
+  };
 
   // Contact Info State
   const [contactName, setContactName] = useState(selectedDomain?.contactInfo?.registrantName || selectedDomain?.customerName || activeUser?.fullName || '');
@@ -76,8 +98,8 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
   const handleSelectDomain = (dom: RegisteredDomain) => {
     setSelectedDomainId(dom.id);
     setNsMode(dom.nameserverMode || 'system_default');
-    setNs1(dom.customNameservers?.[0] || dom.nameservers?.[0] || 'ns1.apexdomain.com');
-    setNs2(dom.customNameservers?.[1] || dom.nameservers?.[1] || 'ns2.apexdomain.com');
+    setNs1(dom.customNameservers?.[0] || dom.nameservers?.[0] || DEFAULT_SYSTEM_NAMESERVERS[0]);
+    setNs2(dom.customNameservers?.[1] || dom.nameservers?.[1] || DEFAULT_SYSTEM_NAMESERVERS[1]);
     setNs3(dom.customNameservers?.[2] || '');
     setNs4(dom.customNameservers?.[3] || '');
     setContactName(dom.contactInfo?.registrantName || dom.customerName || activeUser?.fullName || '');
@@ -125,7 +147,7 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
 
     let targetNameservers: string[] = [];
     if (nsMode === 'system_default') {
-      targetNameservers = ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'];
+      targetNameservers = [...DEFAULT_SYSTEM_NAMESERVERS];
     } else {
       targetNameservers = [ns1.trim(), ns2.trim(), ns3.trim(), ns4.trim()].filter(Boolean);
       if (targetNameservers.length < 2) {
@@ -348,6 +370,43 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
               </p>
             </div>
 
+            {/* SEPARATE READ-ONLY PAYMENT PENDING DOMAINS PANEL */}
+            {domainInventory.pendingPaymentDomains.length > 0 && (
+              <div className="bg-amber-50 dark:bg-amber-950/30 rounded-3xl border border-amber-200 dark:border-amber-800/70 p-4 shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Payment Pending ({domainInventory.pendingPaymentDomains.length})</span>
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-800/90 dark:text-amber-200/80">
+                  These domain orders are not selectable or active until payment verification completes.
+                </p>
+                <div className="space-y-1.5">
+                  {domainInventory.pendingPaymentDomains.map((pd) => (
+                    <div
+                      key={pd.domain}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/70 text-[11px]"
+                    >
+                      <div className="flex items-center gap-1.5 font-mono font-bold text-slate-700 dark:text-slate-300 truncate">
+                        <Lock className="w-3 h-3 text-amber-500 shrink-0" />
+                        <span className="truncate">{pd.domain}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-bold text-[10px] shrink-0 ${
+                          pd.paymentStatus === 'failed'
+                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                            : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {pd.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
           </div>
 
           {/* RIGHT COLUMN: DETAILED DOMAIN MANAGEMENT CONTENT */}
@@ -401,9 +460,14 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-bold uppercase">Domain Status</div>
-                  <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                  <div className="text-[10px] text-slate-400 font-bold uppercase">Domain &amp; AutoSSL Status</div>
+                  <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                    </span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                      {selectedDomain.freeSslStatus === 'pending_dns' ? 'AutoSSL: Pending DNS' : 'Free AutoSSL'}
+                    </span>
                   </div>
                 </div>
 
@@ -543,7 +607,23 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
                     <div>
                       <div className="font-black text-xs">Use System Default Nameservers</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                        Recommended. Automatically managed by our high-speed global Anycast DNS network.
+                        Point to <strong>{DEFAULT_SYSTEM_NAMESERVERS[0]}</strong> and <strong>{DEFAULT_SYSTEM_NAMESERVERS[1]}</strong>.
+                      </div>
+                      <div className="flex items-center gap-2 mt-2 flex-wrap">
+                        {DEFAULT_SYSTEM_NAMESERVERS.map((ns) => (
+                          <button
+                            key={ns}
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              handleCopyNs(ns);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-700 dark:text-slate-200 hover:border-emerald-500"
+                          >
+                            <span>{ns}</span>
+                            {copiedNs === ns ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </label>
@@ -775,10 +855,46 @@ export const DomainManagementHub: React.FC<DomainManagementHubProps> = ({
 
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center text-slate-500">
-          <Globe className="w-12 h-12 mx-auto text-slate-400 mb-3" />
-          <h3 className="font-black text-slate-900 dark:text-white">No Domains Found</h3>
-          <p className="text-xs mt-1">You haven't registered any domains yet.</p>
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center text-slate-500">
+            <Globe className="w-12 h-12 mx-auto text-slate-400 mb-3" />
+            <h3 className="font-black text-slate-900 dark:text-white">No Verified Domains Found</h3>
+            <p className="text-xs mt-1">Only verified, fully paid domains appear here for DNS &amp; hosting attachment.</p>
+          </div>
+
+          {domainInventory.pendingPaymentDomains.length > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 rounded-3xl border border-amber-200 dark:border-amber-800/70 p-6 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-sm font-black text-amber-800 dark:text-amber-300">
+                <Clock className="w-4 h-4" />
+                <span>Payment Pending Domains ({domainInventory.pendingPaymentDomains.length})</span>
+              </div>
+              <p className="text-xs text-amber-800/90 dark:text-amber-200/80">
+                The domains below are awaiting payment verification and cannot be selected or connected to hosting until completed.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {domainInventory.pendingPaymentDomains.map((pd) => (
+                  <div
+                    key={pd.domain}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 text-xs"
+                  >
+                    <div className="flex items-center gap-2 font-mono font-bold text-slate-700 dark:text-slate-300 truncate">
+                      <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="truncate">{pd.domain}</span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-bold text-[10px] shrink-0 ${
+                        pd.paymentStatus === 'failed'
+                          ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                          : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {pd.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

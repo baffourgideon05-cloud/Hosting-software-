@@ -134,7 +134,8 @@ export class ServiceLifecycleEngine {
    * Get specific service by ID or Domain
    */
   public getServiceById(idOrDomain: string) {
-    const found = this.services.find((s) => s.id === idOrDomain || s.domain.toLowerCase() === idOrDomain.toLowerCase());
+    const clean = (idOrDomain || '').toLowerCase();
+    const found = this.services.find((s) => s.id === idOrDomain || (s.domain && s.domain.toLowerCase() === clean));
     return found ? this.enrichService(found) : undefined;
   }
 
@@ -142,13 +143,103 @@ export class ServiceLifecycleEngine {
    * Add a newly provisioned hosting service
    */
   public addService(service: HostingService): void {
-    this.services.push(service);
+    this.services.unshift(service);
     this.persist();
     systemDatabase.logAuditEvent(
       'SERVICE_CREATED',
-      service.domain,
+      service.domain || service.name,
       `New hosting service created: ${service.name} (${service.planName})`
     );
+  }
+
+  /**
+   * Connect / bind a domain to a "Pending Domain" hosting service from Client Dashboard
+   */
+  public connectDomainToService(
+    serviceId: string,
+    domain: string,
+    bindingMode: 'register_bundle' | 'existing_external' | 'existing_account' | 'transfer' = 'existing_external',
+    nameservers: string[] = ['ns1.azevoro.com', 'ns2.azevoro.com']
+  ): { success: boolean; service?: HostingService; message: string } {
+    const idx = this.services.findIndex((s) => s.id === serviceId);
+    if (idx === -1) {
+      return { success: false, message: 'Hosting service not found.' };
+    }
+    const cleanDom = (domain || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/^www\./, '')
+      .split('/')[0];
+
+    if (!cleanDom || !cleanDom.includes('.')) {
+      return { success: false, message: 'Please provide a valid domain name (e.g. mybrand.com).' };
+    }
+
+    const svc = this.services[idx];
+    const isExternal = bindingMode === 'existing_external';
+    const nextNs = nameservers.length >= 2 ? nameservers : ['ns1.azevoro.com', 'ns2.azevoro.com'];
+    const cpanelUser =
+      svc.cpanelUser ||
+      cleanDom.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase() ||
+      `cx${Date.now().toString().slice(-6)}`;
+
+    const updated: HostingService = {
+      ...svc,
+      domain: cleanDom,
+      cpanelUser,
+      cpanelUrl: `https://${cleanDom}:2083`,
+      nameservers: nextNs,
+      domainBindingMode: bindingMode,
+      domainConnectionStatus: isExternal ? 'pending_nameserver' : 'active',
+      freeSslStatus: isExternal ? 'pending_dns' : 'active',
+      status: 'active',
+      timeline: [
+        {
+          id: `evt-dom-${Date.now()}`,
+          title: isExternal
+            ? `Domain ${cleanDom} Attached (Pending Nameserver Update)`
+            : `Domain ${cleanDom} Connected & Free AutoSSL Activated`,
+          description: isExternal
+            ? `Update your registrar nameservers to ${nextNs.slice(0, 2).join(' and ')} to complete DNS & AutoSSL activation.`
+            : `Domain ${cleanDom} bound to ${svc.planName}. Free AutoSSL & cPanel routing active.`,
+          timestamp: new Date().toISOString().replace('T', ' ').substring(0, 16),
+          type: 'dns_changed',
+        },
+        ...(svc.timeline || []),
+      ],
+    };
+
+    this.services[idx] = updated;
+    this.persist();
+
+    systemDatabase.saveProvisionedAccount({
+      id: `task-host-${Date.now()}`,
+      domain: cleanDom,
+      packageName: svc.planName,
+      serverNode: svc.serverNodeName || 'US-EAST-GH1 Cloud Cluster',
+      status: 'completed',
+      progress: 100,
+      username: cpanelUser,
+      cpanelUrl: `https://${cleanDom}:2083`,
+      createdAt: new Date().toISOString(),
+      ipAddress: svc.ipAddress || '102.176.88.10',
+      nameservers: nextNs,
+    } as any);
+
+    systemDatabase.logAuditEvent(
+      'CONNECT_HOSTING_DOMAIN',
+      cleanDom,
+      `Connected domain ${cleanDom} to hosting service ${svc.id} (${bindingMode})`
+    );
+
+    return {
+      success: true,
+      service: updated,
+      message: isExternal
+        ? `${cleanDom} attached! Point nameservers to ${nextNs.slice(0, 2).join(' & ')} to go live.`
+        : `${cleanDom} connected cleanly with Free AutoSSL!`,
+    };
   }
 
   /**
@@ -164,8 +255,8 @@ export class ServiceLifecycleEngine {
     this.persist();
     systemDatabase.logAuditEvent(
       'SERVICE_DETAILS_UPDATED',
-      this.services[idx].domain,
-      `Updated hosting details / cPanel linkage for ${this.services[idx].domain}`
+      this.services[idx].domain || this.services[idx].name,
+      `Updated hosting details / cPanel linkage for ${this.services[idx].domain || this.services[idx].name}`
     );
     return true;
   }

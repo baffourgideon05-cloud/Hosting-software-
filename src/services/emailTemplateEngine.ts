@@ -559,25 +559,65 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
   },
   {
     id: 'ORDER_CONFIRMATION',
-    name: 'Order Confirmation & Receipt of Order',
+    name: 'Order Confirmation & Hosting/Domain Summary',
     category: 'billing',
-    description: 'Sent when a new order is placed in the client checkout cart.',
-    variables: ['customerName', 'orderId', 'itemSummary', 'amount', 'currency', 'orderDate', 'viewOrderUrl'],
-    subjectTemplate: 'Order Confirmed: #{orderId} - {companyName}',
+    description: 'Sent when a new order payment is verified, containing domain, hosting, cPanel login details, and nameserver instructions.',
+    variables: ['customerName', 'orderId', 'itemSummary', 'domain', 'packageName', 'cpanelUrl', 'cpanelUser', 'nameserver1', 'nameserver2', 'sslStatus', 'amount', 'currency', 'date', 'viewOrderUrl'],
+    subjectTemplate: 'Order Confirmed: #{orderId} — Domain, Hosting & Setup Details',
     bodyTemplate: `
       <div style="padding: 24px; background: #ffffff; border-radius: 12px;">
-        <h2 style="color: #1e293b; margin-top: 0; font-size: 20px;">Order Confirmation</h2>
+        <h2 style="color: #1e293b; margin-top: 0; font-size: 20px;">Order Confirmation &amp; Service Details</h2>
         <p style="color: #475569; font-size: 15px; line-height: 1.6;">
-          Hello <strong>{customerName}</strong>, thank you for your order!
+          Hello <strong>{customerName}</strong>, thank you for your verified order! Your purchased services and DNS details are summarized below.
         </p>
-        <div style="margin: 20px 0; padding: 16px; background: #f8fafc; border-left: 4px solid #10b981; border-radius: 6px;">
+        <div style="margin: 20px 0; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
           <p style="margin: 4px 0; font-size: 14px;"><strong>Order ID:</strong> #{orderId}</p>
+          <p style="margin: 4px 0; font-size: 14px;"><strong>Domain:</strong> {domain}</p>
+          <p style="margin: 4px 0; font-size: 14px;"><strong>Hosting Plan:</strong> {packageName}</p>
           <p style="margin: 4px 0; font-size: 14px;"><strong>Items:</strong> {itemSummary}</p>
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Total:</strong> {currency} {amount}</p>
-          <p style="margin: 4px 0; font-size: 14px;"><strong>Date:</strong> {orderDate}</p>
+          <p style="margin: 4px 0; font-size: 14px;"><strong>Total Paid:</strong> {currency} {amount}</p>
+          <p style="margin: 4px 0; font-size: 14px;"><strong>Free AutoSSL:</strong> {sslStatus}</p>
+          <p style="margin: 4px 0; font-size: 14px;"><strong>Date:</strong> {date}</p>
+        </div>
+        <div style="margin: 20px 0; padding: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
+          <p style="margin: 0 0 6px 0; font-size: 14px; font-weight: bold; color: #166534;">Nameserver &amp; Control Panel Setup</p>
+          <p style="margin: 4px 0; font-size: 13px; color: #1e293b;"><strong>Control Panel URL:</strong> <a href="{cpanelUrl}" style="color: #4f46e5;">{cpanelUrl}</a> (Username: <code>{cpanelUser}</code>)</p>
+          <p style="margin: 4px 0; font-size: 13px; color: #1e293b;"><strong>Point your domain to:</strong> <code>{nameserver1}</code> and <code>{nameserver2}</code></p>
         </div>
         <div style="margin-top: 24px;">
-          <a href="{viewOrderUrl}" style="background: #4f46e5; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">View Order in Portal</a>
+          <a href="{viewOrderUrl}" style="background: #4f46e5; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Open Client Dashboard</a>
+        </div>
+      </div>
+    `,
+    enabled: true,
+    lastUpdated: new Date().toISOString(),
+  },
+  {
+    id: 'NAMESERVER_REMINDER_LATER',
+    name: 'Hosting Active — Connect Your Domain & Update Nameservers Later',
+    category: 'hosting',
+    description: 'Sent when customer buys hosting choosing "Update Nameservers Later" / skips domain for now.',
+    variables: ['customerName', 'orderId', 'packageName', 'billingCycle', 'cpanelUrl', 'cpanelUser', 'nameserver1', 'nameserver2', 'portalUrl'],
+    subjectTemplate: 'Hosting Ready ({packageName}) — Connect a Domain & Update Nameservers When Ready',
+    bodyTemplate: `
+      <div style="padding: 24px; background: #ffffff; border-radius: 12px;">
+        <h2 style="color: #0f172a; margin-top: 0; font-size: 20px;">Your Hosting Account is Active (Pending Domain)</h2>
+        <p style="color: #475569; font-size: 15px; line-height: 1.6;">
+          Hello <strong>{customerName}</strong>, your <strong>{packageName}</strong> ({billingCycle}) hosting subscription for Order <strong>#{orderId}</strong> has been created and marked as <strong>Pending Domain</strong>.
+        </p>
+        <div style="margin: 20px 0; padding: 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
+          <p style="margin: 0 0 8px 0; font-size: 14px; font-weight: bold; color: #92400e;">Next Step When You Are Ready:</p>
+          <p style="margin: 4px 0; font-size: 14px; color: #78350f;">1. Log in to your Client Dashboard and click <strong>Connect Domain Now</strong> on your hosting card.</p>
+          <p style="margin: 4px 0; font-size: 14px; color: #78350f;">2. Point your domain nameservers to:</p>
+          <p style="margin: 6px 0; font-family: monospace; font-size: 14px; color: #0f172a;"><strong>{nameserver1}</strong> &bull; <strong>{nameserver2}</strong></p>
+          <p style="margin: 4px 0; font-size: 13px; color: #78350f;">3. Free AutoSSL will automatically install once DNS propagation completes.</p>
+        </div>
+        <div style="margin: 16px 0; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Control Panel URL:</strong> {cpanelUrl}</p>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Temporary Panel User:</strong> {cpanelUser}</p>
+        </div>
+        <div style="margin-top: 24px;">
+          <a href="{portalUrl}" style="background: #4f46e5; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Connect Domain in Dashboard</a>
         </div>
       </div>
     `,
@@ -997,8 +1037,8 @@ class EmailTemplateEngine {
         cpanelUrl: params.variables?.cpanelUrl || 'https://celoxaghana.online:2083',
         serverIp: params.variables?.serverIp || '154.160.10.45',
         nameservers: [
-          params.variables?.nameserver1 || 'ns1.celoxaghana.online',
-          params.variables?.nameserver2 || 'ns2.celoxaghana.online'
+          params.variables?.nameserver1 || 'ns1.azevoro.com',
+          params.variables?.nameserver2 || 'ns2.azevoro.com'
         ]
       };
     }

@@ -45,7 +45,9 @@ import {
   Smartphone,
   Map,
   History,
-  TrendingUp
+  TrendingUp,
+  Copy,
+  Link2
 } from 'lucide-react';
 import { 
   RegisteredDomain, 
@@ -54,12 +56,14 @@ import {
   ServiceType,
   SupportTicket, 
   HostingService,
-  WalletTransaction
+  WalletTransaction,
+  PaymentSubmission
 } from '../types';
 import { systemDatabase } from '../services/systemDatabase';
 import { serviceLifecycleEngine } from '../services/serviceLifecycleEngine';
 import { commerceEngine } from '../services/commerceEngine';
 import { CURRENCY_RATES } from '../utils/domainSearchEngine';
+import { DEFAULT_SYSTEM_NAMESERVERS, getCustomerDomainInventory } from '../utils/hostingDomainValidation';
 import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
 import { CustomerSupportDesk } from './support/CustomerSupportDesk';
 import { MyProductsAndServicesView } from './MyProductsAndServicesView';
@@ -71,9 +75,11 @@ import { SmartDropdown } from './SmartDropdown';
 import { SecurityCenter } from './SecurityCenter';
 import { CustomerSecurityCenter } from './CustomerSecurityCenter';
 import { ClientNotificationVault } from './ClientNotificationVault';
+import { ConnectHostingDomainModal } from './ConnectHostingDomainModal';
 
 interface ClientDashboardProps {
   registeredDomains: RegisteredDomain[];
+  paymentSubmissions?: PaymentSubmission[];
   onOpenDomainHub: (domainName?: string) => void;
   onNavigateToHostingStore?: (categorySlug?: string) => void;
   onNavigateView?: (view: string) => void;
@@ -95,6 +101,7 @@ interface ContactItem {
 
 export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   registeredDomains,
+  paymentSubmissions = [],
   onOpenDomainHub,
   onNavigateToHostingStore,
   onNavigateView,
@@ -142,6 +149,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     initialTab === 'services' || initialTab === 'invoices' || initialTab === 'transfers' || initialTab === 'security' ? initialTab : 'dashboard'
   );
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [connectDomainTarget, setConnectDomainTarget] = useState<HostingService | null>(null);
+  const [copiedNs, setCopiedNs] = useState<string | null>(null);
   const [launchingSsoKey, setLaunchingSsoKey] = useState<string | null>(null);
   const [ssoLaunchBanner, setSsoLaunchBanner] = useState<{
     type: 'success' | 'error';
@@ -153,6 +162,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [activeMenuDropdown, setActiveMenuDropdown] = useState<string | null>(null);
   const [showOverdueAlert, setShowOverdueAlert] = useState(true);
   const [domainSearchInput, setDomainSearchInput] = useState('');
+
+  const handleCopyNs = (ns: string) => {
+    try {
+      navigator.clipboard.writeText(ns);
+      setCopiedNs(ns);
+      setTimeout(() => setCopiedNs(null), 2000);
+    } catch {}
+  };
 
   const mapCommerceInvoices = (): Invoice[] => {
     const em = user.email.toLowerCase().trim();
@@ -367,8 +384,29 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   }, [user.email]);
 
   const activeServices = hostingServices.filter(s => s.status === 'active');
+  const pendingDomainServices = hostingServices.filter(
+    s => s.status === 'active' && (s.domainConnectionStatus === 'pending_domain' || !(s.domain && s.domain.trim()))
+  );
   const expiringSoonServices = hostingServices.filter(s => s.isExpiringSoon && s.status === 'active');
   const suspendedServices = hostingServices.filter(s => s.status === 'suspended');
+
+  const domainInventory = getCustomerDomainInventory({
+    userId: user.id,
+    userEmail: user.email,
+    orders: commerceEngine.getOrders(),
+    paymentSubmissions,
+  });
+
+  const pendingHostingOrders = commerceEngine
+    .getOrders()
+    .filter((ord) => {
+      const matches =
+        (user.id !== 'guest' && ord.customerId === user.id) ||
+        (user.email && ord.customerEmail?.toLowerCase().trim() === user.email.toLowerCase().trim());
+      if (!matches) return false;
+      const isPaid = ord.status === 'PAID' || ord.status === 'COMPLETED' || ord.paymentStatus === 'SUCCESS';
+      return !isPaid && ord.status !== 'CANCELLED' && ord.status !== 'REFUNDED' && ord.items.some((i) => i.type === 'hosting');
+    });
 
   // Announcements / News
   const newsItems = [
@@ -965,6 +1003,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           <MyProductsAndServicesView
             hostingServices={hostingServices}
             currency={currency}
+            paymentSubmissions={paymentSubmissions}
             onNavigateHome={() => onNavigateView ? onNavigateView('search') : null}
             onNavigateDashboard={() => setActiveSubView('dashboard')}
             onPlaceNewOrder={() => {
@@ -975,6 +1014,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               setAddonType('all');
               setIsAddonModalOpen(true);
             }}
+            onNavigateToDomainSearch={() => onNavigateView && onNavigateView('search')}
           />
         ) : activeSubView === 'invoices' ? (
           <MyInvoicesView
@@ -1050,6 +1090,32 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl shadow transition-all shrink-0 self-end sm:self-auto"
                 >
                   Renew Now
+                </button>
+              </div>
+            )}
+
+            {/* Pending Domain Hosting Notice (Option C) */}
+            {pendingDomainServices.length > 0 && (
+              <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-4 text-indigo-950 dark:text-indigo-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs sm:text-sm shadow-sm animate-in fade-in">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0">
+                    <Link2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-sm text-indigo-950 dark:text-white">
+                      Hosting Ready — Connect a Domain ({pendingDomainServices.length})
+                    </div>
+                    <p className="text-xs text-indigo-800/90 dark:text-indigo-200/90 mt-0.5">
+                      {pendingDomainServices[0].name} is active and awaiting a domain. Attach a verified domain or point nameservers to {DEFAULT_SYSTEM_NAMESERVERS.join(' and ')} to launch your website.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConnectDomainTarget(pendingDomainServices[0])}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow transition-all shrink-0 whitespace-nowrap"
+                >
+                  Connect Domain Now
                 </button>
               </div>
             )}
@@ -1388,54 +1454,119 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               ) : (
                 /* Active services list */
                 <div className="space-y-3">
-                  {hostingServices.map(service => (
+                  {hostingServices.map(service => {
+                    const isPendingDom = service.domainConnectionStatus === 'pending_domain' || !(service.domain && service.domain.trim());
+                    const nsList = service.nameservers?.length >= 2 ? service.nameservers : [...DEFAULT_SYSTEM_NAMESERVERS];
+                    return (
                     <div 
                       key={service.id}
                       className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                            {service.status}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            service.status === 'active'
+                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                          }`}>
+                            {service.status === 'pending' ? 'Pending Payment' : service.status}
+                          </span>
+                          {isPendingDom && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-amber-500/20 text-amber-800 dark:text-amber-300">
+                              Pending Domain
+                            </span>
+                          )}
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            service.freeSslStatus === 'active'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}>
+                            {service.freeSslStatus === 'active'
+                              ? 'Free AutoSSL: Active'
+                              : service.freeSslStatus === 'pending_dns'
+                              ? 'Free AutoSSL: Pending DNS'
+                              : 'AutoSSL: Awaiting Domain'}
                           </span>
                           <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
                             {service.name}
                           </h4>
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3">
-                          <span>Domain: <strong>{service.domain}</strong></span>
-                          <span>IP: <code>{service.ipAddress}</code></span>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3 flex-wrap">
+                          <span>
+                            Domain:{' '}
+                            <strong className="font-mono text-slate-800 dark:text-slate-200">
+                              {isPendingDom ? 'Pending Domain (Connect later)' : service.domain}
+                            </strong>
+                          </span>
+                          {service.ipAddress && <span>IP: <code>{service.ipAddress}</code></span>}
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-semibold">Nameservers:</span>
+                          {nsList.slice(0, 2).map((ns) => (
+                            <button
+                              key={`${service.id}-${ns}`}
+                              type="button"
+                              onClick={() => handleCopyNs(ns)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-700 dark:text-slate-200 hover:border-blue-500"
+                              title={`Copy ${ns}`}
+                            >
+                              <span>{ns}</span>
+                              {copiedNs === ns ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                            </button>
+                          ))}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleLaunchRealPanel(service, 'cpaneld')}
-                          disabled={launchingSsoKey === `${service.id}-cpaneld`}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1.5"
-                        >
-                          {launchingSsoKey === `${service.id}-cpaneld` ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          )}
-                          <span>cPanel Login</span>
-                        </button>
-                        <button
-                          onClick={() => handleLaunchRealPanel(service, 'webmaild')}
-                          disabled={launchingSsoKey === `${service.id}-webmaild`}
-                          className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5"
-                        >
-                          {launchingSsoKey === `${service.id}-webmaild` ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Mail className="w-3.5 h-3.5" />
-                          )}
-                          <span>Webmail</span>
-                        </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {service.status === 'active' && isPendingDom ? (
+                          <button
+                            type="button"
+                            onClick={() => setConnectDomainTarget(service)}
+                            className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>Connect Domain Now</span>
+                          </button>
+                        ) : service.status === 'active' ? (
+                          <>
+                            <button
+                              onClick={() => handleLaunchRealPanel(service, 'cpaneld')}
+                              disabled={launchingSsoKey === `${service.id}-cpaneld`}
+                              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              {launchingSsoKey === `${service.id}-cpaneld` ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              )}
+                              <span>cPanel Login</span>
+                            </button>
+                            <button
+                              onClick={() => handleLaunchRealPanel(service, 'webmaild')}
+                              disabled={launchingSsoKey === `${service.id}-webmaild`}
+                              className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              {launchingSsoKey === `${service.id}-webmaild` ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Mail className="w-3.5 h-3.5" />
+                              )}
+                              <span>Webmail</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSubView('invoices')}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-lg whitespace-nowrap"
+                          >
+                            Complete Payment
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
 
                   {ssoLaunchBanner && (
                     <div
@@ -1476,6 +1607,126 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+            </div>
+
+            {/* Verified Domains vs Read-Only Payment Pending Card */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-cyan-500" />
+                    <span>My Domains &amp; Verification Status</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Only verified, paid domains can be connected to hosting or managed in your portfolio.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenDomainHub()}
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                >
+                  Open Domain Manager
+                </button>
+              </div>
+
+              {domainInventory.verifiedDomains.length === 0 ? (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  No verified active domains in your account yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {domainInventory.verifiedDomains.slice(0, 5).map((dom) => (
+                    <div
+                      key={dom.id}
+                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
+                            {dom.domain}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                            Active
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            dom.nameserverStatus === 'active'
+                              ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                          }`}>
+                            {dom.nameserverStatus === 'active' ? 'NS Verified' : 'Pending Nameserver Update'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                            {dom.freeSslStatus === 'active' ? 'Free AutoSSL Active' : 'AutoSSL Pending DNS'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          Nameservers: {dom.nameservers.slice(0, 2).join(', ')} • Expires {dom.expiryDate}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenDomainHub(dom.domain)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                      >
+                        Manage DNS
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(domainInventory.pendingPaymentDomains.length > 0 || pendingHostingOrders.length > 0) && (
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                      <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <span>Payment Pending (Not Active / Not Selectable Until Verified)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubView('invoices')}
+                      className="text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:underline whitespace-nowrap"
+                    >
+                      View Invoices
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {domainInventory.pendingPaymentDomains.map((pd) => (
+                      <div
+                        key={pd.domain}
+                        className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900 text-xs"
+                      >
+                        <div className="flex items-center gap-2 font-mono font-bold text-slate-700 dark:text-slate-300">
+                          <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span>{pd.domain}</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                          pd.paymentStatus === 'failed'
+                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                            : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                        }`}>
+                          {pd.status}
+                        </span>
+                      </div>
+                    ))}
+                    {pendingHostingOrders.map((ord) => (
+                      <div
+                        key={ord.id}
+                        className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900 text-xs"
+                      >
+                        <div className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300">
+                          <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span>Hosting Order #{ord.orderNumber}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                          Pending Payment
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -2582,6 +2833,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         onTransferSuccess={() => {
           setActiveSubView('transfers');
         }}
+      />
+
+      {/* CONNECT DOMAIN TO PENDING HOSTING MODAL */}
+      <ConnectHostingDomainModal
+        isOpen={Boolean(connectDomainTarget)}
+        service={connectDomainTarget}
+        paymentSubmissions={paymentSubmissions}
+        onClose={() => setConnectDomainTarget(null)}
+        onConnected={(updatedSvc, msg) => {
+          showToastBanner('success', `${updatedSvc.domain}: ${msg}`);
+        }}
+        onBuyNewDomain={() => onNavigateView && onNavigateView('search')}
       />
 
     </div>

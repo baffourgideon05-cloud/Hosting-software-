@@ -2,6 +2,8 @@ import { CartItem, Currency, RegisteredDomain, HostingService, DomainOwnershipRe
 import { systemDatabase, SystemUser } from './systemDatabase';
 import { notificationEngine } from './notificationEngine';
 import { searsifyHostingEngine } from './searsifyHostingEngine';
+import { serviceLifecycleEngine } from './serviceLifecycleEngine';
+import { validateHostingDomain, DEFAULT_SYSTEM_NAMESERVERS } from '../utils/hostingDomainValidation';
 
 export type PaymentStatus = 
   | 'INITIATED' 
@@ -38,6 +40,9 @@ export interface CommerceOrderItem {
   planId?: string;
   diskLimitMb?: number;
   bandwidthLimitGb?: number;
+  domainBindingMode?: 'register_bundle' | 'existing_external' | 'existing_account' | 'transfer' | 'skip_later';
+  requiredNameservers?: string[];
+  autoRenew?: boolean;
 }
 
 export interface CommerceOrder {
@@ -215,6 +220,9 @@ class CommerceEngine {
         planId: it.planId,
         diskLimitMb: it.diskLimitMb,
         bandwidthLimitGb: it.bandwidthLimitGb,
+        domainBindingMode: it.domainBindingMode,
+        requiredNameservers: it.requiredNameservers,
+        autoRenew: it.autoRenew,
       })) : [],
       subtotal: Number(subtotal) || 0,
       tax: Number(tax) || 0,
@@ -442,7 +450,10 @@ class CommerceEngine {
       totalPrice: c.itemType === 'hosting' ? c.registrationPrice : c.registrationPrice * (c.years || 1),
       planId: c.planId,
       diskLimitMb: c.diskLimitMb,
-      bandwidthLimitGb: c.bandwidthLimitGb
+      bandwidthLimitGb: c.bandwidthLimitGb,
+      domainBindingMode: c.domainBindingMode,
+      requiredNameservers: c.requiredNameservers,
+      autoRenew: c.autoRenew !== false,
     }));
 
     const subtotal = orderItems.reduce((acc, item) => acc + item.totalPrice, 0);
@@ -524,6 +535,384 @@ class CommerceEngine {
     };
   }
 
+  private getMonthsFromBillingCycle(cycle?: string): number {
+    const c = (cycle || '').toLowerCase();
+    if (c.includes('36') || c.includes('triennial')) return 36;
+    if (c.includes('24') || c.includes('biennial')) return 24;
+    if (c.includes('12') || c.includes('annual')) return 12;
+    if (c.includes('semi') || c.includes('6')) return 6;
+    if (c.includes('quarter') || c.includes('3')) return 3;
+    if (c.includes('month') || c === '1') return 1;
+    return 12;
+  }
+
+  private toHostingServiceCycle(cycle?: string): 'monthly' | 'annually' | 'triennially' {
+    const c = (cycle || '').toLowerCase();
+    if (c.includes('month') || c === '1') return 'monthly';
+    if (c.includes('36') || c.includes('triennial')) return 'triennially';
+    return 'annually';
+  }
+
+  private provisionVerifiedOrderItems(
+    order: CommerceOrder,
+    now: string,
+    paymentChannel: string,
+    actualPaidAmount: number
+  ): void {
+    const defaultSettingsNs = systemDatabase
+      .getSettings()
+      ?.hostingProvisioning?.defaultNameservers?.filter(Boolean);
+    const systemNs =
+      defaultSettingsNs && defaultSettingsNs.length >= 2
+        ? defaultSettingsNs
+        : [...DEFAULT_SYSTEM_NAMESERVERS];
+
+    let primaryDomainForSummary = '';
+    let primaryPlanForSummary = '';
+    let primaryCpanelUser = '';
+    let primaryCpanelUrl = '';
+    let primaryNs = systemNs;
+    let primarySslStatus = 'AutoSSL Active';
+
+    for (const item of order.items) {
+      const itemNs =
+        item.requiredNameservers && item.requiredNameservers.length >= 2
+          ? item.requiredNameservers
+          : systemNs;
+      primaryNs = itemNs;
+
+      if (item.type === 'hosting') {
+        const isSkipLater = item.domainBindingMode === 'skip_later' || !item.domain?.trim();
+        const isExternal = !isSkipLater && item.domainBindingMode === 'existing_external';
+        const cleanDom = isSkipLater ? '' : item.domain!.trim().toLowerCase();
+        const months = this.getMonthsFromBillingCycle(item.billingCycle);
+        const startDate = now.slice(0, 10);
+        const expDateObj = new Date();
+        expDateObj.setMonth(expDateObj.getMonth() + months);
+        const expiryDate = expDateObj.toISOString().slice(0, 10);
+
+        const cpanelUser = isSkipLater
+          ? `cx${order.orderNumber.replace(/[^0-9]/g, '').slice(-6) || Date.now().toString().slice(-6)}`
+          : cleanDom.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase() || `cx${Date.now().toString().slice(-6)}`;
+        const cpanelPass = `Cx!${Math.random().toString(36).slice(2, 8)}9#`;
+        const cpanelUrl = isSkipLater ? 'https://server.azevoro.com:2083' : `https://${cleanDom}:2083`;
+        const serverIp = '102.176.88.10';
+
+        primaryPlanForSummary = primaryPlanForSummary || item.name;
+        primaryCpanelUser = primaryCpanelUser || cpanelUser;
+        primaryCpanelUrl = primaryCpanelUrl || cpanelUrl;
+        if (cleanDom) primaryDomainForSummary = primaryDomainForSummary || cleanDom;
+        primarySslStatus = isSkipLater
+          ? 'Pending Domain Connection'
+          : isExternal
+          ? 'Pending DNS Propagation'
+          : 'Free AutoSSL Active';
+
+        const svcId = `hs-${order.orderNumber || order.id}-${item.id}`;
+        const alreadyExists = serviceLifecycleEngine.getServices().some((s) => s.id === svcId);
+
+        if (!alreadyExists) {
+          const newService: HostingService = {
+            id: svcId,
+            name: item.name,
+            domain: cleanDom,
+            planName: item.name,
+            planId: item.planId,
+            orderId: order.orderNumber || order.id,
+            diskUsageMb: 120,
+            diskLimitMb: item.diskLimitMb ?? 10240,
+            bandwidthUsageGb: 1,
+            bandwidthLimitGb: item.bandwidthLimitGb ?? 100,
+            ipAddress: serverIp,
+            phpVersion: '8.2',
+            cpanelUser,
+            cpanelUrl,
+            controlPanelType: 'cpanel',
+            serverNodeName: 'US-EAST-GH1 Cloud Cluster',
+            nameservers: itemNs,
+            price: item.totalPrice,
+            billingCycle: this.toHostingServiceCycle(item.billingCycle),
+            startDate,
+            expiryDate,
+            autoRenew: item.autoRenew !== false,
+            status: 'active',
+            domainConnectionStatus: isSkipLater
+              ? 'pending_domain'
+              : isExternal
+              ? 'pending_nameserver'
+              : 'active',
+            freeSslStatus: isSkipLater || isExternal ? 'pending_dns' : 'active',
+            domainBindingMode: item.domainBindingMode,
+            customerEmail: order.customerEmail,
+            customerName: order.customerName,
+            timeline: [
+              {
+                id: `evt-init-${Date.now()}`,
+                title: isSkipLater
+                  ? 'Hosting Created (Pending Domain)'
+                  : isExternal
+                  ? 'Hosting Created (Pending Nameserver Update)'
+                  : 'Hosting & Free AutoSSL Activated',
+                description: isSkipLater
+                  ? 'Customer opted to connect a domain and update nameservers later from the dashboard.'
+                  : `Provisioned ${item.name} for ${cleanDom} with nameservers ${itemNs.slice(0, 2).join(', ')}.`,
+                timestamp: now.replace('T', ' ').slice(0, 16),
+                type: 'provisioned',
+              },
+            ],
+          };
+          serviceLifecycleEngine.addService(newService);
+        }
+
+        if (!isSkipLater && cleanDom) {
+          try {
+            searsifyHostingEngine.enqueueProvisioningJob({
+              orderId: order.orderNumber || order.id,
+              invoiceId: order.invoiceId,
+              customerId: order.customerId,
+              customerName: order.customerName,
+              customerEmail: order.customerEmail,
+              domain: cleanDom,
+              packageName: item.name,
+              packageId: item.planId || 'pkg-starter',
+            });
+          } catch (searsifyErr) {
+            console.error('[CommerceEngine] Searsify hosting enqueue error:', searsifyErr);
+          }
+
+          systemDatabase.saveProvisionedAccount({
+            id: `task-host-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            domain: cleanDom,
+            packageName: item.name,
+            serverNode: 'WHM-01 Ghana West Cloud',
+            status: 'completed' as const,
+            progress: 100,
+            username: cpanelUser,
+            cpanelUrl,
+            createdAt: now,
+            ipAddress: serverIp,
+            nameservers: itemNs,
+          } as any);
+        }
+
+        import('./emailTemplateEngine').then(({ emailTemplateEngine }) => {
+          if (isSkipLater) {
+            emailTemplateEngine.dispatchEmail({
+              templateId: 'NAMESERVER_REMINDER_LATER',
+              recipientEmail: order.customerEmail,
+              recipientName: order.customerName,
+              relatedOrderId: order.orderNumber || order.id,
+              relatedServiceId: svcId,
+              variables: {
+                customerName: order.customerName,
+                orderId: order.orderNumber || order.id,
+                packageName: item.name,
+                billingCycle: item.billingCycle || 'Annual',
+                cpanelUrl,
+                cpanelUser,
+                nameserver1: itemNs[0] || 'ns1.azevoro.com',
+                nameserver2: itemNs[1] || 'ns2.azevoro.com',
+                portalUrl: '#client_portal',
+                userId: order.customerId,
+              },
+            });
+          } else {
+            emailTemplateEngine.dispatchEmail({
+              templateId: 'HOSTING_ACCOUNT_CREATED',
+              recipientEmail: order.customerEmail,
+              recipientName: order.customerName,
+              relatedOrderId: order.orderNumber || order.id,
+              relatedServiceId: svcId,
+              variables: {
+                customerName: order.customerName,
+                domain: cleanDom,
+                packageName: item.name,
+                cpanelUser,
+                cpanelPassword: cpanelPass,
+                cpanelUrl,
+                serverIp,
+                serverHostname: 'server.azevoro.com',
+                nameserver1: itemNs[0] || 'ns1.azevoro.com',
+                nameserver2: itemNs[1] || 'ns2.azevoro.com',
+                phpVersion: '8.2',
+                userId: order.customerId,
+              },
+            });
+          }
+        }).catch(() => {});
+
+        if (isSkipLater) {
+          notificationEngine.dispatchEvent({
+            userId: order.customerId,
+            recipientEmail: order.customerEmail,
+            recipientName: order.customerName,
+            category: 'hosting',
+            title: `Pending Domain: ${item.name}`,
+            message: `Your hosting plan is active! Connect a domain from your dashboard and update nameservers to ${itemNs.slice(0, 2).join(', ')}.`,
+            template: 'SERVICES_ACTIVATED',
+            emailSubject: `Action When Ready: Connect Domain to ${item.name}`,
+            actionUrl: 'client_portal',
+            actionLabel: 'Connect Domain Now',
+          });
+        } else if (isExternal) {
+          notificationEngine.dispatchEvent({
+            userId: order.customerId,
+            recipientEmail: order.customerEmail,
+            recipientName: order.customerName,
+            category: 'hosting',
+            title: `Nameservers Required for ${cleanDom}`,
+            message: `Point ${cleanDom} to ${itemNs.slice(0, 2).join(', ')} at your domain registrar so your hosting & Free AutoSSL activate cleanly.`,
+            template: 'SERVICES_ACTIVATED',
+            emailSubject: `Action Required: Update Nameservers for ${cleanDom}`,
+            actionUrl: 'services',
+            actionLabel: 'View DNS Setup',
+          });
+        }
+      } else if ((item.type === 'domain' || (!item.type && item.domain)) && item.domain) {
+        const domainName = item.domain.toLowerCase().trim();
+        primaryDomainForSummary = primaryDomainForSummary || domainName;
+        const years = item.durationYears || 1;
+        const regDate = now.slice(0, 10);
+        const expDateObj = new Date();
+        expDateObj.setFullYear(expDateObj.getFullYear() + years);
+        const expDate = expDateObj.toISOString().slice(0, 10);
+
+        const isSysNs = itemNs.some((n) => systemNs.map((s) => s.toLowerCase()).includes(n.toLowerCase()));
+        const authCode = `EPP-${domainName.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-${Math.floor(100000 + Math.random() * 900000)}`;
+
+        const ownershipRecord: DomainOwnershipRecord = {
+          id: `own-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          domain: domainName,
+          ownerUserId: order.customerId,
+          ownerEmail: order.customerEmail,
+          ownerName: order.customerName,
+          status: 'active',
+          registeredDate: regDate,
+          expiryDate: expDate,
+          autoRenew: item.autoRenew !== false,
+          locked: true,
+          whoisPrivacy: true,
+          authCode,
+          nameservers: itemNs,
+          registrarName: 'Celoxa Technology Group Ltd / ApexDomain (IANA ID 9942)',
+          orderId: order.id,
+          paymentVerified: true,
+          nameserverStatus: isSysNs ? 'active' : 'pending_update',
+          freeSslStatus: isSysNs ? 'active' : 'pending_dns',
+          dnsRecords: [
+            { id: `dns-a-${Date.now()}`, type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
+            { id: `dns-c-${Date.now()}`, type: 'CNAME', name: 'www', value: domainName, ttl: 3600 },
+            { id: `dns-mx-${Date.now()}`, type: 'MX', name: '@', value: `mail.${domainName}`, ttl: 3600, priority: 10 },
+            { id: `dns-txt-${Date.now()}`, type: 'TXT', name: '@', value: 'v=spf1 include:_spf.azevoro.com ~all', ttl: 3600 },
+          ],
+        };
+        systemDatabase.saveDomainOwnership(ownershipRecord);
+
+        systemDatabase.recordVerifiedDomainPurchase({
+          id: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          domain: domainName,
+          orderId: order.id,
+          paymentId: order.paymentReference || order.id,
+          customerEmail: order.customerEmail,
+          customerName: order.customerName,
+          amountPaid: item.totalPrice,
+          currency: order.currency,
+          paymentMethod: paymentChannel,
+          paymentReference: order.paymentReference || order.id,
+          purchasedAt: now,
+          registrationYears: years,
+          expiryDate: expDate,
+          status: 'active',
+          receiptNumber: `REC-${order.orderNumber?.replace('ORD-', '') || Date.now().toString().slice(-6)}`,
+          nameservers: itemNs,
+        });
+
+        if (typeof fetch !== 'undefined') {
+          fetch('/api/domains/brand-register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              domain: domainName,
+              ownerEmail: order.customerEmail,
+              ownerName: order.customerName,
+              authCode,
+              nameservers: ownershipRecord.nameservers,
+              dnsRecords: ownershipRecord.dnsRecords,
+            }),
+          }).catch(() => {});
+        }
+
+        import('./emailTemplateEngine').then(({ emailTemplateEngine }) => {
+          emailTemplateEngine.dispatchEmail({
+            templateId: 'DOMAIN_REGISTERED',
+            recipientEmail: order.customerEmail,
+            recipientName: order.customerName,
+            relatedOrderId: order.orderNumber || order.id,
+            variables: {
+              customerName: order.customerName,
+              domain: domainName,
+              years: String(years),
+              registeredDate: regDate,
+              expiryDate: expDate,
+              registrarName: ownershipRecord.registrarName || 'Celoxa Registry',
+              nameservers: itemNs.slice(0, 2).join(', '),
+              manageDnsUrl: '#management',
+              userId: order.customerId,
+            },
+          });
+        }).catch(() => {});
+      }
+    }
+
+    // Dispatch consolidated ORDER_CONFIRMATION email with domain, hosting, cPanel, and nameservers
+    import('./emailTemplateEngine').then(({ emailTemplateEngine }) => {
+      emailTemplateEngine.dispatchEmail({
+        templateId: 'PAYMENT_RECEIVED',
+        recipientEmail: order.customerEmail,
+        recipientName: order.customerName,
+        relatedOrderId: order.orderNumber || order.id,
+        variables: {
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          invoiceNumber: order.invoiceId,
+          orderId: order.orderNumber || order.id,
+          amount: actualPaidAmount.toFixed(2),
+          currency: order.currency === 'GHS' ? 'GH₵' : '$',
+          paymentMethod: paymentChannel,
+          paystackReference: order.paymentReference || order.orderNumber,
+          transactionRef: order.paymentReference || order.orderNumber,
+          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+          viewInvoiceUrl: '#billing',
+          userId: order.customerId,
+        },
+      });
+      emailTemplateEngine.dispatchEmail({
+        templateId: 'ORDER_CONFIRMATION',
+        recipientEmail: order.customerEmail,
+        recipientName: order.customerName,
+        relatedOrderId: order.orderNumber || order.id,
+        variables: {
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          orderId: order.orderNumber || order.id,
+          itemSummary: order.items.map((i) => i.name || i.domain).join(', '),
+          domain: primaryDomainForSummary || 'Pending Domain Connection',
+          packageName: primaryPlanForSummary || 'Domain Registration',
+          cpanelUrl: primaryCpanelUrl || 'https://server.azevoro.com:2083',
+          cpanelUser: primaryCpanelUser || 'Pending Domain',
+          nameserver1: primaryNs[0] || 'ns1.azevoro.com',
+          nameserver2: primaryNs[1] || 'ns2.azevoro.com',
+          sslStatus: primarySslStatus,
+          amount: actualPaidAmount.toFixed(2),
+          currency: order.currency === 'GHS' ? 'GH₵' : '$',
+          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+          viewOrderUrl: '#client_portal',
+          userId: order.customerId,
+        },
+      });
+    }).catch((e) => console.warn('[CommerceEngine] Email dispatch deferred:', e));
+  }
+
   // --- Complete Payment & Auto-Provisioning Pipeline ---
   public markOrderPaidAndProvision(
     arg1: string | { orderId: string; paymentReference: string; paymentChannel?: string; paidAmount?: number },
@@ -599,91 +988,9 @@ class CommerceEngine {
     };
     this.transactions.unshift(tx);
 
-    // 4. Trigger Automatic Provisioning for Services
+    // 4. Trigger Automatic Provisioning ONLY after verified payment
     try {
-      for (const item of order.items) {
-        if (item.type === 'hosting' && item.domain) {
-          // Provision Hosting via Searsify Multi-Server Automation Engine
-          try {
-            searsifyHostingEngine.enqueueProvisioningJob({
-              orderId: order.orderNumber || order.id,
-              invoiceId: order.invoiceId,
-              customerId: order.customerId,
-              customerName: order.customerName,
-              customerEmail: order.customerEmail,
-              domain: item.domain,
-              packageName: item.name,
-              packageId: item.planId || 'pkg-starter',
-            });
-          } catch (searsifyErr) {
-            console.error('[CommerceEngine] Searsify hosting enqueue error:', searsifyErr);
-          }
-
-          const task = {
-            id: `task-host-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            domain: item.domain,
-            packageName: item.name,
-            serverNode: 'WHM-01 Ghana West Cloud',
-            status: 'completed' as const,
-            progress: 100,
-            username: item.domain.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase(),
-            cpanelUrl: `https://${item.domain}:2083`,
-            createdAt: now,
-            ipAddress: '102.176.88.10'
-          };
-          systemDatabase.saveProvisionedAccount(task as any);
-        } else if (item.type === 'domain' || (item.domain && !item.type)) {
-          // Provision Domain Ownership
-          const domainName = item.domain.toLowerCase().trim();
-          const years = item.durationYears || 1;
-          const regDate = now.slice(0, 10);
-          const expDateObj = new Date();
-          expDateObj.setFullYear(expDateObj.getFullYear() + years);
-          const expDate = expDateObj.toISOString().slice(0, 10);
-
-          const ownershipRecord: DomainOwnershipRecord = {
-            id: `own-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            domain: domainName,
-            ownerUserId: order.customerId,
-            ownerEmail: order.customerEmail,
-            ownerName: order.customerName,
-            status: 'active',
-            registeredDate: regDate,
-            expiryDate: expDate,
-            autoRenew: true,
-            locked: true,
-            whoisPrivacy: true,
-            authCode: `EPP-${domainName.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-${Math.floor(100000 + Math.random() * 900000)}`,
-            nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
-            registrarName: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
-            orderId: order.id,
-            dnsRecords: [
-              { id: `dns-a-${Date.now()}`, type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
-              { id: `dns-c-${Date.now()}`, type: 'CNAME', name: 'www', value: domainName, ttl: 3600 },
-              { id: `dns-mx-${Date.now()}`, type: 'MX', name: '@', value: `mail.${domainName}`, ttl: 3600, priority: 10 },
-              { id: `dns-txt-${Date.now()}`, type: 'TXT', name: '@', value: 'v=spf1 include:_spf.apexdomain.com ~all', ttl: 3600 },
-            ],
-          };
-          systemDatabase.saveDomainOwnership(ownershipRecord);
-
-          // Sync with server in-memory database
-          if (typeof fetch !== 'undefined') {
-            fetch('/api/domains/brand-register', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                domain: domainName,
-                ownerEmail: order.customerEmail,
-                ownerName: order.customerName,
-                authCode: ownershipRecord.authCode,
-                nameservers: ownershipRecord.nameservers,
-                dnsRecords: ownershipRecord.dnsRecords,
-              }),
-            }).catch(() => {});
-          }
-        }
-      }
-
+      this.provisionVerifiedOrderItems(order, now, paymentChannel, actualPaidAmount);
       order.provisioningStatus = 'COMPLETED';
       order.status = 'COMPLETED';
       order.completedAt = now;
@@ -704,50 +1011,14 @@ class CommerceEngine {
       recipientEmail: order.customerEmail,
       recipientName: order.customerName,
       category: 'payment',
-      title: `Payment Received: ${order.orderNumber}`,
-      message: `We received payment of ${order.currency === 'GHS' ? 'GH₵' : '$'} ${actualPaidAmount.toFixed(2)} via ${paymentChannel}.`,
+      title: `Payment Verified: ${order.orderNumber}`,
+      message: `We verified payment of ${order.currency === 'GHS' ? 'GH₵' : '$'} ${actualPaidAmount.toFixed(2)} via ${paymentChannel}.`,
       template: 'PAYMENT_RECEIPT',
       emailSubject: `Official Payment Receipt - Order ${order.orderNumber}`,
       actionUrl: 'billing',
       actionLabel: 'Download Receipt',
       metadata: { orderId: order.id, invoiceId: order.invoiceId, paystackRef: paymentReference, amount: actualPaidAmount }
     });
-
-    // Send Real Live Payment Receipt & Order Confirmation directly to Customer's Inbox
-    import('./emailTemplateEngine').then(({ emailTemplateEngine }) => {
-      emailTemplateEngine.dispatchEmail({
-        templateId: 'PAYMENT_RECEIVED',
-        recipientEmail: order.customerEmail,
-        recipientName: order.customerName,
-        relatedOrderId: order.orderNumber || order.id,
-        variables: {
-          customerName: order.customerName,
-          customerEmail: order.customerEmail,
-          orderId: order.orderNumber || order.id,
-          amount: actualPaidAmount.toFixed(2),
-          currency: order.currency === 'GHS' ? 'GH₵' : '$',
-          paymentMethod: paymentChannel,
-          transactionRef: paymentReference,
-          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-        }
-      });
-      emailTemplateEngine.dispatchEmail({
-        templateId: 'ORDER_CONFIRMATION',
-        recipientEmail: order.customerEmail,
-        recipientName: order.customerName,
-        relatedOrderId: order.orderNumber || order.id,
-        variables: {
-          customerName: order.customerName,
-          customerEmail: order.customerEmail,
-          orderId: order.orderNumber || order.id,
-          amount: actualPaidAmount.toFixed(2),
-          currency: order.currency === 'GHS' ? 'GH₵' : '$',
-          packageName: order.items.map(i => i.name || i.domain).join(', '),
-          domain: order.items[0]?.domain || 'Active Service',
-          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-        }
-      });
-    }).catch((e) => console.warn('[CommerceEngine] Email dispatch deferred:', e));
 
     if (order.provisioningStatus === 'COMPLETED') {
       notificationEngine.dispatchEvent({
@@ -756,7 +1027,7 @@ class CommerceEngine {
         recipientName: order.customerName,
         category: 'hosting',
         title: `Services Activated for ${order.orderNumber}`,
-        message: `Your hosting accounts and domain registrations are active and ready to use!`,
+        message: `Your hosting services and domain registrations are active and ready to manage!`,
         template: 'SERVICES_ACTIVATED',
         emailSubject: `Your New Services are Active - Order ${order.orderNumber}`,
         actionUrl: 'services',
@@ -764,10 +1035,11 @@ class CommerceEngine {
       });
     }
 
-    // Also trigger asynchronous queue job for full adapter tracing
+    // Trigger asynchronous queue job for full adapter tracing when a valid domain exists
     for (const item of order.items) {
-      if (item.type === 'hosting' || item.type === 'domain') {
-        const domainName = item.domain || 'mysite.online';
+      if ((item.type === 'hosting' || item.type === 'domain') && item.domain) {
+        const domCheck = validateHostingDomain(item.domain);
+        if (!domCheck.valid) continue;
         import('./provisioningQueueEngine').then(({ provisioningQueueEngine }) => {
           provisioningQueueEngine.enqueueJob({
             orderId: order.orderNumber,
@@ -775,9 +1047,10 @@ class CommerceEngine {
             customerId: order.customerId,
             customerName: order.customerName,
             customerEmail: order.customerEmail,
-            domain: domainName,
+            domain: domCheck.normalized,
             packageName: item.name,
             serviceType: item.type === 'hosting' ? 'hosting' : 'domain',
+            nameservers: item.requiredNameservers,
           });
         }).catch(() => {});
       }
@@ -794,81 +1067,45 @@ class CommerceEngine {
     approvedBy: string = 'Administrator',
     paymentMethod: string = 'Custom Manual Payment'
   ): { success: boolean; invoice?: CommerceInvoice; order?: CommerceOrder; error?: string } {
-    const invoice = this.invoices.find(i => i.id === invoiceId || i.invoiceNumber === invoiceId);
+    const invoice = this.invoices.find(i => i.id === invoiceId || i.invoiceNumber === invoiceId || i.orderId === invoiceId);
     if (!invoice) return { success: false, error: 'Invoice not found' };
 
     const now = new Date().toISOString();
+    const txRef = `MANUAL-APPV-${Date.now()}`;
     invoice.status = 'PAID';
     invoice.paidAt = now.replace('T', ' ').slice(0, 19);
     invoice.paymentMethod = paymentMethod;
-    invoice.transactionReference = `MANUAL-APPV-${Date.now()}`;
+    invoice.transactionReference = txRef;
 
     const order = this.orders.find(o => o.id === invoice.orderId || o.invoiceId === invoice.id);
     if (order) {
-      order.status = 'PAID';
-      order.paymentStatus = 'SUCCESS';
-      order.paymentReference = invoice.transactionReference;
-      order.updatedAt = now;
-      order.provisioningStatus = 'COMPLETED';
-      order.completedAt = now;
+      if (order.status !== 'PAID' && order.status !== 'COMPLETED') {
+        order.status = 'COMPLETED';
+        order.paymentStatus = 'SUCCESS';
+        order.paymentReference = txRef;
+        order.updatedAt = now;
+        order.provisioningStatus = 'COMPLETED';
+        order.completedAt = now;
 
-      // Trigger provisioning for all items in order
-      for (const item of order.items) {
-        if (item.type === 'hosting' && item.domain) {
-          const task = {
-            id: `task-host-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            domain: item.domain,
-            packageName: item.name,
-            serverNode: 'US-EAST-GH1',
-            status: 'completed' as const,
-            progress: 100,
-            username: item.domain.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase(),
-            cpanelUrl: `https://${item.domain}:2083`,
-            createdAt: now,
-            ipAddress: '154.160.10.45',
-          };
-          systemDatabase.saveProvisionedAccount(task as any);
-        } else if (item.type === 'domain' || (item.domain && !item.type)) {
-          const domainName = item.domain.toLowerCase().trim();
-          const years = item.durationYears || 1;
-          const regDate = now.slice(0, 10);
-          const expDateObj = new Date();
-          expDateObj.setFullYear(expDateObj.getFullYear() + years);
-          const expDate = expDateObj.toISOString().slice(0, 10);
+        this.provisionVerifiedOrderItems(order, now, paymentMethod, invoice.total);
 
-          const ownershipRecord: DomainOwnershipRecord = {
-            id: `own-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            domain: domainName,
-            ownerUserId: order.customerId,
-            ownerEmail: order.customerEmail,
-            ownerName: order.customerName,
-            status: 'active',
-            registeredDate: regDate,
-            expiryDate: expDate,
-            autoRenew: true,
-            locked: true,
-            whoisPrivacy: true,
-            authCode: `EPP-${domainName.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-${Math.floor(100000 + Math.random() * 900000)}`,
-            nameservers: ['ns1.celoxaghana.online', 'ns2.celoxaghana.online', 'ns3.celoxaghana.online'],
-            registrarName: 'Celoxa Ghana Internal Registry (Authoritative)',
-            orderId: order.id,
-          };
-          systemDatabase.saveDomainOwnership(ownershipRecord);
+        for (const item of order.items) {
+          if (item.domain && validateHostingDomain(item.domain).valid) {
+            import('./provisioningQueueEngine').then(({ provisioningQueueEngine }) => {
+              provisioningQueueEngine.enqueueJob({
+                orderId: order.orderNumber,
+                invoiceId: invoice.invoiceNumber,
+                customerId: order.customerId,
+                customerName: order.customerName,
+                customerEmail: order.customerEmail,
+                domain: item.domain!,
+                packageName: item.name,
+                serviceType: item.type === 'hosting' ? 'hosting' : 'domain',
+                nameservers: item.requiredNameservers,
+              });
+            }).catch(() => {});
+          }
         }
-
-        // Trigger Queue Job
-        import('./provisioningQueueEngine').then(({ provisioningQueueEngine }) => {
-          provisioningQueueEngine.enqueueJob({
-            orderId: order.orderNumber,
-            invoiceId: invoice.invoiceNumber,
-            customerId: order.customerId,
-            customerName: order.customerName,
-            customerEmail: order.customerEmail,
-            domain: item.domain || 'mysite.online',
-            packageName: item.name,
-            serviceType: item.type === 'hosting' ? 'hosting' : 'domain',
-          });
-        }).catch(() => {});
       }
     }
 
@@ -887,7 +1124,7 @@ class CommerceEngine {
           paymentMethod,
           approvedBy,
           date: new Date().toLocaleString(),
-          viewInvoiceUrl: '#',
+          viewInvoiceUrl: '#billing',
           userId: invoice.customerId,
         },
         relatedOrderId: order?.id,
