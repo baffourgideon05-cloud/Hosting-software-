@@ -119,7 +119,7 @@ export class GoogleAuthService {
                 });
               }
 
-              // Authenticate or register in system database
+              // Authenticate or register in system database with verified OAuth JWT
               const cleanEmail = profile.email.toLowerCase().trim();
               const authRes = systemDatabase.loginOrRegisterWithGoogle({
                 email: cleanEmail,
@@ -130,6 +130,7 @@ export class GoogleAuthService {
                     profile.name || cleanEmail
                   )}`,
                 isOAuthVerified: true,
+                credential: response.credential,
               });
 
               if (authRes.success) {
@@ -213,6 +214,7 @@ export class GoogleAuthService {
       }
 
       const cleanEmail = user.email.toLowerCase().trim();
+      const firebaseIdToken = await user.getIdToken();
       const authRes = systemDatabase.loginOrRegisterWithGoogle({
         email: cleanEmail,
         fullName: user.displayName || cleanEmail.split('@')[0],
@@ -222,6 +224,7 @@ export class GoogleAuthService {
             user.displayName || cleanEmail
           )}`,
         isOAuthVerified: true,
+        firebaseIdToken,
       });
 
       if (authRes.success) {
@@ -270,40 +273,6 @@ export class GoogleAuthService {
     }
   }
 
-  /**
-   * Direct Google Account Authentication for sandbox environments with verified OAuth profile
-   */
-  public authenticateWithGoogleEmail(
-    email: string,
-    displayName?: string,
-    photoURL?: string
-  ): {
-    success: boolean;
-    user: SystemUser;
-    isNewUser: boolean;
-    error?: string;
-  } {
-    const cleanEmail = email.toLowerCase().trim();
-    const name = displayName || cleanEmail.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    const authRes = systemDatabase.loginOrRegisterWithGoogle({
-      email: cleanEmail,
-      fullName: name,
-      avatarUrl: photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name)}`,
-      isOAuthVerified: true,
-    });
-
-    if (authRes.success) {
-      visitorActivityDetector.detectLoginAttempt({
-        email: cleanEmail,
-        outcome: 'success',
-        role: authRes.user.platformRole || authRes.user.role,
-        userName: authRes.user.fullName,
-        method: 'google',
-      });
-    }
-
-    return authRes;
-  }
 }
 
 export const googleAuthService = GoogleAuthService.getInstance();

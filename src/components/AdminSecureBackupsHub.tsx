@@ -18,6 +18,7 @@ import {
   Key
 } from 'lucide-react';
 import { BackupRecord, BackupValidationCheck } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminSecureBackupsHub: React.FC = () => {
   const [backups, setBackups] = useState<BackupRecord[]>([]);
@@ -41,7 +42,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
   const fetchBackups = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/security/backups');
+      const res = await securityFetch('/api/security/backups');
       if (res.ok) {
         const data = await res.json();
         setBackups(data.backups || []);
@@ -58,7 +59,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
     setActionLoading(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/backups/create', {
+      const res = await securityFetch('/api/security/backups/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -88,7 +89,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
     setActionLoading(true);
     setMessage(null);
     try {
-      const res = await fetch(`/api/security/backups/${backupId}/verify`, { method: 'POST' });
+      const res = await securityFetch(`/api/security/backups/${backupId}/verify`, { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         setSelectedValidation(data.validation);
@@ -113,7 +114,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
     setActionLoading(true);
     setMessage(null);
     try {
-      const res = await fetch(`/api/security/backups/${backupId}/restore`, { method: 'POST' });
+      const res = await securityFetch(`/api/security/backups/${backupId}/restore`, { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         setMessage({ type: 'success', text: data.message });
@@ -139,7 +140,7 @@ export const AdminSecureBackupsHub: React.FC = () => {
     setPendingConfirm(null);
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/security/backups/${backupId}`, { method: 'DELETE' });
+      const res = await securityFetch(`/api/security/backups/${backupId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         fetchBackups();

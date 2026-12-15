@@ -39,10 +39,13 @@ import {
   TicketWaitingFor,
   ClientNameserverRequest,
   RegistrarProviderType,
-  WalletTransaction
+  WalletTransaction,
+  Coupon
 } from '../types';
+import { CURRENCY_RATES, getCartItemLineGhs } from '../utils/domainSearchEngine';
 import { DEFAULT_SYSTEM_SETTINGS } from '../data/defaultSystemSettings';
 import { DEFAULT_PAYMENT_SETTINGS, INITIAL_PAYMENT_SUBMISSIONS } from '../data/paymentSettings';
+import { syncBackendSession, clearBackendSession } from './securityApi';
 import { TLD_CATALOG } from '../data/tlds';
 import { MOCK_WHMCS_PACKAGES } from '../data/mockWhmcsData';
 import { 
@@ -224,6 +227,8 @@ export interface SystemDatabaseState {
   slaRules: SlaRule[];
   purchasedDomainsLedger: PurchasedDomainRecord[];
   walletTransactions?: WalletTransaction[];
+  migratedFree1GbPlan?: boolean;
+  migratedInitialPromosV2?: boolean;
 }
 
 const STORAGE_KEY = 'CELOXA_SYSTEM_DATABASE_V1';
@@ -349,6 +354,8 @@ const INITIAL_DB_STATE: SystemDatabaseState = {
   slaRules: DEFAULT_SLA_RULES,
   purchasedDomainsLedger: [],
   walletTransactions: [],
+  migratedFree1GbPlan: true,
+  migratedInitialPromosV2: true,
 };
 
 type DatabaseChangeListener = (state: SystemDatabaseState) => void;
@@ -415,10 +422,32 @@ class SystemDatabaseEngine {
         paymentSubmissions: (parsed.paymentSubmissions && parsed.paymentSubmissions.length > 0) ? parsed.paymentSubmissions : INITIAL_PAYMENT_SUBMISSIONS,
         clientNameserverRequests: (parsed.clientNameserverRequests && parsed.clientNameserverRequests.length > 0) ? parsed.clientNameserverRequests : DEFAULT_CLIENT_NAMESERVER_REQUESTS,
         hostingCategories: (parsed.hostingCategories && parsed.hostingCategories.length > 0) ? parsed.hostingCategories : INITIAL_HOSTING_CATEGORIES,
-        hostingPlans: (parsed.hostingPlans && parsed.hostingPlans.length > 0) ? parsed.hostingPlans : INITIAL_HOSTING_PLANS,
+        hostingPlans: (() => {
+          const existingPlans = (parsed.hostingPlans && parsed.hostingPlans.length > 0) ? parsed.hostingPlans : INITIAL_HOSTING_PLANS;
+          if (!parsed.migratedFree1GbPlan && !existingPlans.some((p) => p.id === 'plan-shared-free-1gb')) {
+            const freeSeed = INITIAL_HOSTING_PLANS.find((p) => p.id === 'plan-shared-free-1gb');
+            return freeSeed ? [freeSeed, ...existingPlans] : existingPlans;
+          }
+          return existingPlans;
+        })(),
+        migratedFree1GbPlan: true,
         hostingFeatures: (parsed.hostingFeatures && parsed.hostingFeatures.length > 0) ? parsed.hostingFeatures : INITIAL_HOSTING_FEATURES,
         hostingServers: (parsed.hostingServers && parsed.hostingServers.length > 0) ? parsed.hostingServers : INITIAL_HOSTING_SERVERS,
-        hostingPromotions: (parsed.hostingPromotions && parsed.hostingPromotions.length > 0) ? parsed.hostingPromotions : INITIAL_HOSTING_PROMOTIONS,
+        hostingPromotions: (() => {
+          const existingPromos = (parsed.hostingPromotions && parsed.hostingPromotions.length > 0) ? parsed.hostingPromotions : INITIAL_HOSTING_PROMOTIONS;
+          if (!parsed.migratedInitialPromosV2) {
+            const byCode = new Set(existingPromos.map((p) => p.code.toUpperCase()));
+            const merged = [...existingPromos];
+            INITIAL_HOSTING_PROMOTIONS.forEach((seed) => {
+              if (!byCode.has(seed.code.toUpperCase())) {
+                merged.push(seed);
+              }
+            });
+            return merged;
+          }
+          return existingPromos;
+        })(),
+        migratedInitialPromosV2: true,
         supportTickets: (parsed.supportTickets && parsed.supportTickets.length > 0) ? parsed.supportTickets : INITIAL_SUPPORT_TICKETS,
         supportDepartments: (parsed.supportDepartments && parsed.supportDepartments.length > 0) ? parsed.supportDepartments : DEFAULT_SUPPORT_DEPARTMENTS,
         knowledgeBaseArticles: (parsed.knowledgeBaseArticles && parsed.knowledgeBaseArticles.length > 0) ? parsed.knowledgeBaseArticles : DEFAULT_KNOWLEDGE_BASE_ARTICLES,
@@ -1047,6 +1076,9 @@ class SystemDatabaseEngine {
   }
 
   public setCurrentUser(user: SystemUser | null) {
+    if (!user) {
+      clearBackendSession();
+    }
     this.commit({
       ...this.state,
       currentUser: user,
@@ -1170,14 +1202,12 @@ class SystemDatabaseEngine {
       activeSessions: [newSession, ...(this.state.activeSessions || []).map(s => s.userId === found.id ? { ...s, isCurrent: false } : s)],
     }, 'USER_LOGIN', updatedUser.email, `Authenticated as ${found.role.toUpperCase()} -> Routed to ${targetPortal.toUpperCase()}`);
 
-    // Sync Express HTTP-only session cookie so privileged backend API routes authenticate seamlessly
+    // Sync Express HTTP-only session cookie & header session token so privileged backend API routes authenticate seamlessly
     if (typeof fetch !== 'undefined') {
-      fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: updatedUser.email, password }),
-      }).catch(() => {});
+      void syncBackendSession('/api/auth/login', {
+        email: updatedUser.email,
+        password,
+      });
     }
 
     return { success: true, user: updatedUser, targetPortal };
@@ -1863,6 +1893,8 @@ class SystemDatabaseEngine {
     email: string;
     avatarUrl?: string;
     isOAuthVerified?: boolean;
+    credential?: string;
+    firebaseIdToken?: string;
   }): { success: boolean; user: SystemUser; isNewUser: boolean; error?: string } {
     const cleanEmail = googleProfile.email.trim().toLowerCase();
     const existing = (this.state.users || DEFAULT_USERS).find(
@@ -1870,15 +1902,14 @@ class SystemDatabaseEngine {
     );
 
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    const isAdminEmail = cleanEmail === 'baffourgideon05@gmail.com' || cleanEmail.includes('admin') || cleanEmail.endsWith('@celoxaghana.online');
-    const isOAuthVerified = Boolean(googleProfile.isOAuthVerified);
+    const isAdminEmail = cleanEmail === 'baffourgideon05@gmail.com';
+    const hasCryptoToken = Boolean(googleProfile.credential || googleProfile.firebaseIdToken);
+    const isOAuthVerified = Boolean(googleProfile.isOAuthVerified && hasCryptoToken);
 
-    // Strict Privilege Guard: Administrative and Staff identities must NEVER be assumed
-    // through unverified input strings. Only cryptographically verified Google OAuth tokens are accepted.
-    if (isAdminEmail && !isOAuthVerified) {
+    if (!isOAuthVerified) {
       return {
         success: false,
-        error: 'Privileged Administrator and Staff accounts require verified Google OAuth authentication or Administrator Gateway credentials.',
+        error: 'Real Google OAuth verification is required. Manual email entry cannot be used to sign in with Google.',
         user: existing || ({} as SystemUser),
         isNewUser: false
       };
@@ -1920,6 +1951,13 @@ class SystemDatabaseEngine {
         currentUser: updatedUser,
         loginActivity: [newAudit, ...(this.state.loginActivity || [])],
       }, 'GOOGLE_SIGN_IN', existing.email, `User signed in via Google Account`);
+
+      if (typeof fetch !== 'undefined') {
+        void syncBackendSession('/api/auth/google', {
+          credential: googleProfile.credential,
+          firebaseIdToken: googleProfile.firebaseIdToken,
+        });
+      }
 
       return { success: true, user: updatedUser, isNewUser: false };
     } else {
@@ -1986,6 +2024,13 @@ class SystemDatabaseEngine {
         console.warn('[SystemDatabase] Auto-welcome email dispatch deferred:', e);
       }
 
+      if (typeof fetch !== 'undefined') {
+        void syncBackendSession('/api/auth/google', {
+          credential: googleProfile.credential,
+          firebaseIdToken: googleProfile.firebaseIdToken,
+        });
+      }
+
       return { success: true, user: newUser, isNewUser: true };
     }
   }
@@ -2006,6 +2051,7 @@ class SystemDatabaseEngine {
 
   public logoutUser(): void {
     const active = this.state.currentUser;
+    clearBackendSession();
     this.commit({
       ...this.state,
       currentUser: null,
@@ -2565,10 +2611,10 @@ class SystemDatabaseEngine {
       maxDatabases: plan.resources.databases === 'unlimited' ? 0 : Number(plan.resources.databases),
       maxSubdomains: plan.resources.subdomains === 'unlimited' ? 0 : Number(plan.resources.subdomains),
       maxEmails: plan.resources.emailAccounts === 'unlimited' ? 0 : Number(plan.resources.emailAccounts),
-      ramMb: (Number(plan.resources.ramGb) || 2) * 1024,
-      cpuCores: Number(plan.resources.cpuCores) || 2,
-      priceMonthly: plan.pricing.monthly || (plan.pricing.annual ? Number((plan.pricing.annual / 12).toFixed(2)) : 7.99),
-      priceMonthlyGhs: (plan.pricing.monthly || 7.99) * 15,
+      ramMb: (Number(plan.resources.ramGb) || 1) * 1024,
+      cpuCores: Number(plan.resources.cpuCores) || 1,
+      priceMonthly: plan.pricing.monthly ?? (plan.pricing.annual !== undefined ? Number((plan.pricing.annual / 12).toFixed(2)) : 7.99),
+      priceMonthlyGhs: Number(((plan.pricing.monthly ?? (plan.pricing.annual !== undefined ? Number((plan.pricing.annual / 12).toFixed(2)) : 7.99)) * (CURRENCY_RATES.GHS?.rate || 15.5)).toFixed(2)),
       features: resolvedFeatures,
       preinstalledCms: 'WordPress',
       autoSsl: true,
@@ -2638,6 +2684,60 @@ class SystemDatabaseEngine {
       ...target,
       status: 'archived',
     });
+  }
+
+  public formatFreePlanDuration(plan: HostingPlan): string {
+    const val = Number(plan.freeDurationValue) || 1;
+    const unit = plan.freeDurationUnit || 'annual';
+    let label = 'Free for 1 Year';
+    if (unit === 'days') {
+      label = `Free for ${val} Day${val === 1 ? '' : 's'}`;
+    } else if (unit === 'months') {
+      label = val === 1 ? 'Free for 1 Month' : `Free for ${val} Months`;
+    } else {
+      label = val === 1 ? 'Free for 1 Year' : `Free for ${val} Years`;
+    }
+    if (plan.freeOfferEndsAt) {
+      label += ` (Ends ${plan.freeOfferEndsAt.slice(0, 10)})`;
+    }
+    return label;
+  }
+
+  public toggleHostingPlanEnabled(id: string): HostingPlan | undefined {
+    const target = this.getHostingPlanById(id);
+    if (!target) return undefined;
+    const nextStatus: HostingPlanStatus = target.status === 'active' ? 'draft' : 'active';
+    const updated = { ...target, status: nextStatus, updatedAt: new Date().toISOString() };
+    this.saveHostingPlan(updated);
+    return updated;
+  }
+
+  public updateHostingPlanFreeSettings(
+    id: string,
+    opts: {
+      enabled?: boolean;
+      isFreePackage?: boolean;
+      freeDurationUnit?: 'days' | 'months' | 'annual';
+      freeDurationValue?: number;
+      freeOfferEndsAt?: string;
+      badge?: string;
+    }
+  ): HostingPlan | undefined {
+    const target = this.getHostingPlanById(id);
+    if (!target) return undefined;
+    const updatedPlan: HostingPlan = {
+      ...target,
+      isFreePackage: opts.isFreePackage ?? true,
+      status: opts.enabled !== undefined ? (opts.enabled ? 'active' : 'draft') : target.status,
+      freeDurationUnit: opts.freeDurationUnit || target.freeDurationUnit || 'annual',
+      freeDurationValue: opts.freeDurationValue !== undefined ? Math.max(1, Number(opts.freeDurationValue) || 1) : (target.freeDurationValue || 1),
+      freeOfferEndsAt: opts.freeOfferEndsAt !== undefined ? opts.freeOfferEndsAt : target.freeOfferEndsAt,
+    };
+    const label = opts.badge || this.formatFreePlanDuration(updatedPlan);
+    updatedPlan.freeBadgeText = label;
+    updatedPlan.badge = label;
+    this.saveHostingPlan(updatedPlan);
+    return updatedPlan;
   }
 
   public reorderHostingPlans(planIds: string[]): void {
@@ -2745,7 +2845,11 @@ class SystemDatabaseEngine {
     if (onlyActive) {
       const nowStr = new Date().toISOString().slice(0, 10);
       return list.filter(
-        (p) => p.isActive && p.startDate <= nowStr && p.endDate >= nowStr && p.usedCount < p.maxUses
+        (p) =>
+          p.isActive &&
+          (!p.startDate || p.startDate <= nowStr) &&
+          (!p.endDate || p.endDate >= nowStr) &&
+          (!p.maxUses || p.usedCount < p.maxUses)
       );
     }
     return list;
@@ -2756,6 +2860,11 @@ class SystemDatabaseEngine {
     const exists = current.some((p) => p.id === promo.id);
     const updated = exists ? current.map((p) => (p.id === promo.id ? promo : p)) : [promo, ...current];
 
+    const summary =
+      promo.discountType === 'fixed'
+        ? `$${Number(promo.fixedDiscountAmount ?? promo.discountPercent).toFixed(2)} Fixed Off`
+        : `${promo.discountPercent}% Off`;
+
     this.commit(
       {
         ...this.state,
@@ -2763,7 +2872,35 @@ class SystemDatabaseEngine {
       },
       exists ? 'UPDATE_HOSTING_PROMOTION' : 'CREATE_HOSTING_PROMOTION',
       promo.code,
-      `Saved promotion coupon "${promo.code}" (${promo.discountPercent}% Off)`
+      `Saved promotion coupon "${promo.code}" (${summary})`
+    );
+  }
+
+  public togglePromotionActive(id: string): HostingPromotion | undefined {
+    const target = (this.state.hostingPromotions || INITIAL_HOSTING_PROMOTIONS).find((p) => p.id === id);
+    if (!target) return undefined;
+    const updated = { ...target, isActive: !target.isActive };
+    this.saveHostingPromotion(updated);
+    return updated;
+  }
+
+  public incrementPromoUsage(code: string): void {
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) return;
+    const current = this.state.hostingPromotions || INITIAL_HOSTING_PROMOTIONS;
+    const target = current.find((p) => p.code.toUpperCase() === cleanCode);
+    if (!target) return;
+    const updated = current.map((p) =>
+      p.id === target.id ? { ...p, usedCount: (p.usedCount || 0) + 1 } : p
+    );
+    this.commit(
+      {
+        ...this.state,
+        hostingPromotions: updated,
+      },
+      'REDEEM_HOSTING_PROMOTION',
+      target.code,
+      `Promo code "${target.code}" redeemed (${(target.usedCount || 0) + 1}/${target.maxUses || '∞'})`
     );
   }
 
@@ -2781,51 +2918,86 @@ class SystemDatabaseEngine {
     );
   }
 
+  private normalizeBillingCycleName(cycle?: string): HostingBillingCycle | undefined {
+    if (!cycle) return undefined;
+    const c = cycle.toLowerCase();
+    if (c === 'annually' || c === 'annual') return 'annual';
+    if (c === 'biennially' || c === 'biennial') return 'biennial';
+    if (c === 'triennially' || c === 'triennial') return 'triennial';
+    if (c === 'semiannual' || c === 'semi-annual') return 'semiAnnual';
+    if (c === 'quarterly') return 'quarterly';
+    if (c === 'monthly') return 'monthly';
+    return cycle as HostingBillingCycle;
+  }
+
   public validatePromotion(
     code: string,
     categoryId?: string,
     planId?: string,
     billingCycle?: HostingBillingCycle
-  ): { valid: boolean; discountPercent?: number; discountAmount?: number; message?: string; promotion?: HostingPromotion } {
+  ): {
+    valid: boolean;
+    discountPercent?: number;
+    discountType?: 'percent' | 'fixed';
+    fixedDiscountAmount?: number;
+    discountAmount?: number;
+    message?: string;
+    promotion?: HostingPromotion;
+  } {
     const cleanCode = code.trim().toUpperCase();
     const promo = (this.state.hostingPromotions || INITIAL_HOSTING_PROMOTIONS).find(
       (p) => p.code.toUpperCase() === cleanCode
     );
 
     if (!promo) {
-      return { valid: false, message: 'Invalid coupon code.' };
+      return { valid: false, message: 'Invalid promo code.' };
     }
     if (!promo.isActive) {
-      return { valid: false, message: 'This coupon is no longer active.' };
+      return { valid: false, message: 'This promo code is currently disabled.' };
     }
 
     const today = new Date().toISOString().slice(0, 10);
     if (promo.startDate && promo.startDate > today) {
-      return { valid: false, message: 'This coupon is not active yet.' };
+      return { valid: false, message: `This promo code starts on ${promo.startDate}.` };
     }
     if (promo.endDate && promo.endDate < today) {
-      return { valid: false, message: 'This coupon has expired.' };
+      return { valid: false, message: `This promo code expired on ${promo.endDate}.` };
     }
     if (promo.maxUses && promo.usedCount >= promo.maxUses) {
-      return { valid: false, message: 'This coupon has reached its maximum usage limit.' };
+      return { valid: false, message: 'This promo code has reached its maximum usage limit.' };
     }
 
-    // Category restriction check
+    const scope =
+      promo.applicableProductScope ||
+      ((promo.applicableCategoryIds?.length || promo.applicablePlanIds?.length) ? 'specific' : 'all');
+
+    if (scope === 'domains') {
+      return { valid: false, message: `Promo "${promo.code}" is valid for domain registrations only.` };
+    }
+
     if (categoryId && promo.applicableCategoryIds && promo.applicableCategoryIds.length > 0) {
       if (!promo.applicableCategoryIds.includes(categoryId)) {
-        return { valid: false, message: 'This coupon is not applicable to the selected hosting category.' };
+        return { valid: false, message: 'This promo code does not apply to the selected hosting category.' };
       }
     }
 
-    // Plan restriction check
     if (planId && promo.applicablePlanIds && promo.applicablePlanIds.length > 0) {
       if (!promo.applicablePlanIds.includes(planId)) {
-        return { valid: false, message: 'This coupon is not applicable to the selected hosting plan.' };
+        return { valid: false, message: 'This promo code does not apply to the selected hosting plan.' };
       }
     }
 
-    // Billing cycle restriction check
-    if (promo.minBillingCycle && billingCycle) {
+    const normalizedCycle = this.normalizeBillingCycleName(billingCycle);
+    if (promo.allowedBillingCycles && promo.allowedBillingCycles.length > 0 && normalizedCycle) {
+      if (!promo.allowedBillingCycles.includes(normalizedCycle)) {
+        return {
+          valid: false,
+          message: `This promo applies only to: ${promo.allowedBillingCycles.join(', ')} billing cycles.`,
+        };
+      }
+    }
+
+    if (promo.minBillingCycle && normalizedCycle) {
       const cycleRank: Record<HostingBillingCycle, number> = {
         monthly: 1,
         quarterly: 2,
@@ -2834,15 +3006,171 @@ class SystemDatabaseEngine {
         biennial: 5,
         triennial: 6,
       };
-      if (cycleRank[billingCycle] < cycleRank[promo.minBillingCycle]) {
-        return { valid: false, message: `This coupon requires a minimum billing cycle of ${promo.minBillingCycle}.` };
+      if (cycleRank[normalizedCycle] < cycleRank[promo.minBillingCycle]) {
+        return { valid: false, message: `This promo requires at least a ${promo.minBillingCycle} billing cycle.` };
       }
     }
 
+    const dType = promo.discountType || 'percent';
+    const fixedAmt = Number(promo.fixedDiscountAmount ?? (dType === 'fixed' ? promo.discountPercent : 0));
+
     return {
       valid: true,
-      discountPercent: promo.discountPercent,
-      message: `Coupon "${promo.code}" applied: ${promo.discountPercent}% discount.`,
+      discountType: dType,
+      discountPercent: dType === 'percent' ? promo.discountPercent : 0,
+      fixedDiscountAmount: dType === 'fixed' ? fixedAmt : undefined,
+      message:
+        dType === 'fixed'
+          ? `Promo "${promo.code}" applied: $${fixedAmt.toFixed(2)} off.`
+          : `Promo "${promo.code}" applied: ${promo.discountPercent}% discount.`,
+      promotion: promo,
+    };
+  }
+
+  public validatePromoCodeForCart(
+    code: string,
+    cartItems: CartItem[]
+  ): {
+    valid: boolean;
+    discountPercent: number;
+    discountType: 'percent' | 'fixed';
+    discountUsd: number;
+    discountGhs: number;
+    message: string;
+    coupon?: Coupon;
+    promotion?: HostingPromotion;
+  } {
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: 'Enter a promo code.' };
+    }
+
+    const promo = (this.state.hostingPromotions || INITIAL_HOSTING_PROMOTIONS).find(
+      (p) => p.code.toUpperCase() === cleanCode
+    );
+    if (!promo) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: 'Invalid promo code. Check available offers in Promotions.' };
+    }
+    if (!promo.isActive) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: 'This promo code has been disabled by administration.' };
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    if (promo.startDate && promo.startDate > today) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: `Promo "${promo.code}" starts on ${promo.startDate}.` };
+    }
+    if (promo.endDate && promo.endDate < today) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: `Promo "${promo.code}" expired on ${promo.endDate}.` };
+    }
+    if (promo.maxUses && promo.usedCount >= promo.maxUses) {
+      return { valid: false, discountPercent: 0, discountType: 'percent', discountUsd: 0, discountGhs: 0, message: `Promo "${promo.code}" has reached its redemption limit.` };
+    }
+
+    const scope =
+      promo.applicableProductScope ||
+      ((promo.applicableCategoryIds?.length || promo.applicablePlanIds?.length) ? 'specific' : 'all');
+
+    const cycleRank: Record<HostingBillingCycle, number> = {
+      monthly: 1,
+      quarterly: 2,
+      semiAnnual: 3,
+      annual: 4,
+      biennial: 5,
+      triennial: 6,
+    };
+
+    const ghsRate = CURRENCY_RATES.GHS?.rate || 15.5;
+    let eligibleUsd = 0;
+    let eligibleGhs = 0;
+    let matchedCount = 0;
+
+    for (const item of cartItems) {
+      const isHosting = item.itemType === 'hosting';
+      const itemUsd = isHosting
+        ? Number(item.registrationPrice ?? 0)
+        : Number(item.registrationPrice ?? 0) * (Number(item.years) || 1);
+      const itemGhs = getCartItemLineGhs(item);
+
+      if (scope === 'hosting' && !isHosting) continue;
+      if (scope === 'domains' && isHosting) continue;
+
+      if (!isHosting && promo.applicableTlds && promo.applicableTlds.length > 0) {
+        const extRaw = (item.tld || item.domain?.split('.').slice(1).join('.') || '').toLowerCase();
+        const normalizedExt = extRaw.startsWith('.') ? extRaw : `.${extRaw}`;
+        const tldAllowed = promo.applicableTlds.some((t) => {
+          const cleanT = t.trim().toLowerCase();
+          const prefixedT = cleanT.startsWith('.') ? cleanT : `.${cleanT}`;
+          return normalizedExt === prefixedT || normalizedExt.endsWith(prefixedT);
+        });
+        if (!tldAllowed) continue;
+      }
+
+      if (isHosting) {
+        const plan = item.planId ? this.getHostingPlanById(item.planId) : undefined;
+        if (promo.applicableCategoryIds && promo.applicableCategoryIds.length > 0) {
+          if (!plan || !promo.applicableCategoryIds.includes(plan.categoryId)) continue;
+        }
+        if (promo.applicablePlanIds && promo.applicablePlanIds.length > 0) {
+          if (!item.planId || !promo.applicablePlanIds.includes(item.planId)) continue;
+        }
+        const itemCycle = this.normalizeBillingCycleName(item.billingCycle);
+        if (promo.allowedBillingCycles && promo.allowedBillingCycles.length > 0 && itemCycle) {
+          if (!promo.allowedBillingCycles.includes(itemCycle)) continue;
+        }
+        if (promo.minBillingCycle && itemCycle && cycleRank[itemCycle] < cycleRank[promo.minBillingCycle]) {
+          continue;
+        }
+      }
+
+      matchedCount++;
+      eligibleUsd += Math.max(0, itemUsd);
+      eligibleGhs += Math.max(0, itemGhs);
+    }
+
+    if (cartItems.length > 0 && matchedCount === 0) {
+      return {
+        valid: false,
+        discountPercent: 0,
+        discountType: promo.discountType || 'percent',
+        discountUsd: 0,
+        discountGhs: 0,
+        message: `Promo "${promo.code}" is not eligible for the items or billing cycles currently in your cart.`,
+      };
+    }
+
+    const dType = promo.discountType || 'percent';
+    let discountUsd = 0;
+    let discountGhs = 0;
+    if (dType === 'fixed') {
+      const rawFixed = Number(promo.fixedDiscountAmount ?? promo.discountPercent) || 0;
+      discountUsd = Number(Math.min(eligibleUsd, rawFixed).toFixed(2));
+      discountGhs = Number(Math.min(eligibleGhs, rawFixed * ghsRate).toFixed(2));
+    } else {
+      const pct = Math.max(0, Math.min(100, Number(promo.discountPercent) || 0));
+      discountUsd = Number(((eligibleUsd * pct) / 100).toFixed(2));
+      discountGhs = Number(((eligibleGhs * pct) / 100).toFixed(2));
+    }
+
+    const coupon: Coupon = {
+      code: promo.code,
+      discountPercent: dType === 'percent' ? promo.discountPercent : (eligibleUsd > 0 ? Number(((discountUsd / eligibleUsd) * 100).toFixed(1)) : 0),
+      description: promo.description || promo.title,
+      discountType: dType,
+      fixedDiscountAmount: promo.fixedDiscountAmount,
+      eligibleDiscountUsd: discountUsd,
+      eligibleDiscountGhs: discountGhs,
+      applicableProductScope: scope,
+    };
+
+    const label = dType === 'fixed' ? `$${Number(promo.fixedDiscountAmount ?? promo.discountPercent).toFixed(2)} OFF` : `${promo.discountPercent}% OFF`;
+    return {
+      valid: true,
+      discountPercent: coupon.discountPercent,
+      discountType: dType,
+      discountUsd,
+      discountGhs,
+      message: `${promo.code} applied (${label})`,
+      coupon,
       promotion: promo,
     };
   }
@@ -2863,19 +3191,19 @@ class SystemDatabaseEngine {
     const getCyclePrice = (plan: HostingPlan, cycle: HostingBillingCycle): number => {
       switch (cycle) {
         case 'monthly':
-          return plan.pricing.monthly || (plan.pricing.annual ? plan.pricing.annual / 12 : 9.99);
+          return plan.pricing.monthly ?? (plan.pricing.annual !== undefined ? plan.pricing.annual / 12 : 9.99);
         case 'quarterly':
-          return plan.pricing.quarterly || (plan.pricing.monthly ? plan.pricing.monthly * 3 : 29.99);
+          return plan.pricing.quarterly ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 3 : 29.99);
         case 'semiAnnual':
-          return plan.pricing.semiAnnual || (plan.pricing.monthly ? plan.pricing.monthly * 6 : 54.99);
+          return plan.pricing.semiAnnual ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 6 : 54.99);
         case 'annual':
-          return plan.pricing.annual || (plan.pricing.monthly ? plan.pricing.monthly * 10 : 99.99);
+          return plan.pricing.annual ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 10 : 99.99);
         case 'biennial':
-          return plan.pricing.biennial || (plan.pricing.annual ? plan.pricing.annual * 1.8 : 179.99);
+          return plan.pricing.biennial ?? (plan.pricing.annual !== undefined ? plan.pricing.annual * 1.8 : 179.99);
         case 'triennial':
-          return plan.pricing.triennial || (plan.pricing.annual ? plan.pricing.annual * 2.5 : 239.99);
+          return plan.pricing.triennial ?? (plan.pricing.annual !== undefined ? plan.pricing.annual * 2.5 : 239.99);
         default:
-          return plan.pricing.annual || 99.99;
+          return plan.pricing.annual ?? 99.99;
       }
     };
 

@@ -4,6 +4,27 @@ import { systemDatabase, SystemUser } from './systemDatabase';
 const GUEST_SESSION_ID_KEY = 'CELOXA_GUEST_SESSION_ID';
 const STORAGE_PREFIX = 'CELOXA_SCOPED_CART_';
 
+function dedupeCartItems(items: CartItem[]): CartItem[] {
+  if (!Array.isArray(items)) return [];
+  const seenIds = new Set<string>();
+  const seenDomains = new Set<string>();
+  const result: CartItem[] = [];
+  for (const item of items) {
+    if (!item) continue;
+    const idKey = String(item.id || '').trim();
+    const domainKey = item.domain
+      ? `${item.domain.toLowerCase().trim()}::${item.itemType || 'domain'}`
+      : '';
+    if ((idKey && seenIds.has(idKey)) || (domainKey && seenDomains.has(domainKey))) {
+      continue;
+    }
+    if (idKey) seenIds.add(idKey);
+    if (domainKey) seenDomains.add(domainKey);
+    result.push(item);
+  }
+  return result;
+}
+
 class CartScopeManager {
   private guestSessionId: string = '';
   private activeCart: CartItem[] = [];
@@ -60,7 +81,12 @@ class CartScopeManager {
     try {
       const raw = localStorage.getItem(scopeKey);
       if (raw) {
-        this.activeCart = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        const deduped = dedupeCartItems(parsed);
+        this.activeCart = deduped;
+        if (Array.isArray(parsed) && deduped.length !== parsed.length) {
+          this.saveCartForScope(scopeKey, deduped);
+        }
       } else {
         this.activeCart = [];
       }
@@ -74,7 +100,7 @@ class CartScopeManager {
   private saveCartForScope(scopeKey: string, items: CartItem[]) {
     if (typeof localStorage === 'undefined') return;
     try {
-      localStorage.setItem(scopeKey, JSON.stringify(items));
+      localStorage.setItem(scopeKey, JSON.stringify(dedupeCartItems(items)));
     } catch (e) {
       console.error('[CartScopeManager] Failed to save cart:', e);
     }
@@ -94,7 +120,14 @@ class CartScopeManager {
     if (typeof localStorage !== 'undefined') {
       try {
         const raw = localStorage.getItem(scope);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const deduped = dedupeCartItems(parsed);
+          if (Array.isArray(parsed) && deduped.length !== parsed.length) {
+            this.saveCartForScope(scope, deduped);
+          }
+          return deduped;
+        }
       } catch (e) {}
     }
     return scope === this.currentScopeKey ? [...this.activeCart] : [];
@@ -102,20 +135,31 @@ class CartScopeManager {
 
   public setCart(items: CartItem[], customUser?: SystemUser | null, adminForCustomerId?: string) {
     const scope = this.getScopeKey(customUser !== undefined ? customUser : systemDatabase.getCurrentUser(), adminForCustomerId);
-    this.saveCartForScope(scope, items);
+    const deduped = dedupeCartItems(items);
+    this.saveCartForScope(scope, deduped);
     if (scope === this.currentScopeKey) {
-      this.activeCart = items;
+      this.activeCart = deduped;
       this.notify();
     }
   }
 
   public addItem(item: CartItem, customUser?: SystemUser | null, adminForCustomerId?: string) {
     const current = this.getCart(customUser, adminForCustomerId);
-    // Prevent exact duplicate domains/plans
-    const exists = current.some((i) => i.domain === item.domain && i.itemType === item.itemType);
+    const targetDomain = item.domain?.toLowerCase().trim();
+    // Prevent exact duplicate IDs or domains/plans
+    const exists = current.some(
+      (i) =>
+        i.id === item.id ||
+        (targetDomain && i.domain?.toLowerCase().trim() === targetDomain && i.itemType === item.itemType)
+    );
     let updated: CartItem[];
     if (exists) {
-      updated = current.map((i) => (i.domain === item.domain && i.itemType === item.itemType ? item : i));
+      updated = current.map((i) =>
+        i.id === item.id ||
+        (targetDomain && i.domain?.toLowerCase().trim() === targetDomain && i.itemType === item.itemType)
+          ? item
+          : i
+      );
     } else {
       updated = [...current, item];
     }
@@ -145,14 +189,8 @@ class CartScopeManager {
           const userRaw = localStorage.getItem(userKey);
           const userItems: CartItem[] = userRaw ? JSON.parse(userRaw) : [];
           
-          // Merge items
-          const merged = [...userItems];
-          guestItems.forEach((gItem) => {
-            if (!merged.some((m) => m.domain === gItem.domain && m.itemType === gItem.itemType)) {
-              merged.push(gItem);
-            }
-          });
-
+          // Merge & deduplicate items
+          const merged = dedupeCartItems([...userItems, ...guestItems]);
           localStorage.setItem(userKey, JSON.stringify(merged));
           // Clear guest cart
           localStorage.removeItem(guestKey);

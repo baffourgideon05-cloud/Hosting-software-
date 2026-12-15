@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { iamStore, PlatformRole } from './iamStore.js';
 import { bruteForceProtection } from './security/bruteForceProtection.js';
 import { rateLimiterRegistry } from './security/rateLimiter.js';
@@ -15,6 +17,67 @@ import { securityConfigurationService } from './security/securityConfigurationSe
 import { sendWelcomeVerificationEmail, sendPasswordChangedAlert } from './emailService.js';
 
 export const authRouter = Router();
+
+function loadFirebaseClientConfig(): { apiKey?: string; oAuthClientId?: string; projectId?: string } {
+  try {
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    }
+  } catch {
+    // Ignore read error
+  }
+  return {};
+}
+
+async function verifyGoogleCredentialToken(credential: string, expectedClientId?: string): Promise<{ email: string; fullName: string; emailVerified: boolean } | null> {
+  try {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const email = typeof data?.email === 'string' ? data.email.toLowerCase().trim() : '';
+    const emailVerified = data?.email_verified === true || data?.email_verified === 'true';
+    const aud = typeof data?.aud === 'string' ? data.aud : '';
+    if (!email || !emailVerified) return null;
+    if (expectedClientId && aud && aud !== expectedClientId) return null;
+    const iss = typeof data?.iss === 'string' ? data.iss : '';
+    if (iss && !['accounts.google.com', 'https://accounts.google.com'].includes(iss)) return null;
+    return {
+      email,
+      fullName: typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : email.split('@')[0],
+      emailVerified: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseGoogleIdToken(idToken: string, apiKey?: string): Promise<{ email: string; fullName: string; emailVerified: boolean } | null> {
+  if (!apiKey) return null;
+  try {
+    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const acct = Array.isArray(data?.users) ? data.users[0] : null;
+    const email = typeof acct?.email === 'string' ? acct.email.toLowerCase().trim() : '';
+    const emailVerified = Boolean(acct?.emailVerified);
+    const hasGoogleProvider = Array.isArray(acct?.providerUserInfo)
+      ? acct.providerUserInfo.some((p: any) => p?.providerId === 'google.com')
+      : false;
+    if (!email || !emailVerified || !hasGoogleProvider) return null;
+    return {
+      email,
+      fullName: typeof acct?.displayName === 'string' && acct.displayName.trim() ? acct.displayName.trim() : email.split('@')[0],
+      emailVerified: true,
+    };
+  } catch {
+    return null;
+  }
+}
 
 // Helper to parse cookie header
 function parseCookies(cookieHeader?: string): Record<string, string> {
@@ -34,18 +97,35 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
 // Cookie configuration
 const SESSION_COOKIE_NAME = 'celoxa_session';
 
-function setSessionCookie(res: Response, sessionId: string) {
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${sessionId}; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax`
-  );
+function isHttpsRequest(req: Request): boolean {
+  const fwdProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return req.secure || fwdProto.includes('https');
 }
 
-function clearSessionCookie(res: Response) {
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`
-  );
+function getRequestSessionId(req: Request): string | undefined {
+  const cookies = parseCookies(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || (req.headers['x-session-id'] as string) || undefined;
+}
+
+function setSessionCookie(req: Request, res: Response, sessionId: string) {
+  const isHttps = isHttpsRequest(req);
+  res.cookie(SESSION_COOKIE_NAME, sessionId, {
+    httpOnly: true,
+    path: '/',
+    maxAge: 604800 * 1000,
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: isHttps,
+  });
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  const isHttps = isHttpsRequest(req);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    path: '/',
+    sameSite: isHttps ? 'none' : 'lax',
+    secure: isHttps,
+  });
 }
 
 // 1. PUBLIC CLIENT REGISTRATION
@@ -212,11 +292,12 @@ authRouter.post('/login', rateLimiterRegistry.createMiddleware('auth'), async (r
     bruteForceProtection.recordSuccessfulLogin(email, ip);
 
     // Set Secure HTTP-Only Cookie
-    setSessionCookie(res, result.sessionId);
+    setSessionCookie(req, res, result.sessionId);
 
     res.json({
       success: true,
       message: 'Login successful',
+      sessionId: result.sessionId,
       user: {
         id: result.user.id,
         email: result.user.email,
@@ -234,30 +315,51 @@ authRouter.post('/login', rateLimiterRegistry.createMiddleware('auth'), async (r
   }
 });
 
-// 4b. GOOGLE OAUTH SIGN-IN / SIGN-UP
-authRouter.post('/google', rateLimiterRegistry.createMiddleware('auth'), (req: Request, res: Response) => {
+// 4b. GOOGLE OAUTH SIGN-IN / SIGN-UP (Strict Cryptographic Token Verification)
+authRouter.post('/google', rateLimiterRegistry.createMiddleware('auth'), async (req: Request, res: Response) => {
   try {
-    const { email, fullName } = req.body;
+    const { credential, firebaseIdToken } = req.body || {};
     const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
     const userAgent = req.headers['user-agent'] || 'Google SSO';
 
-    if (!email) {
-      return res.status(400).json({ error: 'Google email address is required.' });
+    if (!credential && !firebaseIdToken) {
+      return res.status(401).json({
+        error: 'Cryptographic Google OAuth token (credential or firebaseIdToken) is required. Unverified email login is blocked.',
+        code: 'GOOGLE_TOKEN_REQUIRED',
+      });
+    }
+
+    const fbCfg = loadFirebaseClientConfig();
+    let verifiedProfile: { email: string; fullName: string; emailVerified: boolean } | null = null;
+
+    if (typeof credential === 'string' && credential.trim()) {
+      verifiedProfile = await verifyGoogleCredentialToken(credential.trim(), fbCfg.oAuthClientId);
+    }
+    if (!verifiedProfile && typeof firebaseIdToken === 'string' && firebaseIdToken.trim()) {
+      verifiedProfile = await verifyFirebaseGoogleIdToken(firebaseIdToken.trim(), fbCfg.apiKey);
+    }
+
+    if (!verifiedProfile) {
+      return res.status(401).json({
+        error: 'Google identity verification failed or token expired. Please authenticate again with a real Google account.',
+        code: 'INVALID_GOOGLE_TOKEN',
+      });
     }
 
     const result = iamStore.googleAuth({
-      email,
-      fullName: fullName || email.split('@')[0],
+      email: verifiedProfile.email,
+      fullName: verifiedProfile.fullName,
       ip,
       userAgent
     });
 
-    setSessionCookie(res, result.sessionId);
+    setSessionCookie(req, res, result.sessionId);
 
     res.json({
       success: true,
       isNewUser: result.isNewUser,
       message: result.isNewUser ? 'Google Sign Up successful' : 'Google Sign In successful',
+      sessionId: result.sessionId,
       user: {
         id: result.user.id,
         email: result.user.email,
@@ -328,11 +430,12 @@ authRouter.post('/staff-login', rateLimiterRegistry.createMiddleware('auth'), as
     bruteForceProtection.recordSuccessfulLogin(email, ip);
 
     // Set Secure HTTP-Only Cookie
-    setSessionCookie(res, result.sessionId);
+    setSessionCookie(req, res, result.sessionId);
 
     res.json({
       success: true,
       message: `Welcome to Staff Portal, ${result.user.fullName}`,
+      sessionId: result.sessionId,
       user: {
         id: result.user.id,
         email: result.user.email,
@@ -363,11 +466,12 @@ authRouter.post('/mfa/verify-login', rateLimiterRegistry.createMiddleware('auth'
       return res.status(401).json({ error: result.error || 'MFA token verification failed' });
     }
 
-    setSessionCookie(res, result.sessionId);
+    setSessionCookie(req, res, result.sessionId);
 
     res.json({
       success: true,
       message: 'Two-factor authentication verified successfully',
+      sessionId: result.sessionId,
       user: {
         id: result.user.id,
         email: result.user.email,
@@ -390,8 +494,7 @@ authRouter.post('/mfa/verify-login', rateLimiterRegistry.createMiddleware('auth'
 // 5c. MFA SETUP & CONFIGURATION (FOR CLIENTS & STAFF)
 authRouter.post('/mfa/setup', (req: Request, res: Response) => {
   try {
-    const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    const sessionId = getRequestSessionId(req);
     if (!sessionId) return res.status(401).json({ error: 'Authentication required' });
 
     const session = iamStore.validateSession(sessionId);
@@ -421,8 +524,7 @@ authRouter.post('/mfa/setup', (req: Request, res: Response) => {
 // 5d. MFA CONFIRM & ACTIVATE
 authRouter.post('/mfa/confirm', (req: Request, res: Response) => {
   try {
-    const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    const sessionId = getRequestSessionId(req);
     if (!sessionId) return res.status(401).json({ error: 'Authentication required' });
 
     const session = iamStore.validateSession(sessionId);
@@ -453,8 +555,7 @@ authRouter.post('/mfa/confirm', (req: Request, res: Response) => {
 // 5e. MFA DISABLE
 authRouter.post('/mfa/disable', (req: Request, res: Response) => {
   try {
-    const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    const sessionId = getRequestSessionId(req);
     if (!sessionId) return res.status(401).json({ error: 'Authentication required' });
 
     const session = iamStore.validateSession(sessionId);
@@ -474,8 +575,7 @@ authRouter.post('/mfa/disable', (req: Request, res: Response) => {
 // 6. GET CURRENT AUTHENTICATED USER SESSION (/api/auth/me)
 authRouter.get('/me', (req: Request, res: Response) => {
   try {
-    const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    const sessionId = getRequestSessionId(req);
 
     if (!sessionId) {
       return res.status(401).json({ authenticated: false, message: 'No active session cookie found.' });
@@ -483,13 +583,13 @@ authRouter.get('/me', (req: Request, res: Response) => {
 
     const session = iamStore.validateSession(sessionId);
     if (!session) {
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       return res.status(401).json({ authenticated: false, message: 'Session expired or revoked.' });
     }
 
     const user = iamStore.findUserById(session.userId);
     if (!user) {
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       return res.status(401).json({ authenticated: false, message: 'User account not found.' });
     }
 
@@ -533,14 +633,13 @@ authRouter.get('/me', (req: Request, res: Response) => {
 // 7. LOGOUT (REVOKE SESSION & CLEAR COOKIE)
 authRouter.post('/logout', (req: Request, res: Response) => {
   try {
-    const cookies = parseCookies(req.headers.cookie);
-    const sessionId = cookies[SESSION_COOKIE_NAME];
+    const sessionId = getRequestSessionId(req);
 
     if (sessionId) {
       iamStore.revokeSession(sessionId);
     }
 
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     res.json({ success: true, message: 'Logged out successfully' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Logout failed' });

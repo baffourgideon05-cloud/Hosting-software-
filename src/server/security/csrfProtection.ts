@@ -20,11 +20,12 @@ class CsrfProtectionService {
     return token;
   }
 
-  public setTokenCookie(res: Response, token: string) {
-    res.setHeader(
-      'Set-Cookie',
-      `${CSRF_COOKIE_NAME}=${token}; Path=/; SameSite=Lax`
-    );
+  public setTokenCookie(res: Response, token: string, isHttps: boolean = false) {
+    res.cookie(CSRF_COOKIE_NAME, token, {
+      path: '/',
+      sameSite: isHttps ? 'none' : 'lax',
+      secure: isHttps,
+    });
   }
 
   public parseCookie(cookieHeader?: string, name: string = CSRF_COOKIE_NAME): string | null {
@@ -35,13 +36,16 @@ class CsrfProtectionService {
 
   public middleware() {
     return (req: Request, res: Response, next: NextFunction) => {
+      const fwdProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+      const isHttps = req.secure || fwdProto.includes('https');
+
       // 1. Safe read-only HTTP methods do not mutate state
       if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         // Ensure client has a CSRF cookie on initial visit
         const existingCookie = this.parseCookie(req.headers.cookie);
         if (!existingCookie) {
           const newToken = this.generateToken();
-          this.setTokenCookie(res, newToken);
+          this.setTokenCookie(res, newToken, isHttps);
         }
         return next();
       }
@@ -59,6 +63,10 @@ class CsrfProtectionService {
         url.includes('/api/auth/verify-reset-token') ||
         url.includes('/api/auth/resend-verification') ||
         url.includes('/api/auth/login') ||
+        url.includes('/api/auth/staff-login') ||
+        url.includes('/api/auth/google') ||
+        url.includes('/api/auth/mfa/verify-login') ||
+        url.includes('/api/auth/logout') ||
         url.includes('/api/auth/register') ||
         url.includes('/api/email/send') ||
         url.includes('/api/email/test-connection') ||

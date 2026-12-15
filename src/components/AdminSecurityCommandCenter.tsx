@@ -53,6 +53,7 @@ import {
   GitCommit
 } from 'lucide-react';
 import { SystemUser } from '../services/systemDatabase';
+import { securityFetch, syncBackendSession } from '../services/securityApi';
 import { AdminSecureBackupsHub } from './AdminSecureBackupsHub';
 import { AdminDisasterRecoveryHub } from './AdminDisasterRecoveryHub';
 import { AdminSecurityScanSchedulerHub } from './AdminSecurityScanSchedulerHub';
@@ -108,6 +109,10 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const [loading, setLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [socError, setSocError] = useState<{ type: 'auth' | 'network'; message: string } | null>(null);
+  const [reauthEmail, setReauthEmail] = useState(currentUser?.email || '');
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [isReauthenticating, setIsReauthenticating] = useState(false);
 
   // 1. Overview & Stats State
   const [overview, setOverview] = useState<any>(null);
@@ -246,57 +251,168 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Initial Fetch & Real-time Live Stream Poller
-  useEffect(() => {
-    fetchOverview();
-    fetchWafData();
-    fetchIpData();
-    fetchRateLimitData();
-    fetchBruteForceData();
-    fetchSessions();
-    fetchVulnerabilities();
-    fetchRbacRoles();
-    fetchPaymentSecurityData();
-    fetchMalwareAndFimData();
-    fetchSecretsVaultData();
-    fetchDatabaseShieldData();
-    fetchSecurityHeadersData();
-    fetchSslData();
-    fetchBotData();
-    fetchGeoData();
-    fetchLiveEventsData();
-    fetchAlertsData();
-    fetchUptimeData();
-    fetchVulnAuditData();
-    fetchVirtualRulesData();
-
-    const interval = setInterval(() => {
-      if (isAutoStreaming) {
-        fetchLiveEventsData();
-        fetchAlertsData();
-      }
-    }, 7000);
-
-    return () => clearInterval(interval);
-  }, [isAutoStreaming]);
-
-  const fetchOverview = async () => {
-    try {
-      const res = await fetch('/api/security/overview');
-      if (res.ok) {
-        const data = await res.json();
-        setOverview(data);
-      }
-    } catch (err) {
-      console.error('Failed to load overview', err);
+  const applyDashboardBundle = (bundle: any) => {
+    if (!bundle) return;
+    if (bundle.overview) setOverview(bundle.overview);
+    if (Array.isArray(bundle.wafRules)) setWafRules(bundle.wafRules);
+    if (Array.isArray(bundle.threats)) setThreatLogs(bundle.threats);
+    if (Array.isArray(bundle.bannedIps)) setBannedIps(bundle.bannedIps);
+    if (Array.isArray(bundle.whitelistedIps)) setWhitelistedIps(bundle.whitelistedIps);
+    if (bundle.rateLimits) setRateLimitData(bundle.rateLimits);
+    if (bundle.bruteForce) setBruteForceData(bundle.bruteForce);
+    if (Array.isArray(bundle.sessions)) setSessionFleet(bundle.sessions);
+    if (bundle.vulnerabilities) setVulnAudit(bundle.vulnerabilities);
+    if (Array.isArray(bundle.roles)) setRbacRoles(bundle.roles);
+    if (bundle.paymentSecurity) {
+      setPaymentLedger(bundle.paymentSecurity.records || []);
+      setPaymentStats(bundle.paymentSecurity.stats || null);
+    }
+    if (bundle.malwareReport !== undefined) setMalwareReport(bundle.malwareReport || null);
+    if (bundle.fimReport !== undefined) setFimReport(bundle.fimReport || null);
+    if (bundle.fileInventory !== undefined) setFileInventory(bundle.fileInventory || null);
+    if (bundle.secretsVault !== undefined) setSecretsVault(bundle.secretsVault || null);
+    if (Array.isArray(bundle.secrets)) setSecretsList(bundle.secrets);
+    if (bundle.databaseStats !== undefined) setDbShieldStats(bundle.databaseStats || null);
+    if (bundle.securityHeadersReport !== undefined) setSecurityHeadersReport(bundle.securityHeadersReport || null);
+    if (Array.isArray(bundle.sslReports)) setSslReports(bundle.sslReports);
+    if (bundle.botStats) {
+      setBotStats(bundle.botStats.stats || null);
+      setBotDetections(bundle.botStats.recentDetections || []);
+      if (bundle.botStats.stats?.mode) setBotMode(bundle.botStats.stats.mode);
+    }
+    if (bundle.geo) {
+      setGeoConfig(bundle.geo.config || null);
+      setGeoRecentBlocks(bundle.geo.recentBlocks || []);
+    }
+    if (Array.isArray(bundle.liveEvents)) setLiveEvents(bundle.liveEvents);
+    if (bundle.alerts) {
+      setSecurityAlerts(bundle.alerts.alerts || []);
+      setAlertRules(bundle.alerts.rules || []);
+      setAlertStats(bundle.alerts.stats || null);
+    }
+    if (bundle.uptime !== undefined) setUptimeReport(bundle.uptime || null);
+    if (bundle.vulnAuditReport !== undefined) setVulnAuditReport(bundle.vulnAuditReport || null);
+    if (bundle.virtualRules) {
+      setVirtualRules(bundle.virtualRules.rules || []);
+      setVirtualRuleStats(bundle.virtualRules.stats || null);
     }
   };
 
-  const fetchWafData = async () => {
+  const loadDashboardBundle = async (signal?: AbortSignal, notifyOnSuccess = false) => {
+    setLoading(true);
+    try {
+      const res = await securityFetch('/api/security/dashboard-bundle', { signal });
+      if (signal?.aborted) return;
+
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          setSocError({
+            type: 'auth',
+            message: 'Administrator session requires verification in this preview context. Confirm your staff/admin password below to load live telemetry.'
+          });
+        } else {
+          setSocError({
+            type: 'network',
+            message: `Security API returned status ${res.status}. Click Retry to reconnect.`
+          });
+        }
+        return;
+      }
+
+      const bundle = await res.json();
+      if (signal?.aborted) return;
+      applyDashboardBundle(bundle);
+      setSocError(null);
+      if (notifyOnSuccess) {
+        showToast('Security telemetry refreshed live');
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
+      setSocError({
+        type: 'network',
+        message: 'Unable to reach Security Command Center backend. Please wait a moment and retry.'
+      });
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
+  // Single Consolidated Initial Fetch (Abort-safe under React StrictMode)
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadDashboardBundle(controller.signal);
+    return () => controller.abort();
+  }, []);
+
+  // Scoped Real-time Live Stream Poller (only polls active live feed views)
+  useEffect(() => {
+    if (!isAutoStreaming || socError) return;
+    const controller = new AbortController();
+    const interval = setInterval(() => {
+      if (activeTab === 'live_events' || activeTab === 'overview') {
+        void fetchLiveEventsData(controller.signal);
+      }
+      if (activeTab === 'security_alerts' || activeTab === 'overview') {
+        void fetchAlertsData(controller.signal);
+      }
+    }, 7000);
+
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [isAutoStreaming, activeTab, socError]);
+
+  const handleSocReauth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reauthEmail.trim() || !reauthPassword) return;
+    setIsReauthenticating(true);
+    try {
+      let result = await syncBackendSession('/api/auth/staff-login', {
+        email: reauthEmail.trim(),
+        password: reauthPassword,
+      });
+      if (!result.success) {
+        result = await syncBackendSession('/api/auth/login', {
+          email: reauthEmail.trim(),
+          password: reauthPassword,
+        });
+      }
+      if (result.success) {
+        setReauthPassword('');
+        setSocError(null);
+        showToast('Administrator session verified. Syncing live SOC telemetry...');
+        await loadDashboardBundle();
+      } else {
+        showToast(result.error || 'Verification failed. Please check your credentials.');
+      }
+    } finally {
+      setIsReauthenticating(false);
+    }
+  };
+
+  const fetchOverview = async (signal?: AbortSignal) => {
+    try {
+      const res = await securityFetch('/api/security/overview', { signal });
+      if (res.ok) {
+        const data = await res.json();
+        setOverview(data);
+        setSocError(null);
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Overview refresh deferred:', err?.message || err);
+      }
+    }
+  };
+
+  const fetchWafData = async (signal?: AbortSignal) => {
     try {
       const [resRules, resThreats] = await Promise.all([
-        fetch('/api/security/waf/rules'),
-        fetch('/api/security/threats')
+        securityFetch('/api/security/waf/rules', { signal }),
+        securityFetch('/api/security/threats', { signal })
       ]);
       if (resRules.ok) {
         const d = await resRules.json();
@@ -306,106 +422,122 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
         const d = await resThreats.json();
         setThreatLogs(d.threats || []);
       }
-    } catch (err) {
-      console.error('Failed to load WAF data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('WAF refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchIpData = async () => {
+  const fetchIpData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/waf/ips');
+      const res = await securityFetch('/api/security/waf/ips', { signal });
       if (res.ok) {
         const d = await res.json();
         setBannedIps(d.bannedIps || []);
         setWhitelistedIps(d.whitelistedIps || []);
       }
-    } catch (err) {
-      console.error('Failed to load IP data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('IP firewall refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchRateLimitData = async () => {
+  const fetchRateLimitData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/rate-limits');
+      const res = await securityFetch('/api/security/rate-limits', { signal });
       if (res.ok) {
         const d = await res.json();
         setRateLimitData(d);
       }
-    } catch (err) {
-      console.error('Failed to load rate limits', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Rate limits refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchBruteForceData = async () => {
+  const fetchBruteForceData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/failed-logins');
+      const res = await securityFetch('/api/security/failed-logins', { signal });
       if (res.ok) {
         const d = await res.json();
         setBruteForceData(d);
       }
-    } catch (err) {
-      console.error('Failed to load brute force data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Brute force refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchSessions = async () => {
+  const fetchSessions = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/sessions');
+      const res = await securityFetch('/api/security/sessions', { signal });
       if (res.ok) {
         const d = await res.json();
         setSessionFleet(d.sessions || []);
       }
-    } catch (err) {
-      console.error('Failed to load session fleet', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Session fleet refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchVulnerabilities = async () => {
+  const fetchVulnerabilities = async (signal?: AbortSignal) => {
     setIsAuditing(true);
     try {
-      const res = await fetch('/api/security/vulnerabilities');
+      const res = await securityFetch('/api/security/vulnerabilities', { signal });
       if (res.ok) {
         const d = await res.json();
         setVulnAudit(d);
       }
-    } catch (err) {
-      console.error('Failed to run audit', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Vulnerability audit deferred:', err?.message || err);
+      }
     } finally {
       setIsAuditing(false);
     }
   };
 
-  const fetchRbacRoles = async () => {
+  const fetchRbacRoles = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/rbac/roles');
+      const res = await securityFetch('/api/security/rbac/roles', { signal });
       if (res.ok) {
         const d = await res.json();
         setRbacRoles(d.roles || []);
       }
-    } catch (err) {
-      console.error('Failed to load RBAC roles', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('RBAC refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchPaymentSecurityData = async () => {
+  const fetchPaymentSecurityData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/payments/idempotency');
+      const res = await securityFetch('/api/security/payments/idempotency', { signal });
       if (res.ok) {
         const d = await res.json();
         setPaymentLedger(d.records || []);
         setPaymentStats(d.stats || null);
       }
-    } catch (err) {
-      console.error('Failed to load payment security data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Payment security refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchMalwareAndFimData = async () => {
+  const fetchMalwareAndFimData = async (signal?: AbortSignal) => {
     try {
       const [resMalware, resFim, resInventory] = await Promise.all([
-        fetch('/api/security/malware/last-report'),
-        fetch('/api/security/fim/verify'),
-        fetch('/api/security/files/inventory'),
+        securityFetch('/api/security/malware/last-report', { signal }),
+        securityFetch('/api/security/fim/verify', { signal }),
+        securityFetch('/api/security/files/inventory', { signal }),
       ]);
       if (resMalware.ok) {
         const d = await resMalware.json();
@@ -419,45 +551,53 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
         const d = await resInventory.json();
         setFileInventory(d);
       }
-    } catch (err) {
-      console.error('Failed to load malware/FIM data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Malware/FIM refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchSecretsVaultData = async () => {
+  const fetchSecretsVaultData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/secrets');
+      const res = await securityFetch('/api/security/secrets', { signal });
       if (res.ok) {
         const d = await res.json();
         setSecretsVault(d.vault || null);
         setSecretsList(d.secrets || []);
       }
-    } catch (err) {
-      console.error('Failed to load secrets vault data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Secrets vault refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchDatabaseShieldData = async () => {
+  const fetchDatabaseShieldData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/database/stats');
+      const res = await securityFetch('/api/security/database/stats', { signal });
       if (res.ok) {
         const d = await res.json();
         setDbShieldStats(d.stats || null);
       }
-    } catch (err) {
-      console.error('Failed to load database shield data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Database shield refresh deferred:', err?.message || err);
+      }
     }
   };
 
-  const fetchSecurityHeadersData = async () => {
+  const fetchSecurityHeadersData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/headers');
+      const res = await securityFetch('/api/security/headers', { signal });
       if (res.ok) {
         const d = await res.json();
         setSecurityHeadersReport(d.report || null);
       }
-    } catch (err) {
-      console.error('Failed to load security headers data', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Security headers refresh deferred:', err?.message || err);
+      }
     }
   };
 
@@ -467,7 +607,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setIsVerifyingPayment(true);
     setPaymentVerifyResult(null);
     try {
-      const res = await fetch('/api/security/payments/verify-test', {
+      const res = await securityFetch('/api/security/payments/verify-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -492,7 +632,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleScanMalware = async () => {
     setIsScanningMalware(true);
     try {
-      const res = await fetch('/api/security/malware/scan', { method: 'POST' });
+      const res = await securityFetch('/api/security/malware/scan', { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
         setMalwareReport(d.report);
@@ -511,7 +651,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleVerifyFim = async () => {
     setIsCheckingFim(true);
     try {
-      const res = await fetch('/api/security/fim/verify');
+      const res = await securityFetch('/api/security/fim/verify');
       const d = await res.json();
       if (res.ok) {
         setFimReport(d.report);
@@ -529,7 +669,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleGenerateFimBaseline = async () => {
     setIsGeneratingBaseline(true);
     try {
-      const res = await fetch('/api/security/fim/baseline', { method: 'POST' });
+      const res = await securityFetch('/api/security/fim/baseline', { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
         setFimReport(d.report);
@@ -549,7 +689,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     if (!rotateSecretKey || !rotateSecretVal) return;
     setIsRotatingSecret(true);
     try {
-      const res = await fetch('/api/security/secrets/rotate', {
+      const res = await securityFetch('/api/security/secrets/rotate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -579,7 +719,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setIsTestingDbQuery(true);
     setTestDbQueryResult(null);
     try {
-      const res = await fetch('/api/security/database/inspect-query', {
+      const res = await securityFetch('/api/security/database/inspect-query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: testDbQueryInput.trim() })
@@ -602,7 +742,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setUploadResult(null);
     try {
       const base64 = btoa(uploadContentText);
-      const res = await fetch('/api/security/files/upload', {
+      const res = await securityFetch('/api/security/files/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -625,7 +765,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 15. SSL Monitor Handlers (Item 21)
   const fetchSslData = async () => {
     try {
-      const res = await fetch('/api/security/ssl/status');
+      const res = await securityFetch('/api/security/ssl/status');
       if (res.ok) {
         const d = await res.json();
         setSslReports(d.reports || []);
@@ -641,7 +781,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setIsCheckingSsl(true);
     setSslCheckResult(null);
     try {
-      const res = await fetch('/api/security/ssl/check', {
+      const res = await securityFetch('/api/security/ssl/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ domain: testSslDomain.trim() })
@@ -660,7 +800,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 16. Bot Protection Handlers (Item 22)
   const fetchBotData = async () => {
     try {
-      const res = await fetch('/api/security/bots/stats');
+      const res = await securityFetch('/api/security/bots/stats');
       if (res.ok) {
         const d = await res.json();
         setBotStats(d.stats);
@@ -674,7 +814,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleUpdateBotMode = async (newMode: string) => {
     try {
-      const res = await fetch('/api/security/bots/mode', {
+      const res = await securityFetch('/api/security/bots/mode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: newMode })
@@ -692,7 +832,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 17. Region Access Handlers (Item 24)
   const fetchGeoData = async () => {
     try {
-      const res = await fetch('/api/security/geo/config');
+      const res = await securityFetch('/api/security/geo/config');
       if (res.ok) {
         const d = await res.json();
         setGeoConfig(d.config);
@@ -711,7 +851,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
       : [...currentBlocked, countryCode];
 
     try {
-      const res = await fetch('/api/security/geo/config', {
+      const res = await securityFetch('/api/security/geo/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ blockedCountries: newBlocked })
@@ -729,7 +869,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     e.preventDefault();
     if (!testGeoIp.trim()) return;
     try {
-      const res = await fetch('/api/security/geo/lookup', {
+      const res = await securityFetch('/api/security/geo/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ip: testGeoIp.trim() })
@@ -743,18 +883,20 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   };
 
   // 18. Live Events Handlers (Items 25 & 26)
-  const fetchLiveEventsData = async () => {
+  const fetchLiveEventsData = async (signal?: AbortSignal) => {
     try {
       const query = new URLSearchParams();
       if (eventFilterCategory !== 'ALL') query.set('category', eventFilterCategory);
       if (eventMinSeverity !== 'ALL') query.set('minSeverity', eventMinSeverity);
-      const res = await fetch(`/api/security/events/recent?${query.toString()}`);
+      const res = await securityFetch(`/api/security/events/recent?${query.toString()}`, { signal });
       if (res.ok) {
         const d = await res.json();
         setLiveEvents(d.events || []);
       }
-    } catch (err) {
-      console.error('Failed to load live security events', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Live security events refresh deferred:', err?.message || err);
+      }
     }
   };
 
@@ -769,23 +911,25 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   };
 
   // 19. Security Alerts Handlers (Item 27)
-  const fetchAlertsData = async () => {
+  const fetchAlertsData = async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/security/alerts');
+      const res = await securityFetch('/api/security/alerts', { signal });
       if (res.ok) {
         const d = await res.json();
         setSecurityAlerts(d.alerts || []);
         setAlertRules(d.rules || []);
         setAlertStats(d.stats);
       }
-    } catch (err) {
-      console.error('Failed to load alerts', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Security alerts refresh deferred:', err?.message || err);
+      }
     }
   };
 
   const handleAcknowledgeAlert = async (id: string) => {
     try {
-      const res = await fetch(`/api/security/alerts/${id}/acknowledge`, { method: 'POST' });
+      const res = await securityFetch(`/api/security/alerts/${id}/acknowledge`, { method: 'POST' });
       if (res.ok) {
         showToast('Alert acknowledged');
         fetchAlertsData();
@@ -797,7 +941,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleResolveAlert = async (id: string) => {
     try {
-      const res = await fetch(`/api/security/alerts/${id}/resolve`, { method: 'POST' });
+      const res = await securityFetch(`/api/security/alerts/${id}/resolve`, { method: 'POST' });
       if (res.ok) {
         showToast('Alert resolved successfully');
         fetchAlertsData();
@@ -809,7 +953,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleDismissAlert = async (id: string) => {
     try {
-      const res = await fetch(`/api/security/alerts/${id}/dismiss`, { method: 'POST' });
+      const res = await securityFetch(`/api/security/alerts/${id}/dismiss`, { method: 'POST' });
       if (res.ok) {
         showToast('Alert dismissed');
         fetchAlertsData();
@@ -821,7 +965,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleToggleAlertRule = async (code: string, currentEnabled: boolean) => {
     try {
-      const res = await fetch(`/api/security/alerts/rules/${code}/toggle`, {
+      const res = await securityFetch(`/api/security/alerts/rules/${code}/toggle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !currentEnabled })
@@ -838,7 +982,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 20. Uptime Monitor Handlers (Item 28)
   const fetchUptimeData = async () => {
     try {
-      const res = await fetch('/api/security/uptime/status');
+      const res = await securityFetch('/api/security/uptime/status');
       if (res.ok) {
         const d = await res.json();
         setUptimeReport(d.report);
@@ -851,7 +995,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handlePingUptime = async () => {
     setIsPingingUptime(true);
     try {
-      const res = await fetch('/api/security/uptime/ping', { method: 'POST' });
+      const res = await securityFetch('/api/security/uptime/ping', { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
         setUptimeReport(d.report);
@@ -867,7 +1011,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 21. Vulnerability Management Handlers (Item 29)
   const fetchVulnAuditData = async () => {
     try {
-      const res = await fetch('/api/security/vulnerabilities/audit');
+      const res = await securityFetch('/api/security/vulnerabilities/audit');
       if (res.ok) {
         const d = await res.json();
         setVulnAuditReport(d.report);
@@ -880,7 +1024,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleRunVulnScan = async () => {
     setIsAuditingVulns(true);
     try {
-      const res = await fetch('/api/security/vulnerabilities/scan', { method: 'POST' });
+      const res = await securityFetch('/api/security/vulnerabilities/scan', { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
         setVulnAuditReport(d.report);
@@ -896,7 +1040,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // 22. Virtual Security Rules Handlers (Item 30)
   const fetchVirtualRulesData = async () => {
     try {
-      const res = await fetch('/api/security/virtual-rules');
+      const res = await securityFetch('/api/security/virtual-rules');
       if (res.ok) {
         const d = await res.json();
         setVirtualRules(d.rules || []);
@@ -911,7 +1055,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     e.preventDefault();
     if (!newVrName || !newVrPattern) return;
     try {
-      const res = await fetch('/api/security/virtual-rules', {
+      const res = await securityFetch('/api/security/virtual-rules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -942,7 +1086,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleToggleVirtualRule = async (id: string, currentEnabled: boolean) => {
     try {
-      const res = await fetch(`/api/security/virtual-rules/${id}/toggle`, {
+      const res = await securityFetch(`/api/security/virtual-rules/${id}/toggle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !currentEnabled })
@@ -958,7 +1102,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleDeleteVirtualRule = async (id: string) => {
     try {
-      const res = await fetch(`/api/security/virtual-rules/${id}`, { method: 'DELETE' });
+      const res = await securityFetch(`/api/security/virtual-rules/${id}`, { method: 'DELETE' });
       if (res.ok) {
         showToast(`Virtual rule ${id} removed`);
         fetchVirtualRulesData();
@@ -971,7 +1115,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   // Actions
   const handleToggleWafRule = async (ruleId: string, currentEnabled: boolean) => {
     try {
-      const res = await fetch(`/api/security/waf/rules/${ruleId}/toggle`, {
+      const res = await securityFetch(`/api/security/waf/rules/${ruleId}/toggle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !currentEnabled })
@@ -990,7 +1134,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleSimulateWaf = async () => {
     setIsSimulating(true);
     try {
-      const res = await fetch('/api/security/waf/simulate', {
+      const res = await securityFetch('/api/security/waf/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ payload: simPayload, source: simSource })
@@ -1010,7 +1154,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     e.preventDefault();
     if (!newBanIp) return;
     try {
-      const res = await fetch('/api/security/waf/ban-ip', {
+      const res = await securityFetch('/api/security/waf/ban-ip', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ip: newBanIp, reason: newBanReason, durationMinutes: newBanMinutes })
@@ -1029,7 +1173,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleUnbanIp = async (ip: string) => {
     try {
-      const res = await fetch('/api/security/waf/unban-ip', {
+      const res = await securityFetch('/api/security/waf/unban-ip', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ip })
@@ -1048,7 +1192,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     e.preventDefault();
     if (!newWhitelistIp) return;
     try {
-      const res = await fetch('/api/security/waf/whitelist-ip', {
+      const res = await securityFetch('/api/security/waf/whitelist-ip', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ip: newWhitelistIp })
@@ -1065,7 +1209,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleRemoveWhitelistIp = async (ip: string) => {
     try {
-      const res = await fetch(`/api/security/waf/whitelist-ip/${encodeURIComponent(ip)}`, {
+      const res = await securityFetch(`/api/security/waf/whitelist-ip/${encodeURIComponent(ip)}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -1079,7 +1223,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleUnlockAccount = async (email: string) => {
     try {
-      const res = await fetch('/api/security/unlock-account', {
+      const res = await securityFetch('/api/security/unlock-account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
@@ -1096,7 +1240,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
   const handleRevokeSession = async (sessionId: string) => {
     try {
-      const res = await fetch('/api/security/revoke-session', {
+      const res = await securityFetch('/api/security/revoke-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId })
@@ -1122,7 +1266,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     }
     setPendingKillUserId(null);
     try {
-      const res = await fetch('/api/security/revoke-all-sessions', {
+      const res = await securityFetch('/api/security/revoke-all-sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId })
@@ -1141,7 +1285,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
   const handleUpdateRateLimit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/security/rate-limits/update', {
+      const res = await securityFetch('/api/security/rate-limits/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1166,7 +1310,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
     setIsSudoAuthenticating(true);
 
     try {
-      const res = await fetch('/api/security/admin/reauth', {
+      const res = await securityFetch('/api/security/admin/reauth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1257,19 +1401,13 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
 
           <button
             onClick={() => {
-              fetchOverview();
-              fetchWafData();
-              fetchIpData();
-              fetchRateLimitData();
-              fetchBruteForceData();
-              fetchSessions();
-              fetchVulnerabilities();
-              showToast('Security telemetry refreshed live');
+              void loadDashboardBundle(undefined, true);
             }}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/20 flex items-center gap-2 transition-all"
+            disabled={loading}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/20 flex items-center gap-2 transition-all"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Sync SOC</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'Syncing SOC...' : 'Sync SOC'}</span>
           </button>
 
           {onBack && (
@@ -1282,6 +1420,65 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
           )}
         </div>
       </div>
+
+      {/* Connection / Session Banner */}
+      {socError && (
+        <div className={`rounded-2xl border p-4 sm:p-5 ${
+          socError.type === 'auth'
+            ? 'bg-amber-950/30 border-amber-500/40 text-amber-100'
+            : 'bg-rose-950/30 border-rose-500/40 text-rose-100'
+        }`}>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${
+                socError.type === 'auth' ? 'text-amber-400' : 'text-rose-400'
+              }`} />
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  {socError.type === 'auth' ? 'Administrator Session Verification Required' : 'Security Backend Connection Interrupted'}
+                </h3>
+                <p className="text-xs text-slate-300 mt-0.5">{socError.message}</p>
+              </div>
+            </div>
+
+            {socError.type === 'network' ? (
+              <button
+                onClick={() => void loadDashboardBundle(undefined, true)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shrink-0 self-start lg:self-auto"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Connection
+              </button>
+            ) : (
+              <form onSubmit={handleSocReauth} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={reauthEmail}
+                  onChange={(e) => setReauthEmail(e.target.value)}
+                  placeholder="Admin Email"
+                  className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                  required
+                />
+                <input
+                  type="password"
+                  value={reauthPassword}
+                  onChange={(e) => setReauthPassword(e.target.value)}
+                  placeholder="Admin Password"
+                  className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={isReauthenticating}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black rounded-xl transition-all disabled:opacity-60"
+                >
+                  {isReauthenticating ? 'Verifying...' : 'Unlock & Sync SOC'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Primary SOC Navigation Bar */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none border-b border-slate-800/80">
@@ -2180,7 +2377,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
               </div>
 
               <button
-                onClick={fetchSessions}
+                onClick={() => void fetchSessions()}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -2430,7 +2627,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
                   SCORE: {vulnAudit?.grade || 'A+'} ({vulnAudit?.passedCount || 10}/{vulnAudit?.totalChecks || 10} Checks Passed)
                 </span>
                 <button
-                  onClick={fetchVulnerabilities}
+                  onClick={() => void fetchVulnerabilities()}
                   disabled={isAuditing}
                   className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all"
                 >
@@ -2684,7 +2881,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
                 </p>
               </div>
               <button
-                onClick={fetchPaymentSecurityData}
+                onClick={() => void fetchPaymentSecurityData()}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 rounded-xl flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -3166,7 +3363,7 @@ export const AdminSecurityCommandCenter: React.FC<AdminSecurityCommandCenterProp
               </p>
             </div>
             <button
-              onClick={fetchSecurityHeadersData}
+              onClick={() => void fetchSecurityHeadersData()}
               className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 shadow-md shadow-indigo-600/20"
             >
               <RefreshCw className="w-3.5 h-3.5" />

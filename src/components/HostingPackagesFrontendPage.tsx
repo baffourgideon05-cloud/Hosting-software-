@@ -86,8 +86,15 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
 
   // Coupon / Promo Code State
   const [couponInput, setCouponInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<{ code: string; discountPercent: number; message: string } | null>(null);
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discountPercent: number;
+    discountType?: 'percent' | 'fixed';
+    fixedDiscountAmount?: number;
+    message: string;
+  } | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [expandedPlanDescId, setExpandedPlanDescId] = useState<string | null>(null);
 
   // Comparison Matrix & FAQ States
   const [showComparison, setShowComparison] = useState(false);
@@ -130,48 +137,54 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
 
   // Calculate pricing for a plan based on current billing cycle
   const getCyclePricing = (plan: HostingPlan) => {
-    let rawTotal = plan.pricing.annual || 79.90;
+    let rawTotal = plan.pricing.annual ?? 79.90;
     let monthsInCycle = 12;
     let years = 1;
 
     switch (billingCycle) {
       case 'monthly':
-        rawTotal = plan.pricing.monthly || (plan.pricing.annual ? plan.pricing.annual / 12 : 7.99);
+        rawTotal = plan.pricing.monthly ?? (plan.pricing.annual !== undefined ? plan.pricing.annual / 12 : 7.99);
         monthsInCycle = 1;
         years = 1;
         break;
       case 'quarterly':
-        rawTotal = plan.pricing.quarterly || (plan.pricing.monthly ? plan.pricing.monthly * 3 : 22.50);
+        rawTotal = plan.pricing.quarterly ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 3 : 22.50);
         monthsInCycle = 3;
         years = 1;
         break;
       case 'semiAnnual':
-        rawTotal = plan.pricing.semiAnnual || (plan.pricing.monthly ? plan.pricing.monthly * 6 : 43.15);
+        rawTotal = plan.pricing.semiAnnual ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 6 : 43.15);
         monthsInCycle = 6;
         years = 1;
         break;
       case 'annual':
-        rawTotal = plan.pricing.annual || (plan.pricing.monthly ? plan.pricing.monthly * 10 : 79.90);
+        rawTotal = plan.pricing.annual ?? (plan.pricing.monthly !== undefined ? plan.pricing.monthly * 10 : 79.90);
         monthsInCycle = 12;
         years = 1;
         break;
       case 'biennial':
-        rawTotal = plan.pricing.biennial || (plan.pricing.annual ? plan.pricing.annual * 1.8 : 143.80);
+        rawTotal = plan.pricing.biennial ?? (plan.pricing.annual !== undefined ? plan.pricing.annual * 1.8 : 143.80);
         monthsInCycle = 24;
         years = 2;
         break;
       case 'triennial':
-        rawTotal = plan.pricing.triennial || (plan.pricing.annual ? plan.pricing.annual * 2.4 : 191.70);
+        rawTotal = plan.pricing.triennial ?? (plan.pricing.annual !== undefined ? plan.pricing.annual * 2.4 : 191.70);
         monthsInCycle = 36;
         years = 3;
         break;
     }
 
-    // Apply active coupon discount if applicable
+    const isFree = Boolean(plan.isFreePackage || rawTotal === 0);
+
+    // Apply active coupon discount only on paid plans
     let finalTotal = rawTotal;
     let discountAmount = 0;
-    if (appliedPromo) {
-      discountAmount = (rawTotal * appliedPromo.discountPercent) / 100;
+    if (appliedPromo && rawTotal > 0) {
+      if (appliedPromo.discountType === 'fixed' && appliedPromo.fixedDiscountAmount) {
+        discountAmount = Math.min(rawTotal, appliedPromo.fixedDiscountAmount);
+      } else {
+        discountAmount = (rawTotal * appliedPromo.discountPercent) / 100;
+      }
       finalTotal = Math.max(0, rawTotal - discountAmount);
     }
 
@@ -184,6 +197,7 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
       discountAmount,
       monthsInCycle,
       years,
+      isFree,
     };
   };
 
@@ -228,16 +242,20 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
   };
 
   // Coupon Verification
-  const handleApplyCoupon = (e: React.FormEvent) => {
+  const handleApplyCoupon = (e: React.FormEvent, directCode?: string) => {
     e.preventDefault();
-    if (!couponInput.trim()) return;
+    const code = (directCode ?? couponInput).trim().toUpperCase();
+    if (!code) return;
 
-    const result = systemDatabase.validatePromotion(couponInput.trim(), currentCategory?.id, undefined, billingCycle);
-    if (result.valid && result.discountPercent) {
+    const result = systemDatabase.validatePromotion(code, currentCategory?.id, undefined, billingCycle);
+    if (result.valid) {
+      setCouponInput(code);
       setAppliedPromo({
-        code: couponInput.trim().toUpperCase(),
-        discountPercent: result.discountPercent,
-        message: result.message || `${result.discountPercent}% discount applied!`,
+        code,
+        discountPercent: result.discountPercent || 0,
+        discountType: result.discountType,
+        fixedDiscountAmount: result.fixedDiscountAmount,
+        message: result.message || `${code} discount applied!`,
       });
       setCouponError(null);
     } else {
@@ -492,14 +510,21 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
               <Tag className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <div className="text-xs font-black text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
                 <span>Have a Promo or Coupon Code?</span>
-                <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                  Try "WELCOME20" or "ANNUAL30"
-                </span>
+                {systemDatabase.getHostingPromotions(true).slice(0, 3).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={(e) => handleApplyCoupon(e, p.code)}
+                    className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    {p.code} ({p.discountType === 'fixed' ? `$${p.fixedDiscountAmount ?? p.discountPercent} Off` : `${p.discountPercent}% Off`})
+                  </button>
+                ))}
               </div>
               <p className="text-xs text-slate-500">
-                Apply special discounts directly to your cart checkout session.
+                Apply active admin promo codes directly to your hosting cart checkout.
               </p>
             </div>
           </div>
@@ -508,7 +533,7 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
             <div className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/30 px-4 py-2 rounded-xl">
               <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
-                {appliedPromo.code} Applied ({appliedPromo.discountPercent}% OFF)
+                {appliedPromo.message}
               </span>
               <button
                 onClick={handleRemoveCoupon}
@@ -692,16 +717,29 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             {plan.badge && (
-                              <span className="px-2.5 py-1 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-cyan-300 text-[10px] font-black uppercase tracking-wider border border-blue-200 dark:border-blue-700">
-                                {plan.badge}
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                                pricing.isFree
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                  : 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-cyan-300 border-blue-200 dark:border-blue-700'
+                              }`}>
+                                {pricing.isFree ? systemDatabase.formatFreePlanDuration(plan) : plan.badge}
                               </span>
                             )}
                             <h3 className="text-xl font-black text-slate-900 dark:text-white mt-1.5">
                               {plan.name}
                             </h3>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">
-                              {plan.shortDescription}
+                            <p className={`text-xs text-slate-600 dark:text-slate-400 mt-1 ${expandedPlanDescId === plan.id ? '' : 'line-clamp-2'}`}>
+                              {expandedPlanDescId === plan.id && plan.fullDescription ? plan.fullDescription : plan.shortDescription}
                             </p>
+                            {plan.fullDescription && plan.fullDescription !== plan.shortDescription && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedPlanDescId(expandedPlanDescId === plan.id ? null : plan.id)}
+                                className="text-[11px] font-bold text-blue-600 dark:text-cyan-400 hover:underline mt-1"
+                              >
+                                {expandedPlanDescId === plan.id ? 'Show less' : 'Read full description'}
+                              </button>
+                            )}
                           </div>
 
                           <div className="p-2.5 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 border border-blue-200 dark:border-blue-800 shrink-0">
@@ -711,19 +749,37 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
 
                         {/* Pricing Box */}
                         <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 space-y-1">
-                          <div className="flex items-baseline gap-1">
-                            <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-                              {formatPrice(pricing.monthlyEquivalent, currency)}
-                            </span>
-                            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">/ month</span>
-                          </div>
+                          {pricing.isFree ? (
+                            <>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
+                                  FREE
+                                </span>
+                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                                  ({formatPrice(0, currency)})
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-emerald-600 dark:text-emerald-300 pt-1">
+                                {systemDatabase.formatFreePlanDuration(plan)} • No setup fee
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="flex items-baseline gap-1">
+                                <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
+                                  {formatPrice(pricing.monthlyEquivalent, currency)}
+                                </span>
+                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">/ month</span>
+                              </div>
 
-                          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1">
-                            <span>Billed {formatPrice(pricing.totalBilled, currency)} ({billingCycle})</span>
-                            {pricing.discountAmount > 0 && (
-                              <span className="text-emerald-500 font-bold">Save {formatPrice(pricing.discountAmount, currency)}</span>
-                            )}
-                          </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between pt-1">
+                                <span>Billed {formatPrice(pricing.totalBilled, currency)} ({billingCycle})</span>
+                                {pricing.discountAmount > 0 && (
+                                  <span className="text-emerald-500 font-bold">Save {formatPrice(pricing.discountAmount, currency)}</span>
+                                )}
+                              </div>
+                            </>
+                          )}
                         </div>
 
                         {/* Core Hardware & Limits Specs */}
@@ -805,7 +861,7 @@ export const HostingPackagesFrontendPage: React.FC<HostingPackagesFrontendPagePr
                           }`}
                         >
                           <ShoppingBag className="w-4 h-4" />
-                          <span>Order Now</span>
+                          <span>{pricing.isFree ? 'Claim Free Hosting' : 'Order Now'}</span>
                         </button>
 
                         <button

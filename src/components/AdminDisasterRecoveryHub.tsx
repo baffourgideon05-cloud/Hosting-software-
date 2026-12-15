@@ -21,6 +21,7 @@ import {
   FileText
 } from 'lucide-react';
 import { DisasterPlaybook, DisasterCategory, SoftDeletedItem, IncidentLockdownState } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminDisasterRecoveryHub: React.FC = () => {
   const [playbooks, setPlaybooks] = useState<DisasterPlaybook[]>([]);
@@ -44,8 +45,8 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
     setLoading(true);
     try {
       const [resPlaybooks, resTombstones] = await Promise.all([
-        fetch('/api/security/disaster-recovery/playbooks'),
-        fetch('/api/security/disaster-recovery/tombstones')
+        securityFetch('/api/security/disaster-recovery/playbooks'),
+        securityFetch('/api/security/disaster-recovery/tombstones')
       ]);
 
       if (resPlaybooks.ok) {
@@ -86,7 +87,7 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
     setExecutingCategory(category);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/disaster-recovery/execute', {
+      const res = await securityFetch('/api/security/disaster-recovery/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category, mode })
@@ -108,7 +109,7 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
 
   const handleRestoreTombstone = async (tombstoneId: string) => {
     try {
-      const res = await fetch(`/api/security/disaster-recovery/tombstones/${tombstoneId}/restore`, {
+      const res = await securityFetch(`/api/security/disaster-recovery/tombstones/${tombstoneId}/restore`, {
         method: 'POST'
       });
       const data = await res.json();
@@ -133,7 +134,7 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
       }
       setPendingLiftLockdown(false);
       try {
-        const res = await fetch('/api/security/disaster-recovery/lift-lockdown', { method: 'POST' });
+        const res = await securityFetch('/api/security/disaster-recovery/lift-lockdown', { method: 'POST' });
         const data = await res.json();
         setLockdown(data.state);
         setMessage({ type: 'success', text: data.message });
@@ -150,7 +151,7 @@ export const AdminDisasterRecoveryHub: React.FC = () => {
     const reason = lockdownReason.trim() || 'Active Incident Investigation';
     setShowLockdownPrompt(false);
     try {
-      const res = await fetch('/api/security/disaster-recovery/lockdown', {
+      const res = await securityFetch('/api/security/disaster-recovery/lockdown', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason })

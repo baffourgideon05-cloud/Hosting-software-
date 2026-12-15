@@ -1,3 +1,5 @@
+import { securityFetch, getStoredSessionId, waitForPendingSessionSync } from './securityApi';
+
 export type WhmSsoService = 'cpaneld' | 'webmaild' | 'whostmgrd';
 
 export interface WhmServerPublicInfo {
@@ -83,23 +85,58 @@ export interface WhmSessionLaunchResult {
   code?: string;
 }
 
-function getCsrfHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+export interface WhmDiagnosticsResult {
+  success: boolean;
+  hostname?: string;
+  testedAt?: string;
+  dns?: { ok: boolean; addresses: string[]; blockedPrivate?: boolean; error?: string };
+  ports?: {
+    whm: { port: number; open: boolean; latencyMs: number; error?: string };
+    cpanel: { port: number; open: boolean; latencyMs: number; error?: string };
+    webmail: { port: number; open: boolean; latencyMs: number; error?: string };
   };
-  if (typeof document !== 'undefined') {
-    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
-    if (match && match[1]) {
-      headers['x-csrf-token'] = decodeURIComponent(match[1]);
-    }
-  }
-  return headers;
+  tls?: { valid: boolean; issuer?: string; subject?: string; validTo?: string; daysRemaining?: number; selfSigned?: boolean; error?: string } | null;
+  whmApi?: {
+    ok: boolean;
+    latencyMs: number;
+    version: string;
+    listacctsOk: boolean;
+    accountsCount?: number;
+    listpkgsOk: boolean;
+    packagesCount?: number;
+    error?: string;
+  };
+  recommendations?: string[];
+  error?: string;
+  code?: string;
+}
+
+export interface ClientCpanelTelemetryResult {
+  success: boolean;
+  username?: string;
+  domain?: string;
+  plan?: string;
+  ip?: string;
+  suspended?: boolean;
+  serverHostname?: string;
+  diskUsedMb?: number;
+  diskLimitMb?: number;
+  inodeUsed?: number;
+  inodeLimit?: number;
+  databaseCount?: number;
+  databases?: string[];
+  emailCount?: number;
+  emails?: string[];
+  sslActive?: boolean;
+  fetchedAt?: string;
+  error?: string;
+  code?: string;
 }
 
 async function postJson<T = any>(url: string, body: Record<string, any> = {}): Promise<T> {
-  const res = await fetch(url, {
+  const res = await securityFetch(url, {
     method: 'POST',
-    headers: getCsrfHeaders(),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   let parsed: any = {};
@@ -175,7 +212,14 @@ class CPanelService {
 
   public async getServers(): Promise<{ isConfigured: boolean; servers: WhmServerPublicInfo[] }> {
     try {
-      const res = await fetch('/api/whm/servers');
+      await waitForPendingSessionSync();
+      if (!getStoredSessionId()) {
+        return { isConfigured: false, servers: [] };
+      }
+      const res = await securityFetch('/api/whm/servers');
+      if (!res.ok) {
+        return { isConfigured: false, servers: [] };
+      }
       const data = await res.json();
       return {
         isConfigured: Boolean(data?.isConfigured),
@@ -211,9 +255,8 @@ class CPanelService {
 
   public async deleteServer(id: string): Promise<{ success: boolean; error?: string }> {
     try {
-      const res = await fetch(`/api/whm/servers/${encodeURIComponent(id)}`, {
+      const res = await securityFetch(`/api/whm/servers/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: getCsrfHeaders(),
       });
       return await res.json();
     } catch (err: any) {
@@ -252,6 +295,44 @@ class CPanelService {
         latencyMs: 0,
         version: '',
         error: err?.message || 'Network error contacting WHM backend.',
+      };
+    }
+  }
+
+  public async runDiagnostics(override?: {
+    id?: string;
+    serverId?: string;
+    host?: string;
+    port?: number;
+    cpanelPort?: number;
+    webmailPort?: number;
+    username?: string;
+    apiToken?: string;
+    useSsl?: boolean;
+    verifySsl?: boolean;
+  }): Promise<WhmDiagnosticsResult> {
+    try {
+      return await postJson<WhmDiagnosticsResult>('/api/whm/diagnostics', override || {});
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Failed to execute deep WHM diagnostics.',
+      };
+    }
+  }
+
+  public async getClientTelemetry(params: {
+    cpanelUser?: string;
+    user?: string;
+    domain?: string;
+    serverId?: string;
+  }): Promise<ClientCpanelTelemetryResult> {
+    try {
+      return await postJson<ClientCpanelTelemetryResult>('/api/whm/client-telemetry', params);
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Failed to fetch live cPanel account metrics.',
       };
     }
   }

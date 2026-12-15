@@ -181,6 +181,25 @@ class WhmCpanelApiService {
     return res;
   }
 
+  public async runDiagnostics(server?: Partial<WhmServer>) {
+    return cPanelService.runDiagnostics(
+      server
+        ? {
+            id: server.id,
+            serverId: server.id,
+            host: server.host,
+            port: server.port,
+            cpanelPort: server.cpanelPort,
+            webmailPort: server.webmailPort,
+            username: server.username,
+            apiToken: server.apiToken,
+            useSsl: server.useSsl,
+            verifySsl: server.verifySsl,
+          }
+        : undefined
+    );
+  }
+
   public async listAccounts(search?: string, serverId?: string): Promise<WhmAccountItem[]> {
     const res = await cPanelService.listAccounts(search, serverId);
     return res.accounts;

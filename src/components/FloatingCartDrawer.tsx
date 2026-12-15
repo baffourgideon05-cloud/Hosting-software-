@@ -8,7 +8,6 @@ import {
   getAuthoritativeTldDetail,
   CURRENCY_RATES,
 } from '../utils/domainSearchEngine';
-import { VALID_COUPONS } from '../data/coupons';
 import { systemDatabase, SystemUser } from '../services/systemDatabase';
 
 interface FloatingCartDrawerProps {
@@ -40,14 +39,17 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
 
   if (!isOpen) return null;
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
-    e.preventDefault();
-    const found = VALID_COUPONS.find((c) => c.code.toUpperCase() === couponCode.trim().toUpperCase());
-    if (found) {
-      setAppliedCoupon(found);
+  const handleApplyCoupon = (e?: React.FormEvent, directCode?: string) => {
+    if (e) e.preventDefault();
+    const target = (directCode ?? couponCode).trim().toUpperCase();
+    const res = systemDatabase.validatePromoCodeForCart(target, cartItems);
+    if (res.valid && res.coupon) {
+      setAppliedCoupon(res.coupon);
+      setCouponCode(res.coupon.code);
       setCouponError('');
     } else {
-      setCouponError('Invalid promo code. Try WELCOME20 or DOMAINS50.');
+      setAppliedCoupon(null);
+      setCouponError(res.message || 'Invalid promo code.');
     }
   };
 
@@ -79,8 +81,13 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
     return acc + icannUnitGhs * years;
   }, 0);
 
-  const discountAmount = appliedCoupon ? (subtotal * appliedCoupon.discountPercent) / 100 : 0;
-  const discountAmountGhs = appliedCoupon ? Number(((subtotalGhs * appliedCoupon.discountPercent) / 100).toFixed(2)) : 0;
+  const livePromoEval = appliedCoupon ? systemDatabase.validatePromoCodeForCart(appliedCoupon.code, cartItems) : null;
+  const discountAmount = livePromoEval?.valid
+    ? livePromoEval.discountUsd
+    : (appliedCoupon ? Number(((subtotal * appliedCoupon.discountPercent) / 100).toFixed(2)) : 0);
+  const discountAmountGhs = livePromoEval?.valid
+    ? livePromoEval.discountGhs
+    : (appliedCoupon ? Number(((subtotalGhs * appliedCoupon.discountPercent) / 100).toFixed(2)) : 0);
   const sysTaxRate = systemDatabase.getSettings()?.billing?.defaultTaxRate ?? 15;
   const taxBreakdown = calculateTaxBreakdown({
     subtotalUsd: subtotal,
@@ -306,7 +313,38 @@ export const FloatingCartDrawer: React.FC<FloatingCartDrawerProps> = ({
                   {appliedCoupon && (
                     <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between">
                       <span>Promo {appliedCoupon.code} applied!</span>
-                      <span>-{appliedCoupon.discountPercent}% Off</span>
+                      <div className="flex items-center gap-2">
+                        <span>
+                          {appliedCoupon.discountType === 'fixed'
+                            ? `-$${Number(appliedCoupon.fixedDiscountAmount ?? 0).toFixed(2)}`
+                            : `-${appliedCoupon.discountPercent}% Off`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAppliedCoupon(null);
+                            setCouponCode('');
+                          }}
+                          className="text-rose-500 hover:underline font-bold"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!appliedCoupon && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {systemDatabase.getHostingPromotions(true).slice(0, 3).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleApplyCoupon(undefined, p.code)}
+                          className="px-2 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-cyan-400 text-[10px] font-black cursor-pointer"
+                        >
+                          {p.code} ({p.discountType === 'fixed' ? `$${p.fixedDiscountAmount ?? p.discountPercent} Off` : `${p.discountPercent}% Off`})
+                        </button>
+                      ))}
                     </div>
                   )}
 

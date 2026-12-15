@@ -4,6 +4,7 @@ import path from 'path';
 import { secretManager } from './secretManager.js';
 import { paystackService } from '../paymentService.js';
 import { registerDomainInHouse } from '../domainService.js';
+import { resellerGatewayService } from '../resellerGatewayService.js';
 import { iamStore } from '../iamStore.js';
 import { sendOrderReceiptEmail } from '../emailService.js';
 
@@ -262,25 +263,41 @@ class PaymentSecurityService {
       for (const item of items) {
         if (item.type === 'domain' && item.domainName) {
           const cleanDom = item.domainName.toLowerCase().trim();
+          const years = item.years || 1;
+
+          // Dispatch through third-party Reseller Gateway (respects master enable/disable kill-switch)
+          const resellerOrder = await resellerGatewayService.fulfillPaidDomainOrder({
+            orderId,
+            paymentReference: reference,
+            domain: cleanDom,
+            years,
+            customerEmail: customerEmail.toLowerCase().trim(),
+            customerName: customerEmail.split('@')[0],
+          });
+
           registerDomainInHouse({
             id: `dom-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             domain: cleanDom,
             registeredDate: new Date().toISOString(),
-            expiryDate: new Date(Date.now() + (item.years || 1) * 365 * 24 * 3600 * 1000).toISOString(),
+            expiryDate: resellerOrder.expiryDate || new Date(Date.now() + years * 365 * 24 * 3600 * 1000).toISOString(),
             ownerEmail: customerEmail.toLowerCase().trim(),
             ownerName: customerEmail.split('@')[0],
-            registrar: 'ApexDomain Enterprise / Celoxa Technology Group Ltd (IANA ID 9942)',
+            registrar: resellerOrder.status === 'REGISTERED'
+              ? `${resellerOrder.providerName} (Ref: ${resellerOrder.registrarOrderId || resellerOrder.id})`
+              : `${resellerOrder.providerName} (${resellerOrder.status})`,
             autoRenew: true,
             locked: true,
             whoisPrivacy: true,
-            authCode: `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}-GH`,
-            nameservers: ['ns1.apexdomain.com', 'ns2.apexdomain.com', 'ns3.apexdomain.com'],
+            authCode: resellerOrder.authCode || `EPP-${Math.random().toString(36).substring(2, 10).toUpperCase()}-GH`,
+            nameservers: resellerOrder.nameservers,
             dnsRecords: [
-              { id: `dns-1`, type: 'A', name: '@', value: '198.51.100.42', ttl: 3600 },
+              { id: `dns-1`, type: 'A', name: '@', value: '75.2.60.5', ttl: 3600 },
               { id: `dns-2`, type: 'CNAME', name: 'www', value: cleanDom, ttl: 3600 },
             ],
           });
-          domainRegResult = `Registered ${cleanDom} for ${item.years || 1} year(s)`;
+          domainRegResult = resellerOrder.status === 'REGISTERED'
+            ? `Registered ${cleanDom} via ${resellerOrder.providerName} (${years} yr)`
+            : `Queued ${cleanDom} for reseller fulfillment (${resellerOrder.status})`;
         }
 
         if (item.type === 'hosting' && item.domainName) {

@@ -14,6 +14,7 @@ import {
   HardDrive
 } from 'lucide-react';
 import { DeploymentClientRecord } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminSafeDeploymentHub: React.FC = () => {
   const [currentVersion, setCurrentVersion] = useState<any>(null);
@@ -34,7 +35,7 @@ export const AdminSafeDeploymentHub: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/security/deployments');
+      const res = await securityFetch('/api/security/deployments');
       const d = await res.json();
       if (res.ok) {
         setCurrentVersion(d.currentVersion);
@@ -56,7 +57,7 @@ export const AdminSafeDeploymentHub: React.FC = () => {
     e.preventDefault();
     if (!newVersion || !newCommit) return;
     try {
-      const res = await fetch('/api/security/deployments/deploy', {
+      const res = await securityFetch('/api/security/deployments/deploy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -86,7 +87,7 @@ export const AdminSafeDeploymentHub: React.FC = () => {
     }
     setPendingRollbackId(null);
     try {
-      const res = await fetch('/api/security/deployments/rollback', {
+      const res = await securityFetch('/api/security/deployments/rollback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deploymentId })

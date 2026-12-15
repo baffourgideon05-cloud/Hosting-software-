@@ -163,13 +163,19 @@ class BotProtectionService {
       }
     }
 
-    // 4. Rate-based Scraper Velocity Heuristic (> 25 requests in 3 seconds across unique pages)
-    let timestamps = this.ipVelocity.get(ip) || [];
-    timestamps = timestamps.filter(t => now - t < 3000);
-    timestamps.push(now);
-    this.ipVelocity.set(ip, timestamps);
+    // 4. Rate-based Scraper Velocity Heuristic (> 80 requests in 3 seconds for unauthenticated scrapers)
+    const hasSessionAuth =
+      Boolean(req.headers.cookie?.includes('celoxa_session')) ||
+      Boolean(req.headers['x-session-id']);
+    const isSecurityOrAuthApi = path.startsWith('/api/security/') || path.startsWith('/api/auth/') || path === '/api/health';
 
-    if (timestamps.length > 25 && !req.headers.cookie?.includes('celoxa_session')) {
+    if (!hasSessionAuth && !isSecurityOrAuthApi) {
+      let timestamps = this.ipVelocity.get(ip) || [];
+      timestamps = timestamps.filter(t => now - t < 3000);
+      timestamps.push(now);
+      this.ipVelocity.set(ip, timestamps);
+
+      if (timestamps.length > 80) {
       this.scrapersThrottled++;
       const record: BotDetectionRecord = {
         id: `bot-${now}-${Math.random().toString(36).substr(2, 5)}`,
@@ -185,6 +191,7 @@ class BotProtectionService {
       };
       this.logDetection(record);
       return { isBot: true, shouldBlock: this.protectionMode === 'BLOCK_AGGRESSIVE', record };
+      }
     }
 
     // 5. Missing standard browser headers check on sensitive page requests
@@ -222,12 +229,13 @@ class BotProtectionService {
 
   public middleware() {
     return (req: Request, res: Response, next: NextFunction) => {
-      // Allow internal dev and static asset requests without bot inspection
+      // Allow internal dev, Vite modules, and static asset requests without bot inspection
       if (
         req.path.startsWith('/@') || 
         req.path.startsWith('/src/') ||
         req.path.startsWith('/node_modules/') ||
-        req.path.match(/\.(png|jpg|jpeg|gif|svg|css|js|woff2|ico)$/i)
+        req.path.startsWith('/vite/') ||
+        req.path.match(/\.(png|jpg|jpeg|gif|svg|css|js|mjs|ts|tsx|jsx|map|woff2?|ico|json)$/i)
       ) {
         return next();
       }

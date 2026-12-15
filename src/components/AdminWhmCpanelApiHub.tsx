@@ -22,10 +22,12 @@ import {
   Link2,
   PauseCircle,
   PlayCircle,
-  Package
+  Package,
+  Database,
+  Lock
 } from 'lucide-react';
 import { whmCpanelApiService, WhmServer, WhmAccountItem, WhmPackageItem } from '../services/whmCpanelApiService';
-import { cPanelService } from '../services/cPanelService';
+import { cPanelService, WhmDiagnosticsResult } from '../services/cPanelService';
 import { serviceLifecycleEngine } from '../services/serviceLifecycleEngine';
 import { systemDatabase } from '../services/systemDatabase';
 import { HostingService } from '../types';
@@ -34,8 +36,10 @@ export const AdminWhmCpanelApiHub: React.FC = () => {
   const [servers, setServers] = useState<WhmServer[]>([]);
   const [selectedServerId, setSelectedServerId] = useState<string>('');
   const [isTesting, setIsTesting] = useState(false);
+  const [isRunningDiag, setIsRunningDiag] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
+  const [diagResult, setDiagResult] = useState<WhmDiagnosticsResult | null>(null);
   const [showToken, setShowToken] = useState(false);
 
   // Server Connection Form State
@@ -293,6 +297,41 @@ export const AdminWhmCpanelApiHub: React.FC = () => {
       }
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  const handleRunDeepDiagnostics = async () => {
+    if (!host.trim() || !username.trim()) {
+      showToast('Enter WHM Host and Username first.', 'error');
+      return;
+    }
+    if (!hasStoredToken && !apiToken.trim()) {
+      showToast('Enter your WHM API Token first.', 'error');
+      return;
+    }
+    setIsRunningDiag(true);
+    setDiagResult(null);
+    try {
+      const res = await whmCpanelApiService.runDiagnostics({
+        id: selectedServerId || undefined,
+        name: serverName,
+        host: host.trim(),
+        port: Number(port) || 2087,
+        cpanelPort: Number(cpanelPort) || 2083,
+        webmailPort: Number(webmailPort) || 2096,
+        username: username.trim(),
+        apiToken: apiToken.trim(),
+        useSsl,
+        verifySsl,
+      });
+      setDiagResult(res);
+      if (res.success) {
+        showToast(`Deep WHM diagnostics passed on ${res.hostname || host}.`);
+      } else {
+        showToast(res.error || 'Diagnostics found connection or ACL warnings.', 'error');
+      }
+    } finally {
+      setIsRunningDiag(false);
     }
   };
 
@@ -586,6 +625,14 @@ export const AdminWhmCpanelApiHub: React.FC = () => {
                 <span>Open WHM Panel</span>
               </button>
             )}
+            <button
+              onClick={handleRunDeepDiagnostics}
+              disabled={isRunningDiag}
+              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-2 border border-slate-600/60 shadow-lg transition-all"
+            >
+              {isRunningDiag ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4 text-cyan-400" />}
+              <span>{isRunningDiag ? 'Running Diagnostics...' : 'Run Deep WHM Diagnostics'}</span>
+            </button>
             <button
               onClick={handleTestConnection}
               disabled={isTesting}
@@ -930,6 +977,120 @@ export const AdminWhmCpanelApiHub: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Deep DNS / TCP / TLS / ACL Diagnostics Card */}
+          {diagResult && (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4 animate-in fade-in">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className={`w-4 h-4 ${diagResult.success ? 'text-emerald-500' : 'text-amber-500'}`} />
+                  <span className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">
+                    Deep Pre-Flight WHM Diagnostics
+                  </span>
+                </div>
+                <span
+                  className={`px-2.5 py-0.5 font-extrabold text-[10px] uppercase rounded-full ${
+                    diagResult.success ? 'bg-emerald-500/20 text-emerald-500' : 'bg-amber-500/20 text-amber-500'
+                  }`}
+                >
+                  {diagResult.success ? 'Healthy' : 'Needs Review'}
+                </span>
+              </div>
+
+              {diagResult.error && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800 text-[11px] text-rose-800 dark:text-rose-200 font-semibold">
+                  {diagResult.error}
+                </div>
+              )}
+
+              {diagResult.dns && (
+                <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                    <div className="text-slate-400 font-bold text-[10px]">DNS Lookup</div>
+                    <div className={`font-black mt-0.5 ${diagResult.dns.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                      {diagResult.dns.ok ? diagResult.dns.addresses.join(', ') : diagResult.dns.error || 'Failed'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                    <div className="text-slate-400 font-bold text-[10px]">TLS Certificate</div>
+                    <div className={`font-black mt-0.5 truncate ${diagResult.tls?.valid ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}`}>
+                      {diagResult.tls
+                        ? diagResult.tls.valid
+                          ? `${diagResult.tls.issuer || 'Valid'} (${diagResult.tls.daysRemaining ?? '?'}d)`
+                          : diagResult.tls.error || (diagResult.tls.selfSigned ? 'Self-signed' : 'Warning')
+                        : 'SSL Disabled'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {diagResult.ports && (
+                <div className="grid grid-cols-3 gap-2 text-[11px]">
+                  {[
+                    { label: `WHM (${diagResult.ports.whm.port})`, p: diagResult.ports.whm },
+                    { label: `cPanel (${diagResult.ports.cpanel.port})`, p: diagResult.ports.cpanel },
+                    { label: `Webmail (${diagResult.ports.webmail.port})`, p: diagResult.ports.webmail },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800"
+                    >
+                      <div className="font-bold text-slate-500 text-[10px]">{item.label}</div>
+                      <div className={`font-black ${item.p.open ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                        {item.p.open ? `Open (${item.p.latencyMs}ms)` : item.p.error || 'Closed'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {diagResult.whmApi && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] flex flex-wrap gap-3">
+                  <span>API: <strong>{diagResult.whmApi.ok ? `${diagResult.whmApi.version} (${diagResult.whmApi.latencyMs}ms)` : 'Error'}</strong></span>
+                  <span>listaccts ACL: <strong className={diagResult.whmApi.listacctsOk ? 'text-emerald-500' : 'text-rose-500'}>{diagResult.whmApi.listacctsOk ? 'OK' : 'Denied'}</strong></span>
+                  <span>listpkgs ACL: <strong className={diagResult.whmApi.listpkgsOk ? 'text-emerald-500' : 'text-rose-500'}>{diagResult.whmApi.listpkgsOk ? 'OK' : 'Denied'}</strong></span>
+                </div>
+              )}
+
+              {diagResult.recommendations && diagResult.recommendations.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Tailored Recommendations
+                  </div>
+                  <ul className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    {diagResult.recommendations.map((rec, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-cyan-500 shrink-0 mt-0.5" />
+                        <span>{rec}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* WHM & Database Hardening Best Practices */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-3">
+            <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+              <Database className="w-4 h-4 text-cyan-500" />
+              <span>WHM & Database Security Hardening Guide</span>
+            </h3>
+            <ul className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              <li className="flex items-start gap-2">
+                <Lock className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                <span><strong>Least-Privilege API Tokens:</strong> Create a dedicated reseller/automation token restricted to <code>create-user-session</code>, <code>list-accts</code>, <code>list-pkgs</code>, <code>create-acct</code>, <code>suspend-acct</code>, and <code>passwd</code>, and rotate it every 90 days.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-0.5" />
+                <span><strong>AutoSSL & Strict TLS:</strong> Connect via a valid AutoSSL hostname (e.g. <code>whm.yourdomain.com:2087</code>) rather than a raw IP so Strict TLS Verification stays enabled.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Database className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                <span><strong>Database & Backup Isolation:</strong> Keep MariaDB/MySQL bound to <code>127.0.0.1</code> unless whitelisted per static IP, enforce encrypted offsite S3/Wasabi backups, and pair WHM access with 2FA.</span>
+              </li>
+            </ul>
+          </div>
 
           {/* Live WHM Packages List */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-3">

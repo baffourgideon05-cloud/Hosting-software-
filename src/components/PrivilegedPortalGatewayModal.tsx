@@ -23,6 +23,7 @@ import {
 } from '../services/systemDatabase';
 import { Currency } from '../types';
 import { sessionSecurityManager } from '../services/sessionSecurityManager';
+import { syncBackendSession } from '../services/securityApi';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 
@@ -142,6 +143,10 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
       } else {
         sessionSecurityManager.recordActivity();
         systemDatabase.setCurrentUser(user);
+        void syncBackendSession('/api/auth/staff-login', {
+          email: user.email,
+          password: passCheck.clean,
+        });
         onSuccessfulAuth(user, portalType);
         onClose();
       }
@@ -160,6 +165,12 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
     if (!tempUser) return;
 
     systemDatabase.setCurrentUser(tempUser);
+    if (password) {
+      void syncBackendSession('/api/auth/staff-login', {
+        email: tempUser.email,
+        password,
+      });
+    }
     systemDatabase.addAuditLog({
       actor: tempUser.email,
       action: 'PRIVILEGED_LOGIN_SUCCESS',
@@ -182,10 +193,11 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
         const user = result.user;
         if (user && user.email) {
           const cleanEmail = user.email.toLowerCase();
+          const firebaseIdToken = await user.getIdToken();
           const dbUsers = systemDatabase.getUsers();
           const authorizedUser = dbUsers.find(u => u.email.toLowerCase() === cleanEmail);
-          const isMasterAdmin = cleanEmail === 'baffourgideon05@gmail.com' || cleanEmail.endsWith('@celoxaghana.online') || cleanEmail.includes('admin');
-          const isPermitted = isMasterAdmin || (authorizedUser && ['super_admin', 'admin', 'staff'].includes(authorizedUser.platformRole || authorizedUser.role));
+          const isMasterAdmin = cleanEmail === 'baffourgideon05@gmail.com';
+          const isPermitted = isMasterAdmin || (authorizedUser && ['super_admin', 'admin', 'administrator', 'staff'].includes(authorizedUser.platformRole || authorizedUser.role));
 
           if (!isPermitted) {
             setErrorMessage(`Access Denied: The Google account "${cleanEmail}" does not possess authorized credentials for this privileged portal.`);
@@ -198,7 +210,14 @@ export const PrivilegedPortalGatewayModal: React.FC<PrivilegedPortalGatewayModal
             email: cleanEmail,
             avatarUrl: user.photoURL || authorizedUser?.avatarUrl,
             isOAuthVerified: true,
+            firebaseIdToken,
           });
+
+          if (!googleResult.success) {
+            setErrorMessage(googleResult.error || 'Google authentication verification failed.');
+            setIsLoading(false);
+            return;
+          }
 
           systemDatabase.addAuditLog({
             actor: cleanEmail,

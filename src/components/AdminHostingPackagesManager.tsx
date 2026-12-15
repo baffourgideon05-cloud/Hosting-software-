@@ -105,6 +105,10 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
 
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [editingPromotion, setEditingPromotion] = useState<HostingPromotion | null>(null);
+  const [promoTldsInput, setPromoTldsInput] = useState<string>('');
+  const [freePkgDurationPreset, setFreePkgDurationPreset] = useState<'1_year' | '1_month' | '3_months' | 'custom_days' | 'custom_months'>('1_year');
+  const [freePkgCustomValue, setFreePkgCustomValue] = useState<number>(30);
+  const [freePkgEndDate, setFreePkgEndDate] = useState<string>('');
 
   // Upgrade Calculator Simulator States
   const [calcCurrentPlanId, setCalcCurrentPlanId] = useState<string>('');
@@ -292,6 +296,11 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
     });
 
     const slug = planForm.slug?.trim() || planForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const isFreePkg = Boolean(planForm.isFreePackage || ((planForm.pricing?.monthly ?? 1) === 0 && (planForm.pricing?.annual ?? 1) === 0));
+    const computedBadge = isFreePkg
+      ? (planForm.badge?.trim() || systemDatabase.formatFreePlanDuration({ ...(planForm as HostingPlan), isFreePackage: true }))
+      : (planForm.badge?.trim() || undefined);
+
     const planToSave: HostingPlan = {
       id: editingPlan?.id || `plan-${Date.now().toString(36)}`,
       name: planForm.name,
@@ -300,10 +309,15 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
       shortDescription: planForm.shortDescription || 'High-performance web hosting.',
       fullDescription: planForm.fullDescription || planForm.shortDescription || '',
       icon: planForm.icon || 'Globe',
-      badge: planForm.badge?.trim() || undefined,
+      badge: computedBadge,
       featured: Boolean(planForm.featured),
-      displayOrder: Number(planForm.displayOrder) || 1,
+      displayOrder: planForm.displayOrder !== undefined ? Number(planForm.displayOrder) : 1,
       status: (planForm.status as HostingPlanStatus) || 'active',
+      isFreePackage: isFreePkg,
+      freeDurationUnit: planForm.freeDurationUnit || 'annual',
+      freeDurationValue: Number(planForm.freeDurationValue) || 1,
+      freeOfferEndsAt: planForm.freeOfferEndsAt || undefined,
+      freeBadgeText: isFreePkg ? computedBadge : undefined,
       pricing: planForm.pricing || {
         monthly: 7.99,
         annual: 79.90,
@@ -655,22 +669,45 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
     description: '',
     discountPercent: 20,
     discountType: 'percent',
+    fixedDiscountAmount: 10,
+    applicableProductScope: 'all',
     applicableCategoryIds: [],
     applicablePlanIds: [],
+    applicableTlds: [],
+    allowedBillingCycles: [],
     minBillingCycle: 'monthly',
+    durationDays: 30,
     startDate: new Date().toISOString().slice(0, 10),
-    endDate: '2028-12-31',
+    endDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
     maxUses: 500,
     usedCount: 0,
     isActive: true,
   });
 
+  const generateRandomPromoCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let token = '';
+    for (let i = 0; i < 6; i++) {
+      token += chars[Math.floor(Math.random() * chars.length)];
+    }
+    const prefix = promotionForm.discountType === 'fixed' ? 'SAVE' : `OFF${promotionForm.discountPercent || 20}`;
+    setPromotionForm((prev) => ({ ...prev, code: `${prefix}-${token}` }));
+  };
+
   const handleOpenPromotionModal = (promo?: HostingPromotion) => {
     if (promo) {
       setEditingPromotion(promo);
-      setPromotionForm({ ...promo });
+      setPromotionForm({
+        ...promo,
+        applicableProductScope: promo.applicableProductScope || ((promo.applicableCategoryIds?.length || promo.applicablePlanIds?.length) ? 'specific' : 'all'),
+        fixedDiscountAmount: promo.fixedDiscountAmount ?? (promo.discountType === 'fixed' ? promo.discountPercent : 10),
+        allowedBillingCycles: promo.allowedBillingCycles || [],
+      });
+      setPromoTldsInput((promo.applicableTlds || []).join(', '));
     } else {
       setEditingPromotion(null);
+      const start = new Date().toISOString().slice(0, 10);
+      const end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
       setPromotionForm({
         id: `promo-${Date.now().toString(36)}`,
         code: '',
@@ -678,44 +715,74 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
         description: '',
         discountPercent: 20,
         discountType: 'percent',
+        fixedDiscountAmount: 10,
+        applicableProductScope: 'all',
         applicableCategoryIds: [],
         applicablePlanIds: [],
+        applicableTlds: [],
+        allowedBillingCycles: [],
         minBillingCycle: 'monthly',
-        startDate: new Date().toISOString().slice(0, 10),
-        endDate: '2028-12-31',
+        durationDays: 30,
+        startDate: start,
+        endDate: end,
         maxUses: 500,
         usedCount: 0,
         isActive: true,
       });
+      setPromoTldsInput('');
     }
     setIsPromotionModalOpen(true);
   };
 
   const handleSavePromotion = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!promotionForm.code || !promotionForm.discountPercent) {
-      showNotification('Please enter coupon code and discount percentage.', 'error');
+    const dType = promotionForm.discountType || 'percent';
+    const pctVal = Number(promotionForm.discountPercent ?? 0);
+    const fixedVal = Number(promotionForm.fixedDiscountAmount ?? 0);
+    if (!promotionForm.code || (dType === 'percent' && pctVal <= 0) || (dType === 'fixed' && fixedVal <= 0)) {
+      showNotification('Please enter a promo code and a valid discount amount or percentage.', 'error');
       return;
     }
+
+    const parsedTlds = promoTldsInput
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+      .map((t) => (t.startsWith('.') ? t : `.${t}`));
+
     const promoToSave: HostingPromotion = {
       id: editingPromotion?.id || `promo-${Date.now().toString(36)}`,
       code: promotionForm.code.trim().toUpperCase(),
-      title: promotionForm.title || `${promotionForm.discountPercent}% Off Coupon`,
+      title:
+        promotionForm.title?.trim() ||
+        (dType === 'fixed' ? `$${fixedVal.toFixed(2)} Fixed Discount` : `${pctVal}% Off Coupon`),
       description: promotionForm.description || '',
-      discountPercent: Number(promotionForm.discountPercent) || 10,
-      discountType: promotionForm.discountType || 'percent',
+      discountPercent: dType === 'percent' ? Math.min(100, Math.max(1, pctVal)) : 0,
+      discountType: dType,
+      fixedDiscountAmount: dType === 'fixed' ? fixedVal : undefined,
+      applicableProductScope: promotionForm.applicableProductScope || 'all',
       applicableCategoryIds: promotionForm.applicableCategoryIds || [],
       applicablePlanIds: promotionForm.applicablePlanIds || [],
-      minBillingCycle: promotionForm.minBillingCycle,
+      applicableTlds: parsedTlds,
+      allowedBillingCycles: promotionForm.allowedBillingCycles || [],
+      minBillingCycle: promotionForm.minBillingCycle || 'monthly',
+      durationDays: Number(promotionForm.durationDays) || undefined,
       startDate: promotionForm.startDate || new Date().toISOString().slice(0, 10),
       endDate: promotionForm.endDate || '2028-12-31',
       maxUses: Number(promotionForm.maxUses) || 500,
       usedCount: Number(promotionForm.usedCount) || 0,
-      isActive: Boolean(promotionForm.isActive),
+      isActive: promotionForm.isActive !== false,
     };
     systemDatabase.saveHostingPromotion(promoToSave);
     setIsPromotionModalOpen(false);
-    showNotification(`Coupon "${promoToSave.code}" saved!`);
+    showNotification(`Promo code "${promoToSave.code}" saved and synced with storefront & checkout!`);
+  };
+
+  const handleTogglePromotion = (promo: HostingPromotion) => {
+    const updated = systemDatabase.togglePromotionActive(promo.id);
+    if (updated) {
+      showNotification(`Promo code "${updated.code}" is now ${updated.isActive ? 'ACTIVE' : 'DISABLED'}.`);
+    }
   };
 
   const handleDeletePromotion = (id: string, code: string) => {
@@ -928,6 +995,125 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
       {/* ========================================================================= */}
       {activeTab === 'plans' && (
         <div className="space-y-6">
+          {/* Free 1GB Shared Hosting Package Admin Quick Control */}
+          {(() => {
+            const freePlan = plans.find((p) => p.id === 'plan-shared-free-1gb') || plans.find((p) => p.isFreePackage);
+            if (!freePlan) return null;
+            const isFreeEnabled = freePlan.status === 'active';
+            const durationSummary = systemDatabase.formatFreePlanDuration(freePlan);
+
+            const applyFreeDurationSettings = () => {
+              let unit: 'days' | 'months' | 'annual' = 'annual';
+              let value = 1;
+              if (freePkgDurationPreset === '1_month') {
+                unit = 'months';
+                value = 1;
+              } else if (freePkgDurationPreset === '3_months') {
+                unit = 'months';
+                value = 3;
+              } else if (freePkgDurationPreset === 'custom_days') {
+                unit = 'days';
+                value = Math.max(1, freePkgCustomValue);
+              } else if (freePkgDurationPreset === 'custom_months') {
+                unit = 'months';
+                value = Math.max(1, freePkgCustomValue);
+              }
+              systemDatabase.updateHostingPlanFreeSettings(freePlan.id, {
+                freeDurationUnit: unit,
+                freeDurationValue: value,
+                freeOfferEndsAt: freePkgEndDate || undefined,
+              });
+              showNotification(`Updated free duration on "${freePlan.name}" (${unit}: ${value}).`);
+            };
+
+            return (
+              <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-cyan-950/70 border border-emerald-500/40 rounded-2xl p-4 sm:p-5 text-white shadow-lg flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+                      Free Tier Package Control
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      isFreeEnabled
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}>
+                      {isFreeEnabled ? 'ENABLED LIVE' : 'DISABLED (HIDDEN)'}
+                    </span>
+                    <span className="text-xs font-bold text-cyan-300">{durationSummary}</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-black text-white">{freePlan.name}</h3>
+                  <p className="text-xs text-slate-300 max-w-2xl">
+                    Toggle availability on the storefront or set how long customers receive complimentary 1 GB NVMe Shared Hosting.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <select
+                    value={freePkgDurationPreset}
+                    onChange={(e) => setFreePkgDurationPreset(e.target.value as any)}
+                    className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                  >
+                    <option value="1_year">Free for 1 Year</option>
+                    <option value="1_month">Free for 1 Month</option>
+                    <option value="3_months">Free for 3 Months</option>
+                    <option value="custom_days">Custom Days</option>
+                    <option value="custom_months">Custom Months</option>
+                  </select>
+
+                  {(freePkgDurationPreset === 'custom_days' || freePkgDurationPreset === 'custom_months') && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={freePkgCustomValue}
+                      onChange={(e) => setFreePkgCustomValue(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-20 px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                      title={freePkgDurationPreset === 'custom_days' ? 'Days' : 'Months'}
+                    />
+                  )}
+
+                  <input
+                    type="date"
+                    value={freePkgEndDate || freePlan.freeOfferEndsAt?.slice(0, 10) || ''}
+                    onChange={(e) => setFreePkgEndDate(e.target.value)}
+                    className="px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200"
+                    title="Optional promo end date"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={applyFreeDurationSettings}
+                    className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs rounded-xl transition-all"
+                  >
+                    Set Duration
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePlanStatus(freePlan)}
+                    className={`px-3.5 py-2 font-black text-xs rounded-xl transition-all ${
+                      isFreeEnabled
+                        ? 'bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {isFreeEnabled ? 'Disable Free Plan' : 'Enable Free Plan'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlanModal(freePlan)}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs rounded-xl flex items-center gap-1.5"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit Description &amp; Specs</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Filter Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-center justify-between shadow-sm">
             <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
@@ -976,8 +1162,9 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredPlans.map((plan, index) => {
               const category = categories.find((c) => c.id === plan.categoryId);
-              const monthlyPrice = plan.pricing.monthly || (plan.pricing.annual ? plan.pricing.annual / 12 : 7.99);
-              const annualPrice = plan.pricing.annual || 79.90;
+              const monthlyPrice = plan.pricing.monthly ?? (plan.pricing.annual !== undefined ? plan.pricing.annual / 12 : 7.99);
+              const annualPrice = plan.pricing.annual ?? 79.90;
+              const isFreePlan = Boolean(plan.isFreePackage || (monthlyPrice === 0 && annualPrice === 0));
 
               return (
                 <div
@@ -987,6 +1174,8 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                       ? 'border-dashed border-amber-400/60 dark:border-amber-500/40 opacity-90'
                       : plan.status === 'archived'
                       ? 'border-slate-300 dark:border-slate-800 opacity-60'
+                      : isFreePlan
+                      ? 'border-emerald-500/60 shadow-md shadow-emerald-500/10'
                       : plan.featured
                       ? 'border-blue-500 shadow-md shadow-blue-500/10'
                       : 'border-slate-200 dark:border-slate-800'
@@ -996,12 +1185,16 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   <div className="p-5 pb-3 border-b border-slate-100 dark:border-slate-800/80">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-extrabold text-blue-600 dark:text-cyan-400 uppercase tracking-wider">
                             {category?.name || 'Hosting Plan'}
                           </span>
                           {plan.badge && (
-                            <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[10px] font-black border border-blue-200 dark:border-blue-700">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              isFreePlan
+                                ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                : 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-700'
+                            }`}>
                               {plan.badge}
                             </span>
                           )}
@@ -1037,13 +1230,26 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   <div className="p-5 bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800/80">
                     <div className="flex items-baseline justify-between">
                       <div>
-                        <div className="text-2xl font-black text-slate-900 dark:text-white">
-                          {formatPrice(monthlyPrice, currency)}
-                          <span className="text-xs font-bold text-slate-400">/mo</span>
-                        </div>
-                        <div className="text-xs font-semibold text-slate-500">
-                          {formatPrice(annualPrice, currency)} billed annually
-                        </div>
+                        {isFreePlan ? (
+                          <>
+                            <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                              FREE ({formatPrice(0, currency)})
+                            </div>
+                            <div className="text-xs font-bold text-slate-500">
+                              {systemDatabase.formatFreePlanDuration(plan)}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-2xl font-black text-slate-900 dark:text-white">
+                              {formatPrice(monthlyPrice, currency)}
+                              <span className="text-xs font-bold text-slate-400">/mo</span>
+                            </div>
+                            <div className="text-xs font-semibold text-slate-500">
+                              {formatPrice(annualPrice, currency)} billed annually
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       {plan.pricing.discountPercent ? (
@@ -1403,77 +1609,127 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
       {/* ========================================================================= */}
       {activeTab === 'promotions' && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                Promotional Coupons ({promotions.length})
+                Promotional Coupons &amp; Discount Engine ({promotions.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Create and manage discount codes for hosting storefront checkouts.
+                Create, enable/disable, and target promo codes across hosting plans, domains, TLDs, and billing cycles.
               </p>
             </div>
             <button
               onClick={() => handleOpenPromotionModal()}
-              className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 shadow-md"
+              className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-black text-xs rounded-xl flex items-center gap-2 shadow-md"
             >
               <Plus className="w-4 h-4" />
-              <span>Create Coupon</span>
+              <span>Create Promo Code</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {promotions.map((promo) => (
-              <div
-                key={promo.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono font-black text-sm rounded-lg">
-                    {promo.code}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {promotions.map((promo) => {
+              const scope =
+                promo.applicableProductScope ||
+                ((promo.applicableCategoryIds?.length || promo.applicablePlanIds?.length) ? 'specific' : 'all');
+              const isFixed = promo.discountType === 'fixed';
+              const discountText = isFixed
+                ? `$${Number(promo.fixedDiscountAmount ?? promo.discountPercent).toFixed(2)} OFF`
+                : `${promo.discountPercent}% OFF`;
+              return (
+                <div
+                  key={promo.id}
+                  className={`bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-sm space-y-3 transition-all ${
+                    promo.isActive
+                      ? 'border-slate-200 dark:border-slate-800'
+                      : 'border-dashed border-slate-300 dark:border-slate-700 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono font-black text-sm rounded-lg">
+                      {promo.code}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-[10px] font-black uppercase">
+                        {scope}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePromotion(promo)}
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase cursor-pointer transition-colors ${
+                          promo.isActive
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
+                        }`}
+                      >
+                        {promo.isActive ? 'Enabled' : 'Disabled'}
+                      </button>
+                    </div>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    promo.isActive ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {promo.isActive ? 'Active' : 'Disabled'}
-                  </span>
-                </div>
 
-                <div>
-                  <h4 className="text-sm font-black text-slate-900 dark:text-white">{promo.title}</h4>
-                  <p className="text-xs text-slate-500 mt-1">{promo.description}</p>
-                </div>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-white">{promo.title}</h4>
+                    <p className="text-xs text-slate-500 mt-1">{promo.description}</p>
+                  </div>
 
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl space-y-1 text-xs">
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                    <span>Discount:</span>
-                    <strong className="text-emerald-500 font-black">{promo.discountPercent}% OFF</strong>
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl space-y-1.5 text-xs">
+                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <span>Discount Value:</span>
+                      <strong className="text-emerald-500 font-black">{discountText}</strong>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <span>Usage Count:</span>
+                      <strong>{promo.usedCount} / {promo.maxUses || '∞'}</strong>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <span>Active Window:</span>
+                      <strong>{promo.startDate} → {promo.endDate}</strong>
+                    </div>
+                    {promo.applicableTlds && promo.applicableTlds.length > 0 && (
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                        <span>TLDs:</span>
+                        <strong className="font-mono">{promo.applicableTlds.join(', ')}</strong>
+                      </div>
+                    )}
+                    {promo.allowedBillingCycles && promo.allowedBillingCycles.length > 0 && (
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                        <span>Cycles:</span>
+                        <strong className="capitalize">{promo.allowedBillingCycles.join(', ')}</strong>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                    <span>Usage:</span>
-                    <strong>{promo.usedCount} / {promo.maxUses} times</strong>
-                  </div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                    <span>Valid Until:</span>
-                    <strong>{promo.endDate}</strong>
-                  </div>
-                </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
-                  <button
-                    onClick={() => handleOpenPromotionModal(promo)}
-                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => handleDeletePromotion(promo.id, promo.code)}
-                    className="p-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePromotion(promo)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                        promo.isActive
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {promo.isActive ? 'Disable' : 'Enable'}
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleOpenPromotionModal(promo)}
+                        className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold"
+                      >
+                        Edit Rules
+                      </button>
+                      <button
+                        onClick={() => handleDeletePromotion(promo.id, promo.code)}
+                        className="p-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1506,7 +1762,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                 <option value="">Select Plan...</option>
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({formatPrice(p.pricing.annual || 79.9, currency)}/yr)
+                    {p.name} ({formatPrice(p.pricing.annual ?? 79.9, currency)}/yr)
                   </option>
                 ))}
               </select>
@@ -1524,7 +1780,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                 <option value="">Select Target Plan...</option>
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({formatPrice(p.pricing.annual || 149.9, currency)}/yr)
+                    {p.name} ({formatPrice(p.pricing.annual ?? 149.9, currency)}/yr)
                   </option>
                 ))}
               </select>
@@ -1660,7 +1916,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Short Description</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Short Description *</label>
                   <input
                     type="text"
                     value={planForm.shortDescription || ''}
@@ -1676,17 +1932,150 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     type="text"
                     value={planForm.badge || ''}
                     onChange={(e) => setPlanForm({ ...planForm, badge: e.target.value })}
-                    placeholder="e.g. Most Popular / Best Value"
+                    placeholder="e.g. Most Popular / Free for 1 Year"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-semibold"
                   />
                 </div>
+
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Full Package Description &amp; Prescription (Shown on Storefront Cards)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={planForm.fullDescription || ''}
+                    onChange={(e) => setPlanForm({ ...planForm, fullDescription: e.target.value })}
+                    placeholder="Detailed description of server specifications, SLAs, included software, backups, and use cases..."
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm leading-relaxed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Visibility Status</label>
+                  <select
+                    value={planForm.status || 'active'}
+                    onChange={(e) => setPlanForm({ ...planForm, status: e.target.value as HostingPlanStatus })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold"
+                  >
+                    <option value="active">Active (Visible on Storefront)</option>
+                    <option value="draft">Draft (Disabled / Hidden)</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={planForm.displayOrder ?? 1}
+                    onChange={(e) => setPlanForm({ ...planForm, displayOrder: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  />
+                </div>
+
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(planForm.isFreePackage)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setPlanForm((prev) => ({
+                          ...prev,
+                          isFreePackage: checked,
+                          freeDurationUnit: prev.freeDurationUnit || 'annual',
+                          freeDurationValue: prev.freeDurationValue || 1,
+                          badge: checked ? (prev.badge || 'Free for 1 Year') : prev.badge,
+                          pricing: checked
+                            ? { ...prev.pricing!, monthly: 0, quarterly: 0, semiAnnual: 0, annual: 0, biennial: 0, triennial: 0, setupFee: 0 }
+                            : prev.pricing,
+                        }));
+                      }}
+                      className="rounded text-emerald-600"
+                    />
+                    <span>Complimentary Free Tier Package ($0.00)</span>
+                  </label>
+                </div>
+
+                {planForm.isFreePackage && (
+                  <div className="sm:col-span-3 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mb-1">Free Duration Unit</label>
+                      <select
+                        value={planForm.freeDurationUnit || 'annual'}
+                        onChange={(e) => setPlanForm({ ...planForm, freeDurationUnit: e.target.value as any })}
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-emerald-500/30 rounded-lg text-xs font-bold"
+                      >
+                        <option value="annual">Year(s)</option>
+                        <option value="months">Month(s)</option>
+                        <option value="days">Day(s)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mb-1">Duration Value</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={planForm.freeDurationValue ?? 1}
+                        onChange={(e) => setPlanForm({ ...planForm, freeDurationValue: Math.max(1, Number(e.target.value) || 1) })}
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-emerald-500/30 rounded-lg text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300 mb-1">Free Offer End Date (Optional)</label>
+                      <input
+                        type="date"
+                        value={planForm.freeOfferEndsAt?.slice(0, 10) || ''}
+                        onChange={(e) => setPlanForm({ ...planForm, freeOfferEndsAt: e.target.value })}
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-emerald-500/30 rounded-lg text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Section 2: Multi-Cycle Pricing Engine */}
               <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl space-y-4 border border-slate-200 dark:border-slate-700">
-                <h4 className="text-xs font-black text-blue-600 dark:text-cyan-400 uppercase tracking-wider">
-                  Multi-Cycle Pricing Matrix (USD)
-                </h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black text-blue-600 dark:text-cyan-400 uppercase tracking-wider">
+                    Multi-Cycle Pricing Matrix (USD — Set 0 for Free)
+                  </h4>
+                  <div className="flex items-center gap-3 text-xs">
+                    <label className="flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300">
+                      <span>Setup Fee ($):</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={planForm.pricing?.setupFee ?? 0}
+                        onChange={(e) =>
+                          setPlanForm({
+                            ...planForm,
+                            pricing: { ...planForm.pricing!, setupFee: Math.max(0, Number(e.target.value)) },
+                          })
+                        }
+                        className="w-20 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300">
+                      <span>Save Badge %:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={planForm.pricing?.discountPercent ?? 0}
+                        onChange={(e) =>
+                          setPlanForm({
+                            ...planForm,
+                            pricing: { ...planForm.pricing!, discountPercent: Math.max(0, Number(e.target.value)) },
+                          })
+                        }
+                        className="w-16 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                      />
+                    </label>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
                   <div>
@@ -1694,11 +2083,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.monthly ?? 7.99}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, monthly: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, monthly: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1710,11 +2100,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.quarterly ?? 22.50}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, quarterly: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, quarterly: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1726,11 +2117,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.semiAnnual ?? 43.15}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, semiAnnual: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, semiAnnual: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1742,11 +2134,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.annual ?? 79.90}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, annual: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, annual: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1758,11 +2151,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.biennial ?? 143.80}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, biennial: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, biennial: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1774,11 +2168,12 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                     <input
                       type="number"
                       step="0.01"
+                      min={0}
                       value={planForm.pricing?.triennial ?? 191.70}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          pricing: { ...planForm.pricing!, triennial: Number(e.target.value) },
+                          pricing: { ...planForm.pricing!, triennial: Math.max(0, Number(e.target.value)) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1812,19 +2207,19 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
               {/* Section 3: Quotas & Resource Allocation */}
               <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl space-y-4 border border-slate-200 dark:border-slate-700">
                 <h4 className="text-xs font-black text-purple-600 dark:text-purple-400 uppercase tracking-wider">
-                  Hardware & Resource Allocations
+                  Hardware, Quotas &amp; Security Allocations
                 </h4>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Storage Quota (GB)</label>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Storage Quota (GB / unlimited)</label>
                     <input
                       type="text"
                       value={planForm.resources?.storageGb ?? 25}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          resources: { ...planForm.resources!, storageGb: e.target.value === 'unlimited' ? 'unlimited' : Number(e.target.value) || 25 },
+                          resources: { ...planForm.resources!, storageGb: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 1) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1851,14 +2246,14 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Websites Hosted</label>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Bandwidth (GB / unlimited)</label>
                     <input
                       type="text"
-                      value={planForm.resources?.websites ?? 3}
+                      value={planForm.resources?.bandwidthGb ?? 'unlimited'}
                       onChange={(e) =>
                         setPlanForm({
                           ...planForm,
-                          resources: { ...planForm.resources!, websites: e.target.value === 'unlimited' ? 'unlimited' : Number(e.target.value) || 1 },
+                          resources: { ...planForm.resources!, bandwidthGb: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 25) },
                         })
                       }
                       className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
@@ -1866,7 +2261,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">CPU Cores & RAM</label>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">CPU Cores &amp; RAM (GB)</label>
                     <div className="flex gap-1">
                       <input
                         type="number"
@@ -1893,6 +2288,98 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                         className="w-1/2 px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Websites Hosted</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.websites ?? 3}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, websites: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 1) },
+                        })
+                      }
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Email Mailboxes</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.emailAccounts ?? 'unlimited'}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, emailAccounts: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 1) },
+                        })
+                      }
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">MySQL Databases</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.databases ?? 10}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, databases: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 1) },
+                        })
+                      }
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Subdomains</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.subdomains ?? 10}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, subdomains: e.target.value === 'unlimited' ? 'unlimited' : (Number(e.target.value) || 1) },
+                        })
+                      }
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">SSL Certificate Policy</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.ssl || ''}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, ssl: e.target.value },
+                        })
+                      }
+                      placeholder="Free Let’s Encrypt Wildcard"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Backups Schedule</label>
+                    <input
+                      type="text"
+                      value={planForm.resources?.backups || ''}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          resources: { ...planForm.resources!, backups: e.target.value },
+                        })
+                      }
+                      placeholder="Daily Automated Offsite Backups"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold"
+                    />
                   </div>
                 </div>
               </div>
@@ -2231,52 +2718,290 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
       {/* MODAL: CREATE / EDIT PROMOTION */}
       {/* ========================================================================= */}
       {isPromotionModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="text-base font-black text-slate-900 dark:text-white">
-                {editingPromotion ? 'Edit Coupon' : 'Create Promotional Code'}
-              </h3>
-              <button onClick={() => setIsPromotionModalOpen(false)} className="text-slate-400">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                  {editingPromotion ? `Edit Promo Code: ${editingPromotion.code}` : 'Create Promotional Coupon'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Target specific products, categories, TLDs, billing cycles, and active time windows.
+                </p>
+              </div>
+              <button onClick={() => setIsPromotionModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePromotion} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Coupon Code *</label>
-                <input
-                  type="text"
-                  required
-                  value={promotionForm.code || ''}
-                  onChange={(e) => setPromotionForm({ ...promotionForm, code: e.target.value.toUpperCase() })}
-                  placeholder="e.g. WELCOME20"
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-black uppercase"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+            <form onSubmit={handleSavePromotion} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Discount % *</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Promo Code *</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={promotionForm.code || ''}
+                      onChange={(e) => setPromotionForm({ ...promotionForm, code: e.target.value.toUpperCase() })}
+                      placeholder="e.g. WELCOME20"
+                      className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-black uppercase"
+                    />
+                    <button
+                      type="button"
+                      onClick={generateRandomPromoCode}
+                      className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black whitespace-nowrap"
+                    >
+                      Generate
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Title *</label>
                   <input
-                    type="number"
-                    required
-                    min={1}
-                    max={100}
-                    value={promotionForm.discountPercent || 20}
-                    onChange={(e) => setPromotionForm({ ...promotionForm, discountPercent: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    type="text"
+                    value={promotionForm.title || ''}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, title: e.target.value })}
+                    placeholder="e.g. Launch Flash Sale 25% Off"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Discount Type</label>
+                  <select
+                    value={promotionForm.discountType || 'percent'}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, discountType: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  >
+                    <option value="percent">Percentage (%)</option>
+                    <option value="fixed">Fixed USD ($)</option>
+                  </select>
+                </div>
+
+                {promotionForm.discountType === 'fixed' ? (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Fixed Amount ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      min={0.5}
+                      value={promotionForm.fixedDiscountAmount ?? 10}
+                      onChange={(e) => setPromotionForm({ ...promotionForm, fixedDiscountAmount: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Discount % *</label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={100}
+                      value={promotionForm.discountPercent ?? 20}
+                      onChange={(e) => setPromotionForm({ ...promotionForm, discountPercent: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Max Uses</label>
                   <input
                     type="number"
-                    value={promotionForm.maxUses || 500}
+                    min={1}
+                    value={promotionForm.maxUses ?? 500}
                     onChange={(e) => setPromotionForm({ ...promotionForm, maxUses: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                   />
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Status</label>
+                  <select
+                    value={promotionForm.isActive !== false ? 'active' : 'disabled'}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, isActive: e.target.value === 'active' })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  >
+                    <option value="active">Enabled (Active)</option>
+                    <option value="disabled">Disabled</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Start Date</label>
+                  <input
+                    type="date"
+                    value={promotionForm.startDate || ''}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, startDate: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Duration (Days)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={promotionForm.durationDays ?? 30}
+                    onChange={(e) => {
+                      const days = Math.max(1, Number(e.target.value) || 30);
+                      const base = promotionForm.startDate ? new Date(promotionForm.startDate) : new Date();
+                      const end = new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
+                      setPromotionForm({ ...promotionForm, durationDays: days, endDate: end });
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">End Date</label>
+                  <input
+                    type="date"
+                    value={promotionForm.endDate || ''}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, endDate: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div>
+                  <label className="block text-xs font-black text-blue-600 dark:text-cyan-400 uppercase tracking-wider mb-1">
+                    Product Scope &amp; Eligibility Rules
+                  </label>
+                  <select
+                    value={promotionForm.applicableProductScope || 'all'}
+                    onChange={(e) => setPromotionForm({ ...promotionForm, applicableProductScope: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                  >
+                    <option value="all">All Products (Hosting Packages &amp; Domains)</option>
+                    <option value="hosting">Hosting Packages Only</option>
+                    <option value="domains">Domain Registrations Only</option>
+                    <option value="specific">Specific Categories, Plans, or TLDs</option>
+                  </select>
+                </div>
+
+                {(promotionForm.applicableProductScope === 'domains' || promotionForm.applicableProductScope === 'specific' || promotionForm.applicableProductScope === 'all') && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Restrict to Domain TLDs (comma-separated, leave blank for all TLDs)
+                    </label>
+                    <input
+                      type="text"
+                      value={promoTldsInput}
+                      onChange={(e) => setPromoTldsInput(e.target.value)}
+                      placeholder="e.g. .com, .online, .tech, .store"
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono"
+                    />
+                  </div>
+                )}
+
+                {(promotionForm.applicableProductScope === 'hosting' || promotionForm.applicableProductScope === 'specific') && (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-500 mb-1">Allowed Hosting Categories (optional):</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {categories.map((cat) => {
+                          const selected = promotionForm.applicableCategoryIds?.includes(cat.id);
+                          return (
+                            <label key={cat.id} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              selected
+                                ? 'bg-blue-600 text-white border-blue-500'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}>
+                              <input
+                                type="checkbox"
+                                className="hidden"
+                                checked={Boolean(selected)}
+                                onChange={(e) => {
+                                  const cur = promotionForm.applicableCategoryIds || [];
+                                  setPromotionForm({
+                                    ...promotionForm,
+                                    applicableCategoryIds: e.target.checked
+                                      ? [...cur, cat.id]
+                                      : cur.filter((id) => id !== cat.id),
+                                  });
+                                }}
+                              />
+                              {cat.name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-500 mb-1">Allowed Specific Hosting Plans (optional):</div>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {plans.map((pl) => {
+                          const selected = promotionForm.applicablePlanIds?.includes(pl.id);
+                          return (
+                            <label key={pl.id} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              selected
+                                ? 'bg-emerald-600 text-white border-emerald-500'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}>
+                              <input
+                                type="checkbox"
+                                className="hidden"
+                                checked={Boolean(selected)}
+                                onChange={(e) => {
+                                  const cur = promotionForm.applicablePlanIds || [];
+                                  setPromotionForm({
+                                    ...promotionForm,
+                                    applicablePlanIds: e.target.checked
+                                      ? [...cur, pl.id]
+                                      : cur.filter((id) => id !== pl.id),
+                                  });
+                                }}
+                              />
+                              {pl.name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-500 mb-1">Allowed Billing Cycles (optional):</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['monthly', 'quarterly', 'semiAnnual', 'annual', 'biennial', 'triennial'] as HostingBillingCycle[]).map((cyc) => {
+                          const selected = promotionForm.allowedBillingCycles?.includes(cyc);
+                          return (
+                            <label key={cyc} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border capitalize cursor-pointer ${
+                              selected
+                                ? 'bg-purple-600 text-white border-purple-500'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}>
+                              <input
+                                type="checkbox"
+                                className="hidden"
+                                checked={Boolean(selected)}
+                                onChange={(e) => {
+                                  const cur = promotionForm.allowedBillingCycles || [];
+                                  setPromotionForm({
+                                    ...promotionForm,
+                                    allowedBillingCycles: e.target.checked
+                                      ? [...cur, cyc]
+                                      : cur.filter((c) => c !== cyc),
+                                  });
+                                }}
+                              />
+                              {cyc}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -2285,7 +3010,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   type="text"
                   value={promotionForm.description || ''}
                   onChange={(e) => setPromotionForm({ ...promotionForm, description: e.target.value })}
-                  placeholder="Instant 20% discount on first hosting order."
+                  placeholder="Instant 20% discount on hosting or domain checkout."
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"
                 />
               </div>
@@ -2302,7 +3027,7 @@ export const AdminHostingPackagesManager: React.FC<AdminHostingPackagesManagerPr
                   type="submit"
                   className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl font-black text-xs"
                 >
-                  Save Coupon
+                  Save Promo Code
                 </button>
               </div>
             </form>

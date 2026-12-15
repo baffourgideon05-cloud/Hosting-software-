@@ -21,6 +21,7 @@ import {
   FileText
 } from 'lucide-react';
 import { ModulePermissions } from '../types';
+import { securityFetch } from '../services/securityApi';
 
 interface StaffUser {
   id: string;
@@ -59,7 +60,7 @@ export const StaffSecurityProfileView: React.FC<StaffSecurityProfileProps> = ({ 
     setLoading(true);
     try {
       const url = userId ? `/api/auth/staff-security-profile?userId=${userId}` : '/api/auth/staff-security-profile';
-      const res = await fetch(url);
+      const res = await securityFetch(url);
       if (res.ok) {
         const data = await res.json();
         setStaff(data.staff);
@@ -76,7 +77,7 @@ export const StaffSecurityProfileView: React.FC<StaffSecurityProfileProps> = ({ 
 
   const handleRevokeSession = async (sessionId: string) => {
     try {
-      const res = await fetch('/api/auth/revoke-session', {
+      const res = await securityFetch('/api/auth/revoke-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetSessionId: sessionId })

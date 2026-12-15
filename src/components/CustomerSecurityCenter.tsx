@@ -22,6 +22,7 @@ import {
   Check,
   AlertCircle
 } from 'lucide-react';
+import { securityFetch } from '../services/securityApi';
 
 interface SessionItem {
   sessionId: string;
@@ -94,7 +95,7 @@ export const CustomerSecurityCenter: React.FC = () => {
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/auth/validate-password', {
+        const res = await securityFetch('/api/auth/validate-password', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password: newPassword })
@@ -125,7 +126,7 @@ export const CustomerSecurityCenter: React.FC = () => {
   const fetchSecurityProfile = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/customer-security');
+      const res = await securityFetch('/api/auth/customer-security');
       if (res.ok) {
         const data = await res.json();
         setUserData(data.user);
@@ -142,7 +143,7 @@ export const CustomerSecurityCenter: React.FC = () => {
 
   const handleRevokeSession = async (sessionId: string) => {
     try {
-      const res = await fetch('/api/auth/revoke-session', {
+      const res = await securityFetch('/api/auth/revoke-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetSessionId: sessionId })
@@ -158,7 +159,7 @@ export const CustomerSecurityCenter: React.FC = () => {
 
   const handleRevokeAllOtherSessions = async () => {
     try {
-      const res = await fetch('/api/auth/revoke-all-other-sessions', {
+      const res = await securityFetch('/api/auth/revoke-all-other-sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
@@ -187,7 +188,7 @@ export const CustomerSecurityCenter: React.FC = () => {
 
     setPassSubmitting(true);
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const res = await securityFetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -217,7 +218,7 @@ export const CustomerSecurityCenter: React.FC = () => {
     setMfaLoading(true);
     setMfaMessage(null);
     try {
-      const res = await fetch('/api/auth/mfa/setup');
+      const res = await securityFetch('/api/auth/mfa/setup');
       const data = await res.json();
       if (data.success) {
         setMfaSecretData(data);
@@ -238,7 +239,7 @@ export const CustomerSecurityCenter: React.FC = () => {
     }
     setMfaLoading(true);
     try {
-      const res = await fetch('/api/auth/mfa/verify', {
+      const res = await securityFetch('/api/auth/mfa/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: totpVerifyCode })
@@ -269,7 +270,7 @@ export const CustomerSecurityCenter: React.FC = () => {
     setConfirmDisableMfa(false);
     setMfaLoading(true);
     try {
-      const res = await fetch('/api/auth/mfa/disable', { method: 'POST' });
+      const res = await securityFetch('/api/auth/mfa/disable', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         setMfaMessage({ type: 'success', text: 'MFA deactivated successfully.' });

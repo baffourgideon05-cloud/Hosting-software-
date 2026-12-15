@@ -14,6 +14,7 @@ import { cPanelService } from "./src/server/cPanelService.js";
 import { emailRouter } from "./src/server/emailRoutes.js";
 import { systemUpdateRouter } from "./src/server/systemUpdateRoutes.js";
 import { currencyRouter } from "./src/server/currencyRoutes.js";
+import { resellerRouter } from "./src/server/resellerRoutes.js";
 import { 
   seoRouter, 
   buildXmlSitemap, 
@@ -80,8 +81,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// JSON Body Parser
-app.use(express.json());
+// JSON Body Parser (15mb limit to support full portable .celoxadb.json backup uploads)
+app.use(express.json({ limit: "15mb" }));
 
 // Input Sanitization & Null Byte Stripping Middleware
 app.use(inputValidator.middleware());
@@ -116,6 +117,9 @@ app.use("/api", paymentRouter);
 
 // Mount Database Backup, Snapshot & Restore Router
 app.use("/api/database", databaseRouter);
+
+// Mount Third-Party Domain Reseller Backend Gateway Router
+app.use("/api/resellers", resellerRouter);
 
 // Mount Website Backup & Disaster Recovery Router
 app.use("/api/website-backups", websiteBackupRouter);

@@ -16,6 +16,7 @@ import {
   Check
 } from 'lucide-react';
 import { SecurityScoreReport } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminSecurityScoreHub: React.FC = () => {
   const [scoreReport, setScoreReport] = useState<SecurityScoreReport | null>(null);
@@ -30,7 +31,7 @@ export const AdminSecurityScoreHub: React.FC = () => {
   const fetchScore = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/security/score');
+      const res = await securityFetch('/api/security/score');
       if (res.ok) {
         const data = await res.json();
         setScoreReport(data.report);
@@ -46,7 +47,7 @@ export const AdminSecurityScoreHub: React.FC = () => {
     setRemediatingKey(actionKey);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/score/remediate', {
+      const res = await securityFetch('/api/security/score/remediate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actionKey })

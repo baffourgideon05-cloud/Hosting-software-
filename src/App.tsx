@@ -680,13 +680,17 @@ export default function App() {
       return;
     }
 
-    const exists = cart.find((item) => item.id === domain.id);
-    if (exists) {
-      setIsCartOpen(true);
-      return;
-    }
-
-    setCart((prev) => [...prev, newItem]);
+    setCart((prev) => {
+      const targetDomain = domain.domain?.toLowerCase().trim();
+      const exists = prev.some(
+        (item) =>
+          item.id === newItem.id ||
+          (targetDomain &&
+            item.domain?.toLowerCase().trim() === targetDomain &&
+            item.itemType === newItem.itemType)
+      );
+      return exists ? prev : [...prev, newItem];
+    });
     setIsCartOpen(true);
   };
 
@@ -795,10 +799,17 @@ export default function App() {
       return;
     }
 
-    const exists = cart.find((item) => item.id === domain.id);
-    if (!exists) {
-      setCart((prev) => [...prev, newItem]);
-    }
+    setCart((prev) => {
+      const targetDomain = domain.domain?.toLowerCase().trim();
+      const exists = prev.some(
+        (item) =>
+          item.id === newItem.id ||
+          (targetDomain &&
+            item.domain?.toLowerCase().trim() === targetDomain &&
+            item.itemType === newItem.itemType)
+      );
+      return exists ? prev : [...prev, newItem];
+    });
 
     setIsCartOpen(false);
     setIsWizardOpen(true);
@@ -1683,16 +1694,29 @@ export default function App() {
           }
           return false;
         }}
-        onUnlockWithGoogle={() => {
+        onUnlockWithGoogle={async () => {
           const activeUser = systemDatabase.getCurrentUser();
-          if (activeUser?.email) {
-            systemDatabase.loginOrRegisterWithGoogle({
-              fullName: activeUser.fullName,
-              email: activeUser.email,
-              avatarUrl: activeUser.avatarUrl
-            });
+          if (!activeUser?.email) {
+            return { success: false, error: 'No active locked session found.' };
+          }
+          const { googleAuthService } = await import('./lib/googleAuthService');
+          const res = await googleAuthService.signInWithGooglePopup();
+          if (!res.success || !res.user) {
+            return {
+              success: false,
+              error: res.error === 'IFRAME_SANDBOX_RESTRICTED'
+                ? 'Google popup was blocked by browser sandbox restrictions. Please enter your password to unlock.'
+                : (res.error === 'CANCELLED_BY_USER' ? 'Google sign-in was cancelled.' : (res.error || 'Google verification failed.'))
+            };
+          }
+          if (res.user.email.toLowerCase() !== activeUser.email.toLowerCase()) {
+            return {
+              success: false,
+              error: `Signed-in Google account (${res.user.email}) does not match locked session (${activeUser.email}).`
+            };
           }
           setIsLocked(false);
+          return { success: true };
         }}
         onLogout={() => {
           systemDatabase.logoutUser();

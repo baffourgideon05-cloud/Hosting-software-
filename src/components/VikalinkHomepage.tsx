@@ -91,7 +91,7 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
 
   const handleAddPlanToCart = (plan: HostingPlan) => {
     const isAnnual = billingCycle === 'annually';
-    const price = isAnnual ? plan.pricing.annual : plan.pricing.monthly;
+    const price = isAnnual ? (plan.pricing.annual ?? 0) : (plan.pricing.monthly ?? 0);
     const targetDomain = `mysite-${plan.slug}.com`;
     const cartItem: CartItem = {
       id: `hosting-${plan.id}-${Date.now()}`,
@@ -390,12 +390,13 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
         {/* SHARED WEB HOSTING PLAN CARDS (SHARED FROM WEB HOSTING CATALOGUE) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch">
           {sharedPlans.map((plan, idx) => {
-            const isPopular = plan.badge === 'Most Popular' || idx === 1;
+            const isPopular = plan.badge === 'Most Popular';
             const inCart = isPlanInCart(plan.id);
             const isAnnual = billingCycle === 'annually';
-            const rawPrice = isAnnual ? plan.pricing.annual : plan.pricing.monthly;
+            const rawPrice = isAnnual ? (plan.pricing.annual ?? 0) : (plan.pricing.monthly ?? 0);
+            const isFreePlan = Boolean(plan.isFreePackage || rawPrice === 0);
             const displayPrice = formatPrice(rawPrice, currency);
-            const monthlyEquivalent = isAnnual ? formatPrice(plan.pricing.annual / 12, currency) : displayPrice;
+            const monthlyEquivalent = isAnnual ? formatPrice(rawPrice / 12, currency) : displayPrice;
 
             return (
               <div
@@ -403,24 +404,28 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
                 className={`rounded-3xl p-6 sm:p-8 space-y-6 flex flex-col justify-between transition-all relative ${
                   isPopular
                     ? 'bg-slate-900 text-white border-2 border-cyan-500 shadow-2xl md:scale-105 z-10'
+                    : isFreePlan
+                    ? 'bg-white dark:bg-slate-900 border-2 border-emerald-500/60 shadow-lg hover:shadow-xl'
                     : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md hover:shadow-xl'
                 }`}
               >
                 {/* Badge */}
-                {plan.badge && (
-                  <div className={`absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full font-black text-[10px] uppercase tracking-wider shadow-md ${
+                {(plan.badge || isFreePlan) && (
+                  <div className={`absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full font-black text-[10px] uppercase tracking-wider shadow-md whitespace-nowrap ${
                     isPopular 
                       ? 'bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950'
+                      : isFreePlan
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950'
                       : 'bg-indigo-600 text-white'
                   }`}>
-                    {isPopular ? `★ ${plan.badge} in Ghana` : plan.badge}
+                    {isPopular ? `★ ${plan.badge} in Ghana` : (isFreePlan ? systemDatabase.formatFreePlanDuration(plan) : plan.badge)}
                   </div>
                 )}
 
                 <div className="space-y-4 pt-1">
                   <div className="flex items-center justify-between">
                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black ${
-                      isPopular ? 'bg-cyan-500/20 text-cyan-400' : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                      isPopular ? 'bg-cyan-500/20 text-cyan-400' : isFreePlan ? 'bg-emerald-500/15 text-emerald-500' : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
                     }`}>
                       {idx === 0 ? <Globe className="w-6 h-6" /> : idx === 1 ? <Zap className="w-6 h-6" /> : <ShieldCheck className="w-6 h-6" />}
                     </div>
@@ -447,18 +452,36 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
 
                   {/* Pricing Box */}
                   <div className={`pt-3 pb-1 border-t ${isPopular ? 'border-slate-800' : 'border-slate-100 dark:border-slate-800'}`}>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className={`text-3xl sm:text-4xl font-black ${isPopular ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
-                        {displayPrice}
-                      </span>
-                      <span className="text-xs font-bold text-slate-400">
-                        {isAnnual ? '/ year' : '/ month'}
-                      </span>
-                    </div>
-                    {isAnnual && (
-                      <p className={`text-[11px] font-bold mt-0.5 ${isPopular ? 'text-cyan-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        Equivalent to {monthlyEquivalent}/mo (Billed annually)
-                      </p>
+                    {isFreePlan ? (
+                      <>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-3xl sm:text-4xl font-black text-emerald-500">
+                            FREE
+                          </span>
+                          <span className="text-xs font-bold text-slate-400">
+                            ({displayPrice})
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold mt-0.5 text-emerald-600 dark:text-emerald-400">
+                          {systemDatabase.formatFreePlanDuration(plan)} • Instant Activation
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className={`text-3xl sm:text-4xl font-black ${isPopular ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+                            {displayPrice}
+                          </span>
+                          <span className="text-xs font-bold text-slate-400">
+                            {isAnnual ? '/ year' : '/ month'}
+                          </span>
+                        </div>
+                        {isAnnual && (
+                          <p className={`text-[11px] font-bold mt-0.5 ${isPopular ? 'text-cyan-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                            Equivalent to {monthlyEquivalent}/mo (Billed annually)
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -511,7 +534,7 @@ export const VikalinkHomepage: React.FC<VikalinkHomepageProps> = ({
                         : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30 hover:scale-[1.02]'
                     }`}
                   >
-                    <span>Order Now & Direct Checkout</span>
+                    <span>{isFreePlan ? 'Claim Free Hosting' : 'Order Now & Direct Checkout'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 

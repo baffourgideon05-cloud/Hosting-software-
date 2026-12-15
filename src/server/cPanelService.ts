@@ -1,5 +1,8 @@
 import http from 'http';
 import https from 'https';
+import dns from 'dns/promises';
+import net from 'net';
+import tls from 'tls';
 import fs from 'fs';
 import path from 'path';
 
@@ -82,6 +85,77 @@ function sanitizeCpanelUser(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '')
     .slice(0, 16);
+}
+
+function isPrivateOrReservedIpv4(ip: string): boolean {
+  const parts = ip.split('.').map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const version = net.isIP(clean);
+  if (version === 4) return isPrivateOrReservedIpv4(clean);
+  if (version === 6) {
+    if (clean === '::1' || clean === '::') return true;
+    if (clean.startsWith('::ffff:')) {
+      return isPrivateOrReservedIpv4(clean.replace('::ffff:', ''));
+    }
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+  }
+  return false;
+}
+
+export function validateRemoteHost(rawHost: string, rawPort?: number): { valid: boolean; cleanHost: string; error?: string } {
+  const cleanHost = String(rawHost || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/[:/].*$/, '')
+    .toLowerCase();
+
+  if (!cleanHost || cleanHost.length > 253 || /[\s\\<>'"]/.test(cleanHost)) {
+    return { valid: false, cleanHost: '', error: 'Invalid WHM hostname or IP format.' };
+  }
+
+  const blockedNames = ['localhost', 'metadata.google.internal', 'metadata', 'instance-data'];
+  if (
+    blockedNames.includes(cleanHost) ||
+    cleanHost.endsWith('.local') ||
+    cleanHost.endsWith('.internal') ||
+    cleanHost.endsWith('.localhost')
+  ) {
+    return {
+      valid: false,
+      cleanHost,
+      error: `Blocked restricted internal hostname "${cleanHost}". Use a public WHM server hostname or IP.`,
+    };
+  }
+
+  if (net.isIP(cleanHost) && isPrivateOrReservedIp(cleanHost)) {
+    return {
+      valid: false,
+      cleanHost,
+      error: `Private or loopback IP "${cleanHost}" is not allowed for outbound WHM connections.`,
+    };
+  }
+
+  if (rawPort !== undefined) {
+    const p = Number(rawPort);
+    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+      return { valid: false, cleanHost, error: `Invalid TCP port (${rawPort}). Must be between 1 and 65535.` };
+    }
+  }
+
+  return { valid: true, cleanHost };
 }
 
 function loadInitialServers(): WhmServerConfig[] {
@@ -226,7 +300,16 @@ class CPanelService {
     isDefault?: boolean;
     defaultPackage?: string;
   }): { success: boolean; server?: WhmServerPublicInfo; error?: string } {
-    const cleanHost = String(input.host || '').trim().replace(/^https?:\/\//i, '').replace(/[:/].*$/, '');
+    const hostCheck = validateRemoteHost(input.host, input.port);
+    if (!hostCheck.valid) {
+      return {
+        success: false,
+        server: undefined,
+        error: hostCheck.error || 'Invalid WHM hostname or IP.',
+      };
+    }
+
+    const cleanHost = hostCheck.cleanHost;
     const cleanUsername = String(input.username || '').trim();
     const rawToken = String(input.apiToken || '').trim();
 
@@ -332,9 +415,35 @@ class CPanelService {
   }
 
   /**
-   * Low-level authentic WHM JSON API v1 HTTP/HTTPS caller.
+   * Low-level authentic WHM JSON API v1 HTTP/HTTPS caller with SSRF check and transient retry.
    */
-  public callWhmApi(
+  public async callWhmApi(
+    server: WhmServerConfig,
+    command: string,
+    params: Record<string, string | number | boolean | undefined> = {}
+  ): Promise<{ ok: boolean; statusCode: number; latencyMs: number; json: any; error?: string }> {
+    const hostCheck = validateRemoteHost(server.host, server.port || (server.useSsl ? 2087 : 2086));
+    if (!hostCheck.valid) {
+      return {
+        ok: false,
+        statusCode: 0,
+        latencyMs: 0,
+        json: null,
+        error: hostCheck.error || 'Blocked invalid WHM hostname.',
+      };
+    }
+
+    const first = await this.callWhmApiOnce(server, command, params);
+    if (first.ok || first.statusCode !== 0) {
+      return first;
+    }
+
+    // One fast retry for transient network glitches (timeouts / ECONNRESET / EAI_AGAIN)
+    await new Promise((r) => setTimeout(r, 350));
+    return this.callWhmApiOnce(server, command, params);
+  }
+
+  private callWhmApiOnce(
     server: WhmServerConfig,
     command: string,
     params: Record<string, string | number | boolean | undefined> = {}
@@ -868,6 +977,361 @@ class CPanelService {
       data: res.json?.result?.data ?? res.json?.data ?? res.json,
       metadata: res.json?.metadata,
       rawResponse: res.json,
+    };
+  }
+
+  /**
+   * Verifies whether an existing cPanel account/domain belongs to the requesting client email
+   * (used for RBAC ownership enforcement on non-admin requests).
+   */
+  public async verifyAccountOwnership(params: {
+    cpanelUser?: string;
+    domain?: string;
+    serverId?: string;
+    expectedEmail: string;
+  }): Promise<{ configured: boolean; found: boolean; authorized: boolean; ownerEmail?: string; resolvedUser?: string }> {
+    const server = this.resolveServerForCall({ serverId: params.serverId });
+    if (!server) {
+      return { configured: false, found: false, authorized: true };
+    }
+
+    const expected = String(params.expectedEmail || '').trim().toLowerCase();
+    const cleanUser = sanitizeCpanelUser(params.cpanelUser || '');
+    const cleanDomain = String(params.domain || '').trim().toLowerCase();
+
+    let acct: any = null;
+    if (cleanUser) {
+      const sum = await this.callWhmApi(server, 'accountsummary', { user: cleanUser });
+      if (sum.ok) {
+        acct = Array.isArray(sum.json?.data?.acct) ? sum.json.data.acct[0] : sum.json?.data?.acct;
+      }
+    } else if (cleanDomain) {
+      const list = await this.callWhmApi(server, 'listaccts', { search: cleanDomain, searchtype: 'domain' });
+      if (list.ok && Array.isArray(list.json?.data?.acct) && list.json.data.acct.length > 0) {
+        acct = list.json.data.acct.find((a: any) => String(a?.domain || '').toLowerCase() === cleanDomain) || list.json.data.acct[0];
+      }
+    }
+
+    if (!acct) {
+      return { configured: true, found: false, authorized: false };
+    }
+
+    const acctEmail = String(acct.email || '').trim().toLowerCase();
+    const acctDomain = String(acct.domain || '').trim().toLowerCase();
+    // Authorize if contact email matches user email, OR if account uses generic fallback admin@<domain> for the requested domain
+    const authorized =
+      acctEmail === expected ||
+      (Boolean(cleanDomain) && acctDomain === cleanDomain && (!acctEmail || acctEmail === `admin@${acctDomain}`));
+
+    return {
+      configured: true,
+      found: true,
+      authorized,
+      ownerEmail: acctEmail || undefined,
+      resolvedUser: sanitizeCpanelUser(acct.user || cleanUser),
+    };
+  }
+
+  private checkTcpPort(host: string, port: number, timeoutMs = 3500): Promise<{ open: boolean; latencyMs: number; error?: string }> {
+    return new Promise((resolve) => {
+      const start = Date.now();
+      const socket = net.createConnection({ host, port, timeout: timeoutMs });
+      socket.once('connect', () => {
+        const latencyMs = Date.now() - start;
+        socket.destroy();
+        resolve({ open: true, latencyMs });
+      });
+      socket.once('timeout', () => {
+        socket.destroy();
+        resolve({ open: false, latencyMs: Date.now() - start, error: `TCP timeout after ${timeoutMs}ms` });
+      });
+      socket.once('error', (err: any) => {
+        socket.destroy();
+        resolve({ open: false, latencyMs: Date.now() - start, error: err?.code || err?.message || 'TCP unreachable' });
+      });
+    });
+  }
+
+  private checkTlsCertificate(
+    host: string,
+    port: number,
+    verifySsl: boolean
+  ): Promise<{ valid: boolean; issuer?: string; subject?: string; validTo?: string; daysRemaining?: number; selfSigned?: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      const socket = tls.connect(
+        {
+          host,
+          port,
+          servername: net.isIP(host) ? undefined : host,
+          rejectUnauthorized: verifySsl,
+          timeout: 4500,
+        },
+        () => {
+          try {
+            const cert = socket.getPeerCertificate();
+            const authorized = socket.authorized;
+            socket.end();
+            if (!cert || Object.keys(cert).length === 0) {
+              resolve({ valid: false, error: 'No peer TLS certificate presented.' });
+              return;
+            }
+            const validTo = cert.valid_to;
+            const daysRemaining = validTo ? Math.floor((new Date(validTo).getTime() - Date.now()) / 86400000) : undefined;
+            const rawIssuer = cert.issuer ? (cert.issuer.O || cert.issuer.CN) : undefined;
+            const issuer = Array.isArray(rawIssuer) ? String(rawIssuer[0] || 'Unknown Issuer') : String(rawIssuer || 'Unknown Issuer');
+            const rawSubject = cert.subject ? cert.subject.CN : undefined;
+            const subject = Array.isArray(rawSubject) ? String(rawSubject[0] || host) : String(rawSubject || host);
+            const selfSigned = JSON.stringify(cert.issuer) === JSON.stringify(cert.subject);
+            resolve({
+              valid: Boolean(authorized || !selfSigned) && (daysRemaining === undefined || daysRemaining > 0),
+              issuer,
+              subject,
+              validTo,
+              daysRemaining,
+              selfSigned,
+            });
+          } catch (err: any) {
+            socket.destroy();
+            resolve({ valid: false, error: err?.message || 'TLS inspection failed' });
+          }
+        }
+      );
+      socket.once('timeout', () => {
+        socket.destroy();
+        resolve({ valid: false, error: 'TLS handshake timed out' });
+      });
+      socket.once('error', (err: any) => {
+        socket.destroy();
+        resolve({ valid: false, error: err?.code || err?.message || 'TLS connection error' });
+      });
+    });
+  }
+
+  /**
+   * Deep WHM / DNS / TCP / TLS pre-flight diagnostics with actionable hardening recommendations.
+   */
+  public async runDiagnostics(override?: Partial<WhmServerConfig> & { serverId?: string }) {
+    const server = this.resolveServerForCall(override);
+    if (!server) {
+      return {
+        success: false,
+        code: 'WHM_NOT_CONFIGURED',
+        error: 'No WHM server configured yet. Save WHM credentials first.',
+      };
+    }
+
+    const hostCheck = validateRemoteHost(server.host, server.port);
+    if (!hostCheck.valid) {
+      return {
+        success: false,
+        code: 'INVALID_HOST',
+        error: hostCheck.error,
+      };
+    }
+
+    const recommendations: string[] = [];
+
+    // 1. DNS Resolution Check
+    let dnsResult: { ok: boolean; addresses: string[]; blockedPrivate?: boolean; error?: string } = {
+      ok: false,
+      addresses: [],
+    };
+    try {
+      if (net.isIP(server.host)) {
+        dnsResult = { ok: true, addresses: [server.host], blockedPrivate: isPrivateOrReservedIp(server.host) };
+      } else {
+        const lookup = await dns.lookup(server.host, { all: true });
+        const addrs = lookup.map((l) => l.address);
+        const hasPrivate = addrs.some((ip) => isPrivateOrReservedIp(ip));
+        dnsResult = { ok: addrs.length > 0 && !hasPrivate, addresses: addrs, blockedPrivate: hasPrivate };
+        if (hasPrivate) {
+          return {
+            success: false,
+            code: 'SSRF_BLOCKED_DNS',
+            error: `Hostname "${server.host}" resolved to private/reserved IP (${addrs.join(', ')}).`,
+            dns: dnsResult,
+          };
+        }
+      }
+    } catch (err: any) {
+      dnsResult = { ok: false, addresses: [], error: err?.code || err?.message || 'DNS resolution failed' };
+      recommendations.push('Verify A-record DNS propagation for your WHM server hostname.');
+    }
+
+    // 2. TCP Ports (WHM, cPanel, Webmail) & TLS Certificate inspection in parallel
+    const whmPort = server.port || (server.useSsl ? 2087 : 2086);
+    const cpanelPort = server.cpanelPort || 2083;
+    const webmailPort = server.webmailPort || 2096;
+
+    const [whmTcp, cpanelTcp, webmailTcp, tlsInfo, versionRes, acctsRes, pkgsRes] = await Promise.all([
+      this.checkTcpPort(server.host, whmPort),
+      this.checkTcpPort(server.host, cpanelPort),
+      this.checkTcpPort(server.host, webmailPort),
+      server.useSsl ? this.checkTlsCertificate(server.host, whmPort, Boolean(server.verifySsl)) : Promise.resolve(null),
+      this.callWhmApi(server, 'version'),
+      this.callWhmApi(server, 'listaccts'),
+      this.callWhmApi(server, 'listpkgs'),
+    ]);
+
+    if (!whmTcp.open) {
+      recommendations.push(`Open inbound TCP port ${whmPort} on your server firewall (CSF/iptables) for WHM JSON API access.`);
+    }
+    if (!cpanelTcp.open || !webmailTcp.open) {
+      recommendations.push(`Ensure client SSO ports ${cpanelPort} (cPanel) and ${webmailPort} (Webmail) are open for browser handshakes.`);
+    }
+    if (!server.useSsl) {
+      recommendations.push('Switch WHM connection to HTTPS SSL (Port 2087) immediately so API tokens are never transmitted in plaintext.');
+    }
+    if (server.useSsl && !server.verifySsl) {
+      recommendations.push('Enable Strict TLS Certificate Verification once connected via your AutoSSL-backed hostname instead of raw IP.');
+    }
+    if (tlsInfo?.selfSigned) {
+      recommendations.push('WHM presented a self-signed certificate; run AutoSSL (/usr/local/cpanel/bin/checkallsslcerts) on WHM hostname.');
+    } else if (tlsInfo?.daysRemaining !== undefined && tlsInfo.daysRemaining < 21) {
+      recommendations.push(`WHM TLS certificate expires in ${tlsInfo.daysRemaining} days — renew AutoSSL/Sectigo certificate soon.`);
+    }
+    if (!acctsRes.ok) {
+      recommendations.push('Grant "list-accts" ACL to your WHM API Token in WHM > Development > Manage API Tokens.');
+    }
+    if (!pkgsRes.ok) {
+      recommendations.push('Grant "list-pkgs" ACL so reseller hosting plans synchronize cleanly with billing.');
+    }
+    if (!server.nameservers || server.nameservers.length < 2) {
+      recommendations.push('Configure at least two branded nameservers (ns1/ns2) in WHM server settings for automated DNS provisioning.');
+    }
+
+    // Database & Cluster Hardening baseline recommendations
+    recommendations.push('Keep MySQL/MariaDB bound to 127.0.0.1 and isolate remote DB access per-IP in WHM > Additional MySQL Access Hosts.');
+    recommendations.push('Schedule compressed offsite incremental backups (S3/Wasabi/SFTP) + rotate WHM API tokens every 90 days.');
+
+    return {
+      success: Boolean(dnsResult.ok && whmTcp.open && versionRes.ok),
+      hostname: server.host,
+      testedAt: new Date().toISOString(),
+      dns: dnsResult,
+      ports: {
+        whm: { port: whmPort, ...whmTcp },
+        cpanel: { port: cpanelPort, ...cpanelTcp },
+        webmail: { port: webmailPort, ...webmailTcp },
+      },
+      tls: tlsInfo,
+      whmApi: {
+        ok: versionRes.ok,
+        latencyMs: versionRes.latencyMs,
+        version: versionRes.json?.data?.version || versionRes.json?.version || '',
+        listacctsOk: acctsRes.ok,
+        accountsCount: Array.isArray(acctsRes.json?.data?.acct) ? acctsRes.json.data.acct.length : undefined,
+        listpkgsOk: pkgsRes.ok,
+        packagesCount: Array.isArray(pkgsRes.json?.data?.pkg) ? pkgsRes.json.data.pkg.length : undefined,
+        error: versionRes.error || undefined,
+      },
+      recommendations,
+    };
+  }
+
+  /**
+   * Fetches live disk quota, bandwidth, MySQL databases, Email inboxes, and SSL status for a client's cPanel account.
+   */
+  public async getClientTelemetry(params: { user?: string; domain?: string; serverId?: string }) {
+    let cleanUser = sanitizeCpanelUser(params.user || '');
+    const cleanDomain = String(params.domain || '').trim().toLowerCase();
+    const server = this.resolveServerForCall({ serverId: params.serverId });
+
+    if (!server) {
+      return {
+        success: false,
+        code: 'WHM_NOT_CONFIGURED',
+        error: 'WHM server is not connected yet.',
+      };
+    }
+
+    if (!cleanUser && cleanDomain) {
+      const lookup = await this.callWhmApi(server, 'listaccts', { search: cleanDomain, searchtype: 'domain' });
+      if (lookup.ok && Array.isArray(lookup.json?.data?.acct) && lookup.json.data.acct.length > 0) {
+        const match =
+          lookup.json.data.acct.find((a: any) => String(a?.domain || '').toLowerCase() === cleanDomain) ||
+          lookup.json.data.acct[0];
+        cleanUser = sanitizeCpanelUser(match?.user || '');
+      }
+    }
+
+    if (!cleanUser) {
+      return {
+        success: false,
+        code: 'INVALID_CPANEL_USER',
+        error: 'No valid cPanel username linked to this service yet.',
+      };
+    }
+
+    const [summaryRes, quotaRes, mysqlRes, emailRes, sslRes] = await Promise.allSettled([
+      this.callWhmApi(server, 'accountsummary', { user: cleanUser }),
+      this.executeUapi(cleanUser, 'Quota', 'get_quota_info', {}, server.id),
+      this.executeUapi(cleanUser, 'Mysql', 'list_databases', {}, server.id),
+      this.executeUapi(cleanUser, 'Email', 'list_pops', {}, server.id),
+      this.executeUapi(cleanUser, 'SSL', 'installed_hosts', {}, server.id),
+    ]);
+
+    const summaryOk = summaryRes.status === 'fulfilled' && summaryRes.value.ok;
+    const acctRaw = summaryOk
+      ? Array.isArray(summaryRes.value.json?.data?.acct)
+        ? summaryRes.value.json.data.acct[0]
+        : summaryRes.value.json?.data?.acct
+      : null;
+
+    if (!acctRaw && !(quotaRes.status === 'fulfilled' && quotaRes.value.success)) {
+      return {
+        success: false,
+        error:
+          (summaryRes.status === 'fulfilled' && summaryRes.value.error) ||
+          `Unable to query live telemetry for cPanel user "${cleanUser}".`,
+      };
+    }
+
+    const quotaData = quotaRes.status === 'fulfilled' && quotaRes.value.success ? quotaRes.value.data : null;
+    const mysqlList =
+      mysqlRes.status === 'fulfilled' && mysqlRes.value.success && Array.isArray(mysqlRes.value.data)
+        ? mysqlRes.value.data
+        : [];
+    const emailList =
+      emailRes.status === 'fulfilled' && emailRes.value.success && Array.isArray(emailRes.value.data)
+        ? emailRes.value.data
+        : [];
+    const sslHosts =
+      sslRes.status === 'fulfilled' && sslRes.value.success && Array.isArray(sslRes.value.data)
+        ? sslRes.value.data
+        : [];
+
+    const parseMb = (val: any): number => {
+      if (val === undefined || val === null) return 0;
+      const str = String(val).trim().toLowerCase();
+      if (str === 'unlimited' || str === '') return 0;
+      const num = parseFloat(str.replace(/[^0-9.]/g, ''));
+      return Number.isNaN(num) ? 0 : Math.round(num);
+    };
+
+    const diskUsedMb =
+      quotaData?.megabytes_used !== undefined ? Math.round(Number(quotaData.megabytes_used) || 0) : parseMb(acctRaw?.diskused);
+    const diskLimitMb =
+      quotaData?.megabyte_limit !== undefined ? Math.round(Number(quotaData.megabyte_limit) || 0) : parseMb(acctRaw?.disklimit);
+
+    return {
+      success: true,
+      username: cleanUser,
+      domain: acctRaw?.domain || cleanDomain,
+      plan: acctRaw?.plan || '',
+      ip: acctRaw?.ip || server.serverIp || '',
+      suspended: Number(acctRaw?.suspended || 0) === 1,
+      serverHostname: server.host,
+      diskUsedMb,
+      diskLimitMb,
+      inodeUsed: quotaData?.inodes_used !== undefined ? Number(quotaData.inodes_used) : undefined,
+      inodeLimit: quotaData?.inode_limit !== undefined ? Number(quotaData.inode_limit) : undefined,
+      databaseCount: mysqlList.length,
+      databases: mysqlList.map((d: any) => String(d?.database || d?.db || '')).filter(Boolean),
+      emailCount: emailList.length,
+      emails: emailList.map((e: any) => String(e?.email || '')).filter(Boolean),
+      sslActive: sslHosts.length > 0,
+      fetchedAt: new Date().toISOString(),
     };
   }
 }

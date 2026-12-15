@@ -1,5 +1,9 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { verifyTotpToken } from './security/totpService.js';
+
+const SESSIONS_FILE_PATH = path.join(process.cwd(), '.server_iam_sessions.json');
 
 export type PlatformRole = 
   | 'super_admin' 
@@ -343,6 +347,46 @@ class IamStoreEngine {
     }
   ];
 
+  constructor() {
+    this.loadPersistedSessions();
+  }
+
+  private loadPersistedSessions() {
+    try {
+      if (fs.existsSync(SESSIONS_FILE_PATH)) {
+        const raw = fs.readFileSync(SESSIONS_FILE_PATH, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const now = Date.now();
+          const valid = parsed.filter(
+            (s: UserSession) =>
+              s && s.sessionId && s.userId && !s.isRevoked && new Date(s.expiresAt).getTime() > now
+          );
+          const existingIds = new Set(this.sessions.map(s => s.sessionId));
+          for (const s of valid) {
+            if (!existingIds.has(s.sessionId)) {
+              this.sessions.push(s);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt session cache
+    }
+  }
+
+  private persistSessions() {
+    try {
+      const now = Date.now();
+      const active = this.sessions
+        .filter(s => !s.isRevoked && new Date(s.expiresAt).getTime() > now)
+        .slice(-200);
+      fs.writeFileSync(SESSIONS_FILE_PATH, JSON.stringify(active, null, 2), 'utf-8');
+    } catch {
+      // Ignore read-only filesystem errors
+    }
+  }
+
   public recordAuditLog(actor: string, action: string, target: string, details: string, ipAddress: string = '127.0.0.1') {
     const log: AuditLogRecord = {
       id: `audit-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -444,6 +488,7 @@ class IamStoreEngine {
     };
 
     this.sessions.push(session);
+    this.persistSessions();
 
     return {
       success: true,
@@ -682,6 +727,7 @@ class IamStoreEngine {
     };
 
     this.sessions.push(session);
+    this.persistSessions();
 
     this.recordAuditLog(user.email, 'LOGIN_SUCCESS', user.id, `Authenticated successfully into ${user.role.toUpperCase()} session`, data.ip || '127.0.0.1');
 
@@ -754,6 +800,7 @@ class IamStoreEngine {
     };
 
     this.sessions.push(session);
+    this.persistSessions();
     this.recordAuditLog(user.email, 'MFA_LOGIN_SUCCESS', user.id, `2FA passed successfully (${isBackupValid ? 'Backup Code' : 'TOTP'})`, challenge.ip);
 
     return {
@@ -803,6 +850,7 @@ class IamStoreEngine {
     const session = this.sessions.find(s => s.sessionId === sessionId);
     if (session) {
       session.isRevoked = true;
+      this.persistSessions();
       this.recordAuditLog('User', 'SESSION_REVOKED', session.userId, `Session ${sessionId.slice(0, 10)}... revoked`);
       return true;
     }
@@ -817,6 +865,7 @@ class IamStoreEngine {
         count++;
       }
     });
+    this.persistSessions();
     this.recordAuditLog('User', 'ALL_SESSIONS_REVOKED', userId, `Revoked ${count} other sessions`);
     return count;
   }
@@ -829,6 +878,7 @@ class IamStoreEngine {
         count++;
       }
     });
+    this.persistSessions();
     this.recordAuditLog('Admin', 'USER_SESSIONS_TERMINATED', userId, `Terminated all ${count} sessions for user`);
     return count;
   }

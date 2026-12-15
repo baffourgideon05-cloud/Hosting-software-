@@ -336,12 +336,14 @@ export const AiDomainBrainModal: React.FC<AiDomainBrainModalProps> = ({
   };
 
   const handleTriggerCheckout = (domainResult: DomainResult) => {
+    if (onCheckoutDirect) {
+      onCheckoutDirect(domainResult);
+      return;
+    }
     if (!isDomainInCart(domainResult.domain, domainResult.id)) {
       onAddToCart(domainResult);
     }
-    if (onCheckoutDirect) {
-      onCheckoutDirect(domainResult);
-    } else if (onOpenCheckout) {
+    if (onOpenCheckout) {
       onOpenCheckout();
     }
   };

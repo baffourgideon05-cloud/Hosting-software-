@@ -15,6 +15,7 @@ import {
   Activity
 } from 'lucide-react';
 import { ScanScheduleConfig, ScanRunResult } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminSecurityScanSchedulerHub: React.FC = () => {
   const [config, setConfig] = useState<ScanScheduleConfig | null>(null);
@@ -31,7 +32,7 @@ export const AdminSecurityScanSchedulerHub: React.FC = () => {
   const fetchSchedulerData = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/security/scheduler/config');
+      const res = await securityFetch('/api/security/scheduler/config');
       if (res.ok) {
         const data = await res.json();
         setConfig(data.config);
@@ -50,7 +51,7 @@ export const AdminSecurityScanSchedulerHub: React.FC = () => {
     setSavingConfig(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/scheduler/config', {
+      const res = await securityFetch('/api/security/scheduler/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -73,7 +74,7 @@ export const AdminSecurityScanSchedulerHub: React.FC = () => {
     setRunningScan(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/scheduler/execute', { method: 'POST' });
+      const res = await securityFetch('/api/security/scheduler/execute', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         setMessage({ type: 'success', text: `Scan completed in ${data.result.durationMs}ms. ${data.result.totalChecksPassed} checks passed.` });

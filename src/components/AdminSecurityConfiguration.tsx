@@ -16,6 +16,7 @@ import {
   Check
 } from 'lucide-react';
 import { EnterpriseSecurityConfig, DEFAULT_ENTERPRISE_CONFIG } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 interface AdminSecurityConfigurationProps {
   onSaved?: () => void;
@@ -37,7 +38,7 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
   const fetchConfig = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/security/configuration');
+      const res = await securityFetch('/api/security/configuration');
       if (res.ok) {
         const data = await res.json();
         if (data.config) {
@@ -56,7 +57,7 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
     setSaving(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/security/configuration/update', {
+      const res = await securityFetch('/api/security/configuration/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -85,7 +86,7 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
     setConfirmReset(false);
     setSaving(true);
     try {
-      const res = await fetch('/api/security/configuration/reset', { method: 'POST' });
+      const res = await securityFetch('/api/security/configuration/reset', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         setConfig(data.config);
@@ -101,7 +102,7 @@ export const AdminSecurityConfiguration: React.FC<AdminSecurityConfigurationProp
   const handleTestAlert = async () => {
     setTestingAlert(true);
     try {
-      const res = await fetch('/api/security/configuration/test-alert', {
+      const res = await securityFetch('/api/security/configuration/test-alert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ testEmail })

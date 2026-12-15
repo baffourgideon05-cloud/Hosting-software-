@@ -32,9 +32,10 @@ import { RegistrarConfig, RegistrarApiLog, RegistrarProviderType, DomainBrokerIn
 import { registrarManager } from '../services/registrarManager';
 import { formatCurrencyAmount } from '../utils/domainSearchEngine';
 import { systemDatabase } from '../services/systemDatabase';
+import { AdminResellerBackendPanel } from './AdminResellerBackendPanel';
 
 export const AdminRegistrarIntegrationHub: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'adapters' | 'wholesale' | 'brokerage' | 'tester'>('adapters');
+  const [activeTab, setActiveTab] = useState<'reseller_backend' | 'adapters' | 'wholesale' | 'brokerage' | 'tester'>('reseller_backend');
   const [registrars, setRegistrars] = useState<RegistrarConfig[]>(() => registrarManager.getRegistrars());
   const [logs, setLogs] = useState<RegistrarApiLog[]>(() => registrarManager.getLogs());
   const [selectedRegistrar, setSelectedRegistrar] = useState<RegistrarConfig | null>(() => {
@@ -360,10 +361,22 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-6 pt-4 border-t border-slate-800/80">
+        <div className="flex items-center gap-2 mt-6 pt-4 border-t border-slate-800/80 overflow-x-auto">
+          <button
+            onClick={() => setActiveTab('reseller_backend')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all shrink-0 ${
+              activeTab === 'reseller_backend'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>Backend Reseller Engine</span>
+          </button>
+
           <button
             onClick={() => setActiveTab('adapters')}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all shrink-0 ${
               activeTab === 'adapters'
                 ? 'bg-indigo-600 text-white shadow-md'
                 : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -423,6 +436,9 @@ export const AdminRegistrarIntegrationHub: React.FC = () => {
           <button onClick={() => setStatusMessage(null)} className="text-slate-400 hover:text-white">✕</button>
         </div>
       )}
+
+      {/* TAB 0: BACKEND MULTI-RESELLER ENGINE */}
+      {activeTab === 'reseller_backend' && <AdminResellerBackendPanel />}
 
       {/* TAB 1: REGISTRAR ADAPTERS */}
       {activeTab === 'adapters' && (

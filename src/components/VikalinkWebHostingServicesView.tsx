@@ -26,12 +26,13 @@ import {
   ArrowRight,
   Shield,
   Layers,
-  ChevronRight
+  ChevronRight,
+  Database
 } from 'lucide-react';
 import { HostingService, Currency, WhmcsHostingPackage, ServiceTimelineEvent } from '../types';
 import { formatPrice } from '../utils/domainSearchEngine';
 import { hostingControlPanelManager } from '../services/hostingControlPanelManager';
-import { openExternalSsoTab } from '../services/cPanelService';
+import { cPanelService, openExternalSsoTab, ClientCpanelTelemetryResult } from '../services/cPanelService';
 import { systemDatabase } from '../services/systemDatabase';
 import { MOCK_WHMCS_PACKAGES } from '../data/mockWhmcsData';
 
@@ -84,9 +85,39 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
 
   // Toast Notification
   const [toastNotice, setToastNotice] = useState<{ title: string; desc: string; type?: 'success' | 'info' | 'error' } | null>(null);
+  const [telemetryByServiceId, setTelemetryByServiceId] = useState<Record<string, ClientCpanelTelemetryResult>>({});
+  const [telemetryLoadingId, setTelemetryLoadingId] = useState<string | null>(null);
 
   const currentUser = systemDatabase.getCurrentUser();
   const isStaffOrAdmin = ['admin', 'super_admin', 'administrator', 'staff'].includes(currentUser?.role || '');
+
+  const handleSyncServiceTelemetry = async (service: HostingService) => {
+    setTelemetryLoadingId(service.id);
+    try {
+      const res = await cPanelService.getClientTelemetry({
+        cpanelUser: service.cpanelUser,
+        domain: service.domain,
+        serverId: service.hostingServerId,
+      });
+      setTelemetryByServiceId((prev) => ({ ...prev, [service.id]: res }));
+      if (res.success && onServiceUpdated) {
+        onServiceUpdated({
+          ...service,
+          diskUsageMb: res.diskUsedMb ?? service.diskUsageMb,
+          diskLimitMb: res.diskLimitMb ?? service.diskLimitMb,
+        });
+      }
+      if (!res.success) {
+        setToastNotice({
+          title: 'cPanel Live Sync',
+          desc: res.error || 'Could not query live cPanel resource usage.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setTelemetryLoadingId(null);
+    }
+  };
 
   // Filtered List
   const filteredHosting = useMemo(() => {
@@ -549,6 +580,26 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
                       </div>
                     </div>
                   </div>
+
+                  {telemetryByServiceId[service.id]?.success && (
+                    <div className="p-2.5 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-xl border border-indigo-200 dark:border-indigo-900/50 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <HardDrive className="w-3.5 h-3.5 text-cyan-500" />
+                        {telemetryByServiceId[service.id].diskUsedMb ?? 0} / {telemetryByServiceId[service.id].diskLimitMb || '∞'} MB
+                      </span>
+                      <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <Database className="w-3.5 h-3.5 text-indigo-500" />
+                        {telemetryByServiceId[service.id].databaseCount ?? 0} DBs
+                      </span>
+                      <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <Mail className="w-3.5 h-3.5 text-sky-500" />
+                        {telemetryByServiceId[service.id].emailCount ?? 0} Emails
+                      </span>
+                      <span className={`font-black ${telemetryByServiceId[service.id].sslActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}`}>
+                        {telemetryByServiceId[service.id].sslActive ? 'SSL Active' : 'SSL Pending'}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card Bottom: VIKALINK ONE-CLICK ACTIONS SUITE */}
@@ -616,6 +667,18 @@ export const VikalinkWebHostingServicesView: React.FC<VikalinkWebHostingServices
                         >
                           <Clock className="w-3.5 h-3.5 text-indigo-400" />
                           <span>Timeline</span>
+                        </button>
+                      )}
+
+                      {service.status === 'active' && (
+                        <button
+                          onClick={() => handleSyncServiceTelemetry(service)}
+                          disabled={telemetryLoadingId === service.id}
+                          className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-cyan-500 font-bold flex items-center gap-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                          title="Sync Live Disk, MySQL & Email Usage from cPanel"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-cyan-500 ${telemetryLoadingId === service.id ? 'animate-spin' : ''}`} />
+                          <span>Sync Quota</span>
                         </button>
                       )}
                     </div>

@@ -120,8 +120,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isGoogleAuthenticating, setIsGoogleAuthenticating] = useState(false);
   const [googleAuthStage, setGoogleAuthStage] = useState<string | null>(null);
   const [googleSuccessUser, setGoogleSuccessUser] = useState<SystemUser | null>(null);
-  const [showGoogleEmailFallback, setShowGoogleEmailFallback] = useState(false);
-  const [googleFallbackEmail, setGoogleFallbackEmail] = useState('');
 
   // Wallet Top-up state in Profile
   const [isTopUpOpen, setIsTopUpOpen] = useState(false);
@@ -240,9 +238,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setIsGoogleAuthenticating(false);
         setGoogleAuthStage(null);
       } else if (res.error === 'IFRAME_SANDBOX_RESTRICTED') {
+        const msg = 'Google account popup is restricted by this preview iframe or popup blocker. Please use the official Google Sign-In button above, open this portal in a standalone browser tab, or sign in with your registered email and password.';
+        setLoginError(msg);
+        setRegError(msg);
         setIsGoogleAuthenticating(false);
         setGoogleAuthStage(null);
-        setShowGoogleEmailFallback(true);
       } else {
         setLoginError(res.error || 'Unable to sign in with Google. Please check your credentials or try email sign in.');
         setRegError(res.error || 'Unable to sign up with Google.');
@@ -743,42 +743,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {isGoogleAuthenticating ? (googleAuthStage || 'Connecting to Google...') : 'Sign In with Google Account'}
                     </span>
                   </button>
-
-                  {showGoogleEmailFallback && (
-                    <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 space-y-2 text-xs">
-                      <p className="font-bold text-slate-700 dark:text-slate-200">
-                        Popup blocked in preview frame — enter your Google email to continue:
-                      </p>
-                      <div className="flex gap-2">
-                        <input
-                          type="email"
-                          value={googleFallbackEmail}
-                          onChange={(e) => setGoogleFallbackEmail(e.target.value)}
-                          placeholder="yourname@gmail.com"
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!googleFallbackEmail.includes('@')) {
-                              setLoginError('Please enter a valid Google email address.');
-                              return;
-                            }
-                            const authRes = googleAuthService.authenticateWithGoogleEmail(googleFallbackEmail.trim());
-                            if (authRes.success && authRes.user) {
-                              setShowGoogleEmailFallback(false);
-                              handleAuthSuccess(authRes.user);
-                            } else {
-                              setLoginError(authRes.error || 'Authentication failed.');
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
-                        >
-                          Continue
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
                   <div className="relative flex items-center justify-center my-2">
                     <div className="border-t border-slate-200 dark:border-slate-800 w-full" />

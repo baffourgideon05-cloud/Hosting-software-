@@ -18,10 +18,12 @@ import {
   MoreHorizontal,
   X,
   Key,
-  AlertCircle
+  AlertCircle,
+  Database,
+  ShieldCheck
 } from 'lucide-react';
 import { HostingService, Currency } from '../types';
-import { cPanelService, WhmPublicConfig } from '../services/cPanelService';
+import { cPanelService, WhmPublicConfig, ClientCpanelTelemetryResult } from '../services/cPanelService';
 
 interface MyProductsAndServicesViewProps {
   hostingServices: HostingService[];
@@ -56,15 +58,33 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
     actionLabel?: string;
   } | null>(null);
 
-  // Real cPanel password change state
+  // Real cPanel password change & live UAPI telemetry state
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [newCpanelPassword, setNewCpanelPassword] = useState('');
   const [isSavingPassword, setIsSavingPassword] = useState(false);
   const [passwordNotice, setPasswordNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState<ClientCpanelTelemetryResult | null>(null);
+  const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(false);
 
   useEffect(() => {
     cPanelService.getPublicConfig().then(setWhmPublicConfig).catch(() => {});
   }, []);
+
+  const handleRefreshTelemetry = async (service: HostingService) => {
+    setIsLoadingTelemetry(true);
+    try {
+      const res = await cPanelService.getClientTelemetry({
+        cpanelUser: service.cpanelUser,
+        domain: service.domain,
+        serverId: service.hostingServerId,
+      });
+      setLiveTelemetry(res);
+    } catch (err: any) {
+      setLiveTelemetry({ success: false, error: err?.message || 'Unable to sync live cPanel metrics.' });
+    } finally {
+      setIsLoadingTelemetry(false);
+    }
+  };
 
   const handleLaunchRealSso = async (
     service: HostingService,
@@ -384,6 +404,7 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                         setSelectedService(service);
                         setShowPasswordForm(false);
                         setPasswordNotice(null);
+                        setLiveTelemetry(null);
                         setIsDetailsOpen(true);
                       }}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
@@ -464,6 +485,7 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                               setSelectedService(service);
                               setShowPasswordForm(false);
                               setPasswordNotice(null);
+                              setLiveTelemetry(null);
                               setIsDetailsOpen(true);
                             }}
                             className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
@@ -644,11 +666,74 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
               </form>
             )}
 
-            {/* Usage Meters */}
+            {/* Live cPanel UAPI Sync Header + Usage Meters */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Resource Allocation & Live Server Quota
+                </span>
+                {selectedService.status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => handleRefreshTelemetry(selectedService)}
+                    disabled={isLoadingTelemetry}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-600 dark:text-blue-400 text-[11px] font-bold flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTelemetry ? 'animate-spin' : ''}`} />
+                    <span>{isLoadingTelemetry ? 'Syncing cPanel...' : 'Sync Live cPanel Usage'}</span>
+                  </button>
+                )}
+              </div>
+
+              {liveTelemetry && !liveTelemetry.success && liveTelemetry.error && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+                  {liveTelemetry.error}
+                </div>
+              )}
+
+              {liveTelemetry && liveTelemetry.success && (
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Database className="w-3.5 h-3.5 text-blue-500" />
+                      MySQL Databases
+                    </div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                      {liveTelemetry.databaseCount ?? 0} Active
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Mail className="w-3.5 h-3.5 text-indigo-500" />
+                      Email Accounts
+                    </div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                      {liveTelemetry.emailCount ?? 0} Mailboxes
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                      AutoSSL Status
+                    </div>
+                    <div className="text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {liveTelemetry.sslActive ? 'SSL Active' : 'Pending SSL'}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {(() => {
-                const diskLimit = Number(selectedService.diskLimitMb) || 0;
-                const diskUsage = Number(selectedService.diskUsageMb) || 0;
+                const diskLimit =
+                  liveTelemetry?.success && liveTelemetry.diskLimitMb !== undefined
+                    ? liveTelemetry.diskLimitMb
+                    : Number(selectedService.diskLimitMb) || 0;
+                const diskUsage =
+                  liveTelemetry?.success && liveTelemetry.diskUsedMb !== undefined
+                    ? liveTelemetry.diskUsedMb
+                    : Number(selectedService.diskUsageMb) || 0;
                 const diskPct = diskLimit > 0 ? Math.min(100, Math.round((diskUsage / diskLimit) * 100)) : 0;
                 const bwLimit = Number(selectedService.bandwidthLimitGb) || 0;
                 const bwUsage = Number(selectedService.bandwidthUsageGb) || 0;
@@ -667,8 +752,8 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                         <div className="h-full bg-cyan-500 rounded-full transition-all" style={{ width: `${diskLimit > 0 ? diskPct : 8}%` }} />
                       </div>
                       <div className="text-[11px] text-slate-400 flex justify-between">
-                        <span>{(diskUsage / 1024).toFixed(1)} GB Used</span>
-                        <span>{diskLimit > 0 ? `${(diskLimit / 1024).toFixed(0)} GB Total` : 'Unlimited Pool'}</span>
+                        <span>{diskUsage >= 1024 ? `${(diskUsage / 1024).toFixed(2)} GB` : `${diskUsage} MB`} Used</span>
+                        <span>{diskLimit > 0 ? `${diskLimit >= 1024 ? `${(diskLimit / 1024).toFixed(0)} GB` : `${diskLimit} MB`} Total` : 'Unlimited Pool'}</span>
                       </div>
                     </div>
 
@@ -726,6 +811,18 @@ export const MyProductsAndServicesView: React.FC<MyProductsAndServicesViewProps>
                   <strong className="text-slate-800 dark:text-slate-200">{selectedService.expiryDate}</strong>
                 </div>
               </div>
+            </div>
+
+            {/* cPanel & Database Security Recommendations */}
+            <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/60 space-y-2 text-[11px] text-emerald-900 dark:text-emerald-200">
+              <div className="font-extrabold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Recommended cPanel & Database Hygiene</span>
+              </div>
+              <ul className="list-disc pl-5 space-y-1 opacity-90">
+                <li>Download a full home-directory &amp; MySQL archive in cPanel &gt; Backup before theme or plugin upgrades.</li>
+                <li>Restrict MySQL database privileges per-application and enable AutoSSL + Force HTTPS Redirect inside cPanel &gt; Domains.</li>
+              </ul>
             </div>
 
             {/* Close Button */}

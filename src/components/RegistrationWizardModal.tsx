@@ -43,7 +43,6 @@ import {
   getCartItemLineGhs,
   getAuthoritativeTldDetail,
 } from '../utils/domainSearchEngine';
-import { VALID_COUPONS } from '../data/coupons';
 import { DEFAULT_PAYMENT_SETTINGS } from '../data/paymentSettings';
 import { PaystackCheckoutModal, VerifiedPaystackResult } from './PaystackCheckoutModal';
 import { systemDatabase } from '../services/systemDatabase';
@@ -199,13 +198,14 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const handleApplyCoupon = (e?: React.FormEvent, directCode?: string) => {
     if (e) e.preventDefault();
     const targetCode = (directCode || couponCode).trim().toUpperCase();
-    const found = VALID_COUPONS.find((c) => c.code.toUpperCase() === targetCode);
-    if (found) {
-      setAppliedCoupon(found);
-      setCouponCode(found.code);
+    const result = systemDatabase.validatePromoCodeForCart(targetCode, items);
+    if (result.valid && result.coupon) {
+      setAppliedCoupon(result.coupon);
+      setCouponCode(result.coupon.code);
       setCouponError('');
     } else {
-      setCouponError('Invalid promo code. Try WELCOME20 or DOMAINS50.');
+      setAppliedCoupon(null);
+      setCouponError(result.message || 'Invalid promo code.');
     }
   };
 
@@ -240,10 +240,15 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     return acc + icannUnitGhs * years;
   }, 0);
 
-  const discountAmount = appliedCoupon ? (subtotal * (Number(appliedCoupon.discountPercent) || 0)) / 100 : 0;
-  const discountAmountGhs = appliedCoupon
-    ? Number(((subtotalGhs * (Number(appliedCoupon.discountPercent) || 0)) / 100).toFixed(2))
-    : 0;
+  const livePromoCheck = appliedCoupon ? systemDatabase.validatePromoCodeForCart(appliedCoupon.code, items) : null;
+  const discountAmount = livePromoCheck?.valid
+    ? livePromoCheck.discountUsd
+    : (appliedCoupon ? (subtotal * (Number(appliedCoupon.discountPercent) || 0)) / 100 : 0);
+  const discountAmountGhs = livePromoCheck?.valid
+    ? livePromoCheck.discountGhs
+    : (appliedCoupon
+        ? Number(((subtotalGhs * (Number(appliedCoupon.discountPercent) || 0)) / 100).toFixed(2))
+        : 0);
   const sysTaxRate = Number(systemDatabase.getSettings()?.billing?.defaultTaxRate) || 15;
   const safeSubtotal = subtotal > 0 ? subtotal : 0;
 
@@ -333,6 +338,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
         customerEmail: contactInfo.email,
       };
 
+      if (appliedCoupon?.code) {
+        systemDatabase.incrementPromoUsage(appliedCoupon.code);
+      }
       if (onAddSubmission) onAddSubmission(newSubmission);
       setIsWalletPaying(false);
       setIsCompleted(true);
@@ -346,6 +354,47 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   // Main payment submission trigger
   const handleProceedToPayment = () => {
+    if (grandTotal <= 0) {
+      const order = commerceEngine.createOrderFromCart({
+        items,
+        currency,
+        customerName: `${contactInfo.firstName} ${contactInfo.lastName}`,
+        customerEmail: contactInfo.email,
+        customerPhone: contactInfo.phone,
+        paymentMethod: 'free_tier',
+        couponDiscount: discountAmount,
+        icannFee: totalIcann,
+        tax: estimatedTax,
+      });
+
+      const freeRef = `FREE-${order.id}-${Date.now().toString().slice(-6)}`;
+      commerceEngine.markOrderPaidAndProvision(order.id, freeRef, 'free_tier', 0);
+
+      const newSubmission: PaymentSubmission = {
+        id: `sub-${Date.now()}`,
+        orderId: order.id,
+        domains: items.map((i) => i.domain),
+        amount: 0,
+        currency,
+        paymentMethod: 'wallet',
+        paystackReference: freeRef,
+        status: 'completed',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
+        customerName: `${contactInfo.firstName} ${contactInfo.lastName}`,
+        customerEmail: contactInfo.email,
+      };
+
+      if (appliedCoupon?.code) {
+        systemDatabase.incrementPromoUsage(appliedCoupon.code);
+      }
+      if (onAddSubmission) onAddSubmission(newSubmission);
+      setPaystackRef(freeRef);
+      setIsCompleted(true);
+      onClearCart();
+      onOrderComplete();
+      return;
+    }
+
     if (paymentMethod === 'paystack') {
       setIsPaystackOpen(true);
     } else if (paymentMethod === 'wallet') {
@@ -379,6 +428,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
         customerEmail: contactInfo.email,
       };
 
+      if (appliedCoupon?.code) {
+        systemDatabase.incrementPromoUsage(appliedCoupon.code);
+      }
       if (onAddSubmission) onAddSubmission(newSubmission);
       setIsCompleted(true);
       onClearCart();
@@ -428,6 +480,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       customerEmail: contactInfo.email,
     };
 
+    if (appliedCoupon?.code) {
+      systemDatabase.incrementPromoUsage(appliedCoupon.code);
+    }
     if (onAddSubmission) onAddSubmission(newSubmission);
     setIsCompleted(true);
     onClearCart();
@@ -716,9 +771,21 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                         <Tag className="w-3.5 h-3.5 text-blue-500" /> Have a Promo Code?
                       </span>
                       {appliedCoupon && (
-                        <span className="text-emerald-600 dark:text-emerald-400 font-black text-[11px]">
-                          ✓ {appliedCoupon.code} ({appliedCoupon.discountPercent}% OFF)
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-emerald-600 dark:text-emerald-400 font-black text-[11px]">
+                            ✓ {appliedCoupon.code} ({appliedCoupon.discountType === 'fixed' ? `$${Number(appliedCoupon.fixedDiscountAmount ?? 0).toFixed(2)} OFF` : `${appliedCoupon.discountPercent}% OFF`})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedCoupon(null);
+                              setCouponCode('');
+                            }}
+                            className="text-[11px] font-bold text-rose-500 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -742,24 +809,20 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       <p className="text-[11px] text-red-500 font-semibold">{couponError}</p>
                     )}
 
-                    {/* Quick 1-click recommendations */}
+                    {/* Quick 1-click live admin recommendations */}
                     {!appliedCoupon && (
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <span className="text-[10px] text-slate-400">Available:</span>
-                        <button
-                          type="button"
-                          onClick={() => handleApplyCoupon(undefined, 'WELCOME20')}
-                          className="px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[10px] font-extrabold hover:underline"
-                        >
-                          WELCOME20 (20% OFF)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplyCoupon(undefined, 'DOMAINS50')}
-                          className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold hover:underline"
-                        >
-                          DOMAINS50 (50% OFF)
-                        </button>
+                        {systemDatabase.getHostingPromotions(true).slice(0, 4).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleApplyCoupon(undefined, p.code)}
+                            className="px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[10px] font-extrabold hover:underline"
+                          >
+                            {p.code} ({p.discountType === 'fixed' ? `$${p.fixedDiscountAmount ?? p.discountPercent} OFF` : `${p.discountPercent}% OFF`})
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -1097,14 +1160,28 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     </div>
                   )}
 
+                  {grandTotal <= 0 && items.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 text-xs">
+                      <div className="font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4" />
+                        <span>Free Service Activation — $0.00 Due Today</span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300">
+                        Your cart qualifies for instant complimentary activation with no card or mobile money charge.
+                      </p>
+                    </div>
+                  )}
+
                   {/* 3. PRIMARY ONE-CLICK CHECKOUT ACTION BUTTON */}
                   <div className="pt-2 space-y-2">
                     <button
                       type="button"
                       onClick={handleProceedToPayment}
-                      disabled={items.length === 0 || grandTotal <= 0 || isWalletPaying || (paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
+                      disabled={items.length === 0 || isWalletPaying || (grandTotal > 0 && paymentMethod === 'wallet' && !hasEnoughWalletBalance)}
                       className={`w-full py-4 px-6 rounded-2xl text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all shadow-xl hover:scale-[1.01] active:scale-[0.99] ${
-                        paymentMethod === 'paystack'
+                        grandTotal <= 0
+                          ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/25'
+                          : paymentMethod === 'paystack'
                           ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/25'
                           : paymentMethod === 'wallet'
                           ? hasEnoughWalletBalance
@@ -1113,7 +1190,13 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                           : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-purple-600/25'
                       }`}
                     >
-                      {isWalletPaying ? (
+                      {grandTotal <= 0 ? (
+                        <>
+                          <CheckCircle className="w-5 h-5" />
+                          <span>Activate Free Hosting / Service ($0.00)</span>
+                          <ArrowRight className="w-5 h-5 ml-1" />
+                        </>
+                      ) : isWalletPaying ? (
                         <span>Processing Instant Wallet Debit...</span>
                       ) : paymentMethod === 'paystack' ? (
                         <>

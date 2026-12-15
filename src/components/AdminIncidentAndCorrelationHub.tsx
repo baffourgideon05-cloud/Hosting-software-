@@ -22,6 +22,7 @@ import {
   IncidentInvestigationClientItem,
   MaintenanceModeClientState
 } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminIncidentAndCorrelationHub: React.FC = () => {
   const [threats, setThreats] = useState<CorrelatedThreatClientItem[]>([]);
@@ -45,9 +46,9 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
     setLoading(true);
     try {
       const [tRes, iRes, mRes] = await Promise.all([
-        fetch('/api/security/correlation/threats'),
-        fetch('/api/security/incidents'),
-        fetch('/api/security/maintenance-mode')
+        securityFetch('/api/security/correlation/threats'),
+        securityFetch('/api/security/incidents'),
+        securityFetch('/api/security/maintenance-mode')
       ]);
 
       if (tRes.ok) {
@@ -78,7 +79,7 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
     if (!evalIp.trim()) return;
     setEvaluating(true);
     try {
-      const res = await fetch('/api/security/correlation/evaluate-ip', {
+      const res = await securityFetch('/api/security/correlation/evaluate-ip', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ip: evalIp.trim() })
@@ -101,7 +102,7 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
     e.preventDefault();
     if (!newTarget.trim()) return;
     try {
-      const res = await fetch('/api/security/incidents/open', {
+      const res = await securityFetch('/api/security/incidents/open', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: newTarget.trim(), type: newTargetType })
@@ -121,7 +122,7 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
 
   const handleContainIncident = async (id: string, action: string) => {
     try {
-      const res = await fetch(`/api/security/incidents/${id}/contain`, {
+      const res = await securityFetch(`/api/security/incidents/${id}/contain`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action })
@@ -149,7 +150,7 @@ export const AdminIncidentAndCorrelationHub: React.FC = () => {
     setShowMaintReasonPrompt(false);
 
     try {
-      const res = await fetch('/api/security/maintenance-mode', {
+      const res = await securityFetch('/api/security/maintenance-mode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -17,6 +17,7 @@ import {
   Printer
 } from 'lucide-react';
 import { SecurityReport } from '../types/securityTypes';
+import { securityFetch } from '../services/securityApi';
 
 export const AdminSecurityReportsHub: React.FC = () => {
   const [report, setReport] = useState<SecurityReport | null>(null);
@@ -30,13 +31,15 @@ export const AdminSecurityReportsHub: React.FC = () => {
   const fetchReport = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/security/reports/generate?timeframe=${timeframe}`);
+      const res = await securityFetch(`/api/security/reports/generate?timeframe=${timeframe}`);
       if (res.ok) {
         const data = await res.json();
         setReport(data.report);
       }
-    } catch (err) {
-      console.error('Failed to load security report:', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Security report refresh deferred:', err?.message || err);
+      }
     } finally {
       setLoading(false);
     }

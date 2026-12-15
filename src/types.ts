@@ -327,6 +327,11 @@ export interface Coupon {
   code: string;
   discountPercent: number;
   description: string;
+  discountType?: 'percent' | 'fixed';
+  fixedDiscountAmount?: number;
+  eligibleDiscountUsd?: number;
+  eligibleDiscountGhs?: number;
+  applicableProductScope?: 'all' | 'hosting' | 'domains' | 'specific';
 }
 
 export interface SearchFilter {
@@ -1371,6 +1376,11 @@ export interface HostingPlan {
   freeDomainTlds?: string[];
   technicalSpecs?: Record<string, string>;
   faq?: { question: string; answer: string }[];
+  isFreePackage?: boolean;
+  freeDurationUnit?: 'days' | 'months' | 'annual';
+  freeDurationValue?: number;
+  freeOfferEndsAt?: string;
+  freeBadgeText?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -1402,9 +1412,14 @@ export interface HostingPromotion {
   description: string;
   discountPercent: number;
   discountType: 'percent' | 'fixed';
+  fixedDiscountAmount?: number;
+  applicableProductScope?: 'all' | 'hosting' | 'domains' | 'specific';
   applicableCategoryIds: string[]; // empty = all
   applicablePlanIds: string[]; // empty = all
+  applicableTlds?: string[]; // empty = all TLDs
+  allowedBillingCycles?: HostingBillingCycle[];
   minBillingCycle?: HostingBillingCycle;
+  durationDays?: number;
   startDate: string;
   endDate: string;
   maxUses: number;

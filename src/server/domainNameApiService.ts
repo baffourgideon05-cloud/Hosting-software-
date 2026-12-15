@@ -88,13 +88,13 @@ export interface DomainNameApiTldPricing {
 
 const CONFIG_FILE_PATH = path.join(process.cwd(), '.server_domainnameapi_config.json');
 
-// Default stacked DomainNameAPI configuration (works out of the box)
+// Default DomainNameAPI configuration loaded strictly from server environment variables
 export const STACKED_DOMAINNAMEAPI_CONFIG: DomainNameApiConfig = {
-  resellerId: process.env.DOMAINNAMEAPI_RESELLER_ID || 'DNA-RESELLER-77491',
-  apiKey: process.env.DOMAINNAMEAPI_API_KEY || 'dna_live_sec_88491039bc',
+  resellerId: process.env.DOMAINNAMEAPI_RESELLER_ID || '',
+  apiKey: process.env.DOMAINNAMEAPI_API_KEY || '',
   environment: (process.env.DOMAINNAMEAPI_ENV as 'production' | 'ote') || 'ote',
   endpointUrl: '',
-  isEnabled: true,
+  isEnabled: Boolean(process.env.DOMAINNAMEAPI_RESELLER_ID && process.env.DOMAINNAMEAPI_API_KEY),
   timeoutMs: 5000,
 };
 

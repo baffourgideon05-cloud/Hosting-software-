@@ -53,6 +53,7 @@ import {
   formatBytes
 } from '../services/databaseBackupService';
 import { systemDatabase, SystemDatabaseState } from '../services/systemDatabase';
+import { PortableDatabaseLifecyclePanel } from './PortableDatabaseLifecyclePanel';
 
 interface DatabaseBackupRestoreHubProps {
   onClose?: () => void;
@@ -63,7 +64,7 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
   onClose,
   isModal = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'backup' | 'restore' | 'snapshots' | 'tables' | 'query' | 'integrity'>('backup');
+  const [activeTab, setActiveTab] = useState<'portable' | 'backup' | 'restore' | 'snapshots' | 'tables' | 'query' | 'integrity'>('portable');
   const [dbState, setDbState] = useState(systemDatabase.getState());
   const [snapshots, setSnapshots] = useState<DatabaseSnapshot[]>(databaseBackupService.getSnapshots());
   
@@ -449,6 +450,18 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
       {/* NAVIGATION TABS */}
       <div className="flex items-center gap-2 px-6 pt-4 border-b border-slate-800/80 bg-slate-950 overflow-x-auto">
         <button
+          onClick={() => setActiveTab('portable')}
+          className={`pb-3 px-3 text-xs font-extrabold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
+            activeTab === 'portable'
+              ? 'border-emerald-500 text-emerald-400'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Database className="w-4 h-4" />
+          Portable Sync, Restore &amp; Wipe
+        </button>
+
+        <button
           onClick={() => setActiveTab('backup')}
           className={`pb-3 px-3 text-xs font-extrabold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
             activeTab === 'backup'
@@ -523,6 +536,16 @@ export const DatabaseBackupRestoreHub: React.FC<DatabaseBackupRestoreHubProps> =
 
       {/* CONTENT AREA */}
       <div className="p-6 space-y-6">
+
+        {/* TAB 0: PORTABLE CROSS-SITE SYNC, EXPORT, RESTORE & WIPE */}
+        {activeTab === 'portable' && (
+          <PortableDatabaseLifecyclePanel
+            onStateChanged={() => {
+              setDbState(systemDatabase.getState());
+              setSnapshots(databaseBackupService.getSnapshots());
+            }}
+          />
+        )}
 
         {/* TAB 1: EXPORT & BACKUP STUDIO */}
         {activeTab === 'backup' && (

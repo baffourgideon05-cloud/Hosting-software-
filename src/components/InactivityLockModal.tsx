@@ -6,7 +6,7 @@ interface InactivityLockModalProps {
   isOpen: boolean;
   user: SystemUser | null;
   onUnlock: (password: string) => boolean;
-  onUnlockWithGoogle: () => void;
+  onUnlockWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   onLogout: () => void;
 }
 
@@ -53,12 +53,21 @@ export const InactivityLockModal: React.FC<InactivityLockModalProps> = ({
     setTimeout(() => setShake(false), 500);
   };
 
-  const handleGoogleUnlock = () => {
+  const handleGoogleUnlock = async () => {
+    setErrorMsg(null);
     setIsAuthenticating(true);
-    setTimeout(() => {
-      onUnlockWithGoogle();
+    try {
+      const res = await onUnlockWithGoogle();
+      if (!res.success) {
+        setErrorMsg(res.error || 'Google re-authentication failed. Please sign in with your password.');
+        triggerShake();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Google re-authentication failed.');
+      triggerShake();
+    } finally {
       setIsAuthenticating(false);
-    }, 500);
+    }
   };
 
   return (
